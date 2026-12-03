@@ -1,0 +1,14 @@
+Backend full regression evidence
+Execution: 2026-11-14; reviewed: 2026-12-03
+Source commit: 0114ddb
+Command: NODE_ENV=test npm run test:backend
+Database: crispy_bite_test (distinct development/test URL guard applied)
+Emulator and API stopped during final full run
+Original local log: backend-full-test-final-2026-11-14.log
+SHA256: F929786918BC044FBD8711309849188216E2C3933234D4349D2454388DDD245E
+
+✓ End-of-day consistent MySQL snapshots > refuses 50,001 real source rows before materialization even when the export caller asks for a higher limit 17466ms
+Test Files  136 passed (136)
+Tests  1136 passed (1136)
+Start at  01:42:10
+Duration  1512.09s (transform 4.25s, setup 0ms, collect 96.66s, tests 1365.66s, environment 38ms, prepare 18.42s)

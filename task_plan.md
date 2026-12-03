@@ -16,6 +16,13 @@ Nút tài khoản dùng thử phản ánh đúng cấu hình mật khẩu seed; 
 4. **Hồi quy [xong]:** E2E desktop/mobile 36/36, backend nhóm đặt bàn/đơn QR 22/22, frontend 338/338 và typecheck; web/Android export qua. Ghi rõ phần chưa bao phủ trong biên bản.
 5. **Bàn giao [xong]:** cập nhật progress/findings, commit và push nhánh hiện tại, xác nhận worktree sạch.
 
+## Hồi quy bổ sung — chốt 2026-12-03
+
+- [x] Đối chiếu lượt backend đầy đủ ngày 2026-11-14: 136 file, 1.136 ca qua; giữ tổng kết và hash log trong tài liệu.
+- [x] Kiểm UI Android emulator với backend thật: đăng nhập mật khẩu tùy chỉnh và năm tab thu ngân; lưu ảnh bằng chứng.
+- [x] Ghi rõ phạm vi smoke test native và kết quả E2E web đã có.
+- [ ] Kiểm trên điện thoại Android vật lý: cần thiết bị kết nối ADB; chưa có thiết bị trong lượt thực hiện.
+
 ## Lỗi và rủi ro gặp phải
 - `npx ui-skills categories` không có output sau 30 giây; đã dừng, dùng các chỉ dẫn skill UI đọc trực tiếp.
 - Test mới gọi `toJSON` trên ReactTestInstance và `unmount` không có trong type hiện tại; đã đổi assertion sang so khớp React element và bỏ thao tác không cần thiết.
