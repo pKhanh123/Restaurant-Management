@@ -9,7 +9,8 @@
 
 ## Chốt kết quả — 2026-12-03
 
-- Đối chiếu log lượt chạy đầy đủ hoàn tất 2026-11-14: 136/136 file, 1.136/1.136 ca backend qua (1.512,09 giây); mã nguồn vẫn ở commit 0114ddb. Không tuyên bố đây là lượt chạy mới ngày 2026-12-03.
+- Đối chiếu log lượt chạy đầy đủ hoàn tất 2026-11-14: 136/136 file, 1.136/1.136 ca backend qua (1.512,09 giây); kết quả ứng với commit 0114ddb. Không tuyên bố đây là lượt chạy mới ngày 2026-12-03.
 - Lượt đầu timeout ca snapshot 50.001 dòng khi emulator khởi động đồng thời; chạy lại riêng và toàn bộ suite khi emulator/API dừng đều qua, không đổi timeout.
 - Android emulator Pixel_3a/Expo Go SDK 54 đã chạy app với backend thật trên crispy_bite_test: demo fallback khi mật khẩu tùy chỉnh, nhập mật khẩu được cấp, tải 27 món và duyệt Bán hàng/Bàn/Đặt bàn/Đơn hàng/Sổ quỹ. Không có crash trong các bước đã kiểm; đây là smoke test, không phải E2E giao dịch native toàn hệ thống.
 - Thiết bị Android vật lý chưa được kết nối ADB nên chưa thể nghiệm thu phần máy thật. Lưu ảnh và tổng kết log vào docs/test-evidence để chuyển máy.
+- Khi push phát hiện remote có commit backend `ab1e478` ngày 03/12; đã rebase tài liệu lên commit đó và chạy lại toàn bộ backend trên `3aeb2ee`: **136 file, 1.138 ca qua** trong 1.966,88 giây. Không có thay đổi mã ứng dụng trong phần bàn giao nghiệm thu này.

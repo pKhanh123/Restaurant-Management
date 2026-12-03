@@ -21,10 +21,17 @@
 
 ## Chốt hồi quy đầy đủ — đối chiếu ngày 2026-12-03
 
-- Log lượt chạy hoàn tất ngày 2026-11-14 xác nhận **136/136 file, 1.136/1.136 ca backend qua**, thời gian 1.512,09 giây. Đã đối chiếu lại log ngày 2026-12-03, mã nguồn vẫn ở commit `0114ddb`; đây không phải lượt test mới ngày 2026-12-03.
+- Log lượt chạy hoàn tất ngày 2026-11-14 xác nhận **136/136 file, 1.136/1.136 ca backend qua**, thời gian 1.512,09 giây. Đã đối chiếu lại log ngày 2026-12-03; kết quả này ứng với commit `0114ddb`, không phải lượt test mới ngày 2026-12-03.
 - Lượt đầu 1.135/1.136 ca qua; ca 50.001 dòng snapshot timeout khi khởi động emulator đồng thời. Ca này qua riêng trong 19,95 giây và qua trong lượt đầy đủ cuối trong 17,47 giây sau khi dừng emulator/API. Không tăng timeout hoặc đổi mã nghiệp vụ để làm test qua.
 - Kết quả tổng kết và SHA-256 của log gốc được lưu trong [bằng chứng backend](test-evidence/backend-full-2026-11-14.txt).
 
-## Phạm vi
+## Kiểm lại sau tích hợp remote — 2026-12-03
+
+- Nhánh remote bổ sung commit `ab1e478`: trừ nguyên liệu theo BOM khi đơn QR được xác nhận trả trước và chặn hoàn dư tồn khi hủy đơn chưa giữ tồn. Đã giữ nguyên thay đổi này khi tích hợp tài liệu nghiệm thu.
+- Chạy lại toàn bộ backend trên commit `3aeb2ee` (bao gồm `ab1e478`): **136/136 file, 1.138/1.138 ca qua**, thời gian **1.966,88 giây**. Hai ca mới nằm trong nhóm phân quyền đơn đặt bàn/QR, nhóm này qua 9/9.
+- Không đổi timeout, không sửa mã để bỏ qua lỗi. Database được guard trước chạy và chỉ dùng `crispy_bite_test`.
+- [Tổng kết và hash log ngày 03/12](test-evidence/backend-full-2026-12-03.txt). Đây là kết quả backend mới nhất; ảnh Android vẫn thuộc lượt smoke test ngày 14/11, không phải lượt UI mới ngày 03/12.
+
+## Giới hạn kiểm thử
 
 Toàn bộ backend đã được chạy lại như kết quả trên. Database dev không bị seed/reset; chỉ `crispy_bite_test` được dựng lại để kiểm thử. Android emulator mới kiểm các màn hình và đăng nhập nêu trên, chưa phải E2E toàn bộ giao dịch native. Chưa có điện thoại vật lý kết nối ADB, nên kiểm chứng trên thiết bị vật lý vẫn chưa hoàn thành.

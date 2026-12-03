@@ -1,0 +1,12 @@
+Backend full regression evidence
+Execution: 2026-12-03
+Source tested: 3aeb2ee (includes backend fix ab1e478; documentation-only commit above it)
+Command: NODE_ENV=test npm run test:backend
+Database: crispy_bite_test (distinct development/test URL guard applied)
+Original local log: backend-full-test-2026-12-03.log
+SHA256: 3CD8E6C4BCCB9E52C1BA25A8612E200CC7BFFC8D27DEAB34639814C324B16055
+
+Test Files  136 passed (136)
+Tests  1138 passed (1138)
+Start at  12:37:32
+Duration  1966.88s (transform 12.80s, setup 0ms, collect 148.57s, tests 1764.37s, environment 39ms, prepare 18.71s)

@@ -21,6 +21,7 @@ Nút tài khoản dùng thử phản ánh đúng cấu hình mật khẩu seed; 
 - [x] Đối chiếu lượt backend đầy đủ ngày 2026-11-14: 136 file, 1.136 ca qua; giữ tổng kết và hash log trong tài liệu.
 - [x] Kiểm UI Android emulator với backend thật: đăng nhập mật khẩu tùy chỉnh và năm tab thu ngân; lưu ảnh bằng chứng.
 - [x] Ghi rõ phạm vi smoke test native và kết quả E2E web đã có.
+- [x] Tích hợp commit remote `ab1e478`; chạy lại toàn bộ backend ngày 03/12: 136/136 file, 1.138/1.138 ca qua trên commit `3aeb2ee`.
 - [ ] Kiểm trên điện thoại Android vật lý: cần thiết bị kết nối ADB; chưa có thiết bị trong lượt thực hiện.
 
 ## Lỗi và rủi ro gặp phải
