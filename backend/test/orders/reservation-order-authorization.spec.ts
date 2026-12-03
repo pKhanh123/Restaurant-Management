@@ -4,6 +4,7 @@ import jwt from 'jsonwebtoken';
 import { app } from '../../src/app';
 import { env } from '../../src/config/env';
 import { seedDatabase } from '../../prisma/seed';
+import { OrdersService } from '../../src/modules/orders/orders.service';
 import { prismaTest, truncateAllTables, validateTestEnvironment } from '../helpers/database';
 
 describe('reservation order authorization and prepayment gate', () => {
@@ -203,5 +204,134 @@ describe('reservation order authorization and prepayment gate', () => {
     expect(response.body.data.order.customerId).toBe(customer.id);
     expect(response.body.data.order.priceListId).toBe(priceList.id);
     expect(response.body.data.order.items[0].unitPrice).toBe(50000);
+  });
+
+  it('deducts BOM ingredients when a guest QR order is paid by bank-transfer confirmation or 100% deposit', async () => {
+    // Case 1: Bank transfer confirmation (order > 300k deposit)
+    const { created, item } = await createGuestOrder();
+    const order = created.body.data.order;
+    const boms = await prismaTest.menuItemIngredient.findMany({ where: { menuItemId: item.id } });
+    expect(boms.length).toBeGreaterThan(0);
+
+    const beforeStocks = new Map(
+      (await prismaTest.ingredient.findMany({ where: { id: { in: boms.map(b => b.ingredientId) } } }))
+        .map(ing => [ing.id, ing.currentStock])
+    );
+
+    const reservation = await prismaTest.reservation.findUniqueOrThrow({ where: { id: order.reservationId } });
+    await request(app).post(`/api/orders/${order.id}/payment-declaration`).send({ reservationAccessToken: reservation.accessToken });
+
+    // Still waiting confirmation -> BOM not deducted yet
+    expect(await prismaTest.inventoryTransaction.count({ where: { orderId: order.id, type: 'AUTO_DEDUCT' } })).toBe(0);
+
+    const cashierToken = await cashierAuth();
+    const confirmRes = await request(app)
+      .post(`/api/orders/${order.id}/payment/confirm`)
+      .set('Authorization', `Bearer ${cashierToken}`)
+      .send({ amount: order.finalAmount - 300000, externalReference: `QR-BOM-BANK-${order.id}` });
+    expect(confirmRes.status).toBe(200);
+
+    for (const bom of boms) {
+      const updatedIng = await prismaTest.ingredient.findUniqueOrThrow({ where: { id: bom.ingredientId } });
+      expect(updatedIng.currentStock).toBeCloseTo(beforeStocks.get(bom.ingredientId)! - bom.quantityRequired * 3, 5);
+    }
+    expect(await prismaTest.inventoryTransaction.count({ where: { orderId: order.id, type: 'AUTO_DEDUCT' } })).toBe(boms.length);
+
+    // Case 2: 100% covered by deposit (order <= 300k deposit)
+    const ctx2 = await reservationContext();
+    const cheapItem = await prismaTest.menuItem.findFirstOrThrow({
+      where: { isAvailable: true, basePrice: { lt: 60000 }, modifierGroups: { none: { isRequired: true } } }
+    });
+    await prismaTest.menuItem.update({ where: { id: cheapItem.id }, data: { trackStock: true, stockQuantity: 8 } });
+    const cheapBoms = await prismaTest.menuItemIngredient.findMany({ where: { menuItemId: cheapItem.id } });
+    const cheapBeforeStocks = new Map(
+      (await prismaTest.ingredient.findMany({ where: { id: { in: cheapBoms.map(b => b.ingredientId) } } }))
+        .map(ing => [ing.id, ing.currentStock])
+    );
+
+    const createdDepositOrder = await request(app).post('/api/orders').send({
+      orderType: 'DINE_IN',
+      qrCodeToken: ctx2.table.qrCodeToken,
+      reservationAccessToken: ctx2.reservation.accessToken,
+      items: [{ menuItemId: cheapItem.id, quantity: 2 }]
+    });
+    expect(createdDepositOrder.status).toBe(201);
+    const depositOrderId = createdDepositOrder.body.data.order.id;
+
+    const autoPaidRes = await request(app)
+      .post(`/api/orders/${depositOrderId}/payment-declaration`)
+      .send({ reservationAccessToken: ctx2.reservation.accessToken });
+    expect(autoPaidRes.status).toBe(200);
+    expect(autoPaidRes.body.data.paymentStatus).toBe('PAID');
+    expect((await prismaTest.menuItem.findUniqueOrThrow({ where: { id: cheapItem.id } })).stockQuantity).toBe(6);
+
+    for (const bom of cheapBoms) {
+      const updatedIng = await prismaTest.ingredient.findUniqueOrThrow({ where: { id: bom.ingredientId } });
+      expect(updatedIng.currentStock).toBeCloseTo(cheapBeforeStocks.get(bom.ingredientId)! - bom.quantityRequired * 2, 5);
+    }
+    expect(await prismaTest.inventoryTransaction.count({ where: { orderId: depositOrderId, type: 'AUTO_DEDUCT' } })).toBe(cheapBoms.length);
+  });
+
+  it('does not over-restore tracked MenuItem stock when voiding or auto-cancelling unconfirmed guest QR orders', async () => {
+    // 1. Rejects guest QR order upfront if requested quantity exceeds current tracked stock
+    const ctxReject = await reservationContext();
+    const scarceItem = await eligibleItem(); // stockQuantity = 10
+    const overStockRes = await request(app).post('/api/orders').send({
+      orderType: 'DINE_IN',
+      qrCodeToken: ctxReject.table.qrCodeToken,
+      reservationAccessToken: ctxReject.reservation.accessToken,
+      items: [{ menuItemId: scarceItem.id, quantity: 11 }]
+    });
+    expect(overStockRes.status).toBe(400);
+    expect((await prismaTest.menuItem.findUniqueOrThrow({ where: { id: scarceItem.id } })).stockQuantity).toBe(10);
+
+    // 2. Manual void on unconfirmed guest QR order keeps stock at 10 (not 13)
+    const admin = await prismaTest.user.findFirstOrThrow({ where: { role: 'ADMIN' } });
+    const { created: unconfirmedVoid, item: voidItem } = await createGuestOrder(); // stockQuantity = 10, quantity = 3
+    await OrdersService.voidOrder(unconfirmedVoid.body.data.order.id, { reason: 'Khách đổi ý chưa thanh toán' }, admin.id, admin.name);
+    expect((await prismaTest.menuItem.findUniqueOrThrow({ where: { id: voidItem.id } })).stockQuantity).toBe(10);
+    const voidCancelRows = await prismaTest.orderItemCancellation.findMany({ where: { orderId: unconfirmedVoid.body.data.order.id } });
+    expect(voidCancelRows).toEqual([expect.objectContaining({ inventoryEffect: 'NONE' })]);
+
+    // 3. Auto-cancel timeout on WAITING_CONFIRMATION guest QR order keeps stock at 10
+    const ctxTimeout = await reservationContext();
+    await prismaTest.menuItem.update({ where: { id: voidItem.id }, data: { trackStock: true, stockQuantity: 10 } });
+    const waitingRes = await request(app).post('/api/orders').send({
+      orderType: 'DINE_IN',
+      qrCodeToken: ctxTimeout.table.qrCodeToken,
+      reservationAccessToken: ctxTimeout.reservation.accessToken,
+      items: [{ menuItemId: voidItem.id, quantity: 4 }]
+    });
+    const waitingOrderId = waitingRes.body.data.order.id;
+    await request(app).post(`/api/orders/${waitingOrderId}/payment-declaration`).send({ reservationAccessToken: ctxTimeout.reservation.accessToken });
+    const expiredAt = new Date(Date.now() - 65 * 60 * 1000);
+    await prismaTest.order.update({ where: { id: waitingOrderId }, data: { createdAt: expiredAt, updatedAt: expiredAt } });
+
+    const autoCancelled = await OrdersService.autoCancelExpiredOrders(60);
+    expect(autoCancelled.cancelledOrderIds).toContain(waitingOrderId);
+    expect((await prismaTest.menuItem.findUniqueOrThrow({ where: { id: voidItem.id } })).stockQuantity).toBe(10);
+    const timeoutCancelRows = await prismaTest.orderItemCancellation.findMany({ where: { orderId: waitingOrderId } });
+    expect(timeoutCancelRows).toEqual([expect.objectContaining({ inventoryEffect: 'NONE' })]);
+
+    // 4. Voiding a pay-later authorized guest QR order DOES restore reserved stock back to 10
+    const ctxPayLater = await reservationContext();
+    const payLaterOrderRes = await request(app).post('/api/orders').send({
+      orderType: 'DINE_IN',
+      qrCodeToken: ctxPayLater.table.qrCodeToken,
+      reservationAccessToken: ctxPayLater.reservation.accessToken,
+      items: [{ menuItemId: voidItem.id, quantity: 2 }]
+    });
+    const payLaterOrderId = payLaterOrderRes.body.data.order.id;
+    const cashierToken = await cashierAuth();
+    await request(app)
+      .post(`/api/orders/${payLaterOrderId}/pay-later`)
+      .set('Authorization', `Bearer ${cashierToken}`)
+      .send({ reason: 'Cho phép trả sau rồi hủy đơn' });
+    expect((await prismaTest.menuItem.findUniqueOrThrow({ where: { id: voidItem.id } })).stockQuantity).toBe(8);
+
+    await OrdersService.voidOrder(payLaterOrderId, { reason: 'Hủy sau khi cấp trả sau' }, admin.id, admin.name);
+    expect((await prismaTest.menuItem.findUniqueOrThrow({ where: { id: voidItem.id } })).stockQuantity).toBe(10);
+    const payLaterCancelRows = await prismaTest.orderItemCancellation.findMany({ where: { orderId: payLaterOrderId } });
+    expect(payLaterCancelRows).toEqual([expect.objectContaining({ inventoryEffect: 'RESTORED' })]);
   });
 });

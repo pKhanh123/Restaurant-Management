@@ -70,6 +70,34 @@ function aggregateQuantities(items: StockOrderItem[]) {
   return quantities;
 }
 
+async function validateTrackedMenuStockForOrder(
+  tx: any,
+  items: StockOrderItem[],
+  trackedMenuItemIds: Set<number>
+): Promise<void> {
+  const quantities = aggregateQuantities(items);
+
+  for (const menuItemId of [...quantities.keys()].sort((left, right) => left - right)) {
+    const quantity = quantities.get(menuItemId)!;
+    if (!trackedMenuItemIds.has(menuItemId)) continue;
+
+    const menuItem = await tx.menuItem.findUnique({
+      where: { id: menuItemId },
+      select: { id: true, name: true, trackStock: true, stockQuantity: true }
+    });
+
+    if (!menuItem) {
+      throw ApiError.notFound(`Món ăn ID ${menuItemId} không tồn tại trong thực đơn`);
+    }
+
+    if (menuItem.trackStock && menuItem.stockQuantity < quantity) {
+      throw ApiError.badRequest(
+        `Món ăn "${menuItem.name}" không đủ tồn kho (còn ${menuItem.stockQuantity}, cần ${quantity})`
+      );
+    }
+  }
+}
+
 async function reserveMenuStockForOrder(
   tx: any,
   items: StockOrderItem[],
@@ -155,6 +183,20 @@ function emitMenuStockChanged(stockChanges: MenuStockChange[]) {
   if (stockChanges.length > 0) {
     emitToAll('menu:stockChanged', { items: stockChanges });
   }
+}
+
+function hasReservedMenuStock(order: {
+  createdByUserId: number | null;
+  orderType: string;
+  payLaterAuthorized: boolean;
+  paymentStatus: string;
+}): boolean {
+  const isUnconfirmedGuestDineIn =
+    order.createdByUserId === null &&
+    order.orderType === 'DINE_IN' &&
+    !order.payLaterAuthorized &&
+    order.paymentStatus !== 'PAID';
+  return !isUnconfirmedGuestDineIn;
 }
 
 export class OrdersService {
@@ -442,6 +484,9 @@ export class OrdersService {
         const trackedMenuItemIds = new Set(
           dbMenuItems.filter((menuItem) => menuItem.trackStock).map((menuItem) => menuItem.id)
         );
+        if (requiresReservationPrepayment) {
+          await validateTrackedMenuStockForOrder(tx, input.items, trackedMenuItemIds);
+        }
         const stockChanges = requiresReservationPrepayment ? [] : await reserveMenuStockForOrder(tx, input.items, trackedMenuItemIds);
 
         const receivedByEmployeeId = await resolveEmployeeForUser(tx, createdByUserId);
@@ -584,8 +629,14 @@ export class OrdersService {
     return reserveMenuStockForOrder(tx, items, new Set(menuItems.filter((item: any) => item.trackStock).map((item: any) => item.id)));
   }
 
-  private static emitPrepaidOrder(order: any, stockChanges: MenuStockChange[]) {
+  private static emitPrepaidOrder(order: any, stockChanges: MenuStockChange[], ingredientIds: number[] = []) {
     emitMenuStockChanged(stockChanges);
+    emitInventoryChanged({
+      sourceType: 'INGREDIENT',
+      sourceIds: ingredientIds,
+      reason: 'ORDER_PAID',
+      updatedAt: new Date().toISOString()
+    });
     const orderDto = formatOrderDto(order);
     emitToRoom('restaurant:kds', 'order:new', { order: orderDto });
     emitToAll('order:new', { order: orderDto });
@@ -605,7 +656,7 @@ export class OrdersService {
       if (current.paymentStatus === 'WAITING_CONFIRMATION') {
         const pending = await tx.orderPaymentTransaction.findFirst({ where: { orderId, status: 'PENDING' }, orderBy: { createdAt: 'desc' } });
         if (!pending) throw ApiError.conflict('Không tìm thấy giao dịch chờ xác nhận');
-        return { order: current, amountDue: pending.amount, autoPaid: false, stockChanges: [], commissionChanged: false };
+        return { order: current, amountDue: pending.amount, autoPaid: false, stockChanges: [], inventoryChange: { totalOrderCogs: 0, ingredientIds: [] as number[] }, commissionChanged: false };
       }
       if (current.paymentStatus !== 'UNPAID') throw ApiError.conflict('Order không còn chờ thanh toán trước');
 
@@ -619,9 +670,10 @@ export class OrdersService {
           action: 'RESERVATION_ORDER_PAYMENT_DECLARED', targetType: 'Order', targetId: orderId,
           metadata: { reservationId: reservation.id, amountDue }
         });
-        return { order, amountDue, autoPaid: false, stockChanges: [], commissionChanged: false };
+        return { order, amountDue, autoPaid: false, stockChanges: [], inventoryChange: { totalOrderCogs: 0, ingredientIds: [] as number[] }, commissionChanged: false };
       }
 
+      const stockChanges = await this.reserveOrderItems(tx, current.items);
       if (appliedDeposit > 0) {
         await tx.reservationDepositTransaction.create({ data: {
           reservationId: reservation.id, orderId, type: 'APPLY_TO_BILL', status: 'SUCCESS', amount: appliedDeposit,
@@ -631,16 +683,16 @@ export class OrdersService {
       }
       const paidAt = new Date();
       const order = await tx.order.update({ where: { id: orderId }, data: { paymentStatus: 'PAID', paidAt }, include: { items: { include: { menuItem: { select: { name: true } } } }, table: { select: { id: true, tableNumber: true } } } });
-      const stockChanges = await this.reserveOrderItems(tx, current.items);
+      const inventoryChange = await InventoryService.deductInventoryForOrder(tx, order.id, current.items);
       await tx.diningTable.update({ where: { id: current.tableId }, data: { currentOrderId: orderId, status: 'OCCUPIED' } });
       await AuditService.logInTransaction(tx, {
         action: 'RESERVATION_ORDER_PAID_BY_DEPOSIT', targetType: 'Order', targetId: orderId,
         metadata: { reservationId: reservation.id, appliedDeposit }
       });
       const commission = await EmployeeCommissionRecognitionService.recognizePaidOrder(tx, order.id, paidAt);
-      return { order, amountDue: 0, autoPaid: true, stockChanges, commissionChanged: commission.changed };
+      return { order, amountDue: 0, autoPaid: true, stockChanges, inventoryChange, commissionChanged: commission.changed };
     });
-    if (result.autoPaid) this.emitPrepaidOrder(result.order, result.stockChanges);
+    if (result.autoPaid) this.emitPrepaidOrder(result.order, result.stockChanges, result.inventoryChange.ingredientIds);
     emitToAll('reservations:changed', { ids: [result.order.reservationId], updatedAt: new Date().toISOString() });
     emitToAll('order:paymentChanged', { orderId, paymentStatus: result.order.paymentStatus, updatedAt: new Date().toISOString() });
     if (result.commissionChanged) emitToAll('employee-commission:changed', { revision: Date.now(), branchId: 1, reason: 'PAYMENT_RECOGNIZED', affectedPlanIds: [], affectedEmployeeIds: [], affectedOrderItemIds: result.order.items.map((item: { id: number }) => item.id), updatedAt: new Date().toISOString() });
@@ -665,6 +717,7 @@ export class OrdersService {
         const appliedDeposit = Math.min(current.finalAmount, availableCredit);
         const amountDue = amountReceivedAfterCredit(current.finalAmount, appliedDeposit);
         if (input.amount !== pending.amount || input.amount !== amountDue) throw ApiError.conflict('Số tiền chuyển khoản đã thay đổi; cần tạo lại yêu cầu thanh toán');
+        const stockChanges = await this.reserveOrderItems(tx, current.items);
         const now = new Date();
         if (appliedDeposit > 0) {
           await tx.reservationDepositTransaction.create({ data: {
@@ -690,16 +743,16 @@ export class OrdersService {
         const order = await tx.order.update({ where: { id: orderId }, data: {
           paymentStatus: 'PAID', paymentMethod: 'BANK_TRANSFER', paidAt: now
         }, include: { items: { include: { menuItem: { select: { name: true } } } }, table: { select: { id: true, tableNumber: true } } } });
-        const stockChanges = await this.reserveOrderItems(tx, current.items);
+        const inventoryChange = await InventoryService.deductInventoryForOrder(tx, order.id, current.items);
         await tx.diningTable.update({ where: { id: current.tableId }, data: { currentOrderId: orderId, status: 'OCCUPIED' } });
         await AuditService.logInTransaction(tx, {
           action: 'RESERVATION_ORDER_PREPAYMENT_CONFIRMED', targetType: 'Order', targetId: orderId,
           actorId, actorName, metadata: { reservationId: reservation.id, amount: input.amount, appliedDeposit, externalReference: input.externalReference }
         });
         const commission = await EmployeeCommissionRecognitionService.recognizePaidOrder(tx, order.id, now, { id: actorId, name: actorName });
-        return { order, stockChanges, voucher, commissionChanged: commission.changed };
+        return { order, stockChanges, inventoryChange, voucher, commissionChanged: commission.changed };
       });
-      this.emitPrepaidOrder(result.order, result.stockChanges);
+      this.emitPrepaidOrder(result.order, result.stockChanges, result.inventoryChange.ingredientIds);
       emitToAll('reservations:changed', { ids: [result.order.reservationId], updatedAt: new Date().toISOString() });
       if (result.voucher) emitToAll('cashbook:changed', cashbookChangedEvent(result.voucher));
       if (result.commissionChanged) emitToAll('employee-commission:changed', { revision: Date.now(), branchId: 1, reason: 'PAYMENT_RECOGNIZED', affectedPlanIds: [], affectedEmployeeIds: [], affectedOrderItemIds: result.order.items.map((item: { id: number }) => item.id), updatedAt: new Date().toISOString() });
@@ -1114,7 +1167,9 @@ export class OrdersService {
         throw ApiError.orderStateInvalid('Không thể hủy đơn hàng đã thanh toán');
       }
 
-      const restoredStock = await restoreMenuStockForOrder(tx, lockedOrder.items);
+      const restoredStock = hasReservedMenuStock(lockedOrder)
+        ? await restoreMenuStockForOrder(tx, lockedOrder.items)
+        : [];
       const now = new Date();
       const updatedOrder = await tx.order.update({
         where: { id: orderId },
@@ -1275,7 +1330,9 @@ export class OrdersService {
             return null;
           }
 
-          const restoredStock = await restoreMenuStockForOrder(tx, lockedOrder.items);
+          const restoredStock = hasReservedMenuStock(lockedOrder)
+            ? await restoreMenuStockForOrder(tx, lockedOrder.items)
+            : [];
           const updatedOrder = await tx.order.update({
             where: { id: lockedOrder.id },
             data: {
