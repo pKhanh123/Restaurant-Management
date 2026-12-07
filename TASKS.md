@@ -5,7 +5,7 @@ Cập nhật bảng này khi bắt đầu/kết thúc việc nhiều bước. K�
 | Nhiệm vụ | Trạng thái | Bằng chứng / bước tiếp theo |
 |---|---|---|
 | Quy trình chất lượng AI agent | pr_open | [PR #1](https://github.com/pKhanh123/Restaurant-Management/pull/1) chứa hướng dẫn, kiến trúc, task log, Dev Container, worktree script và PR template. Cấu hình JSON/YAML/PowerShell hợp lệ, lint/typecheck hai workspace và `git diff --check` đạt. Chưa boot Dev Container vì máy hiện không có Docker. |
-| CI typecheck/test/E2E | remote_verified | [PR run #2](https://github.com/pKhanh123/Restaurant-Management/actions/runs/47778403600) đạt cả `typecheck-and-test` và `browser-e2e` trên commit `8411be0`; E2E dùng DB `_test`. Mọi commit mới cần CI chạy lại. |
+| CI typecheck/test/E2E | remote_verified | [PR run 47783450228](https://github.com/pKhanh123/Restaurant-Management/actions/runs/47783450228) đạt cả `typecheck-and-test` và `browser-e2e` trên commit `e3fd6dc`; backend suite và Playwright chạy trên GitHub, E2E dùng DB `_test`. Đã sửa test avatar bị race ở commit này. Mọi commit mới cần CI chạy lại. |
 | Dự báo 7 ngày và gợi ý nhập | in_progress | Đang phát triển ở worktree khác; DB demo synthetic đã chạy, chưa có nguồn bán thật, ML được chọn, API/UI hoặc khoảng 80% |
 
 ## Quy trình cho nhiệm vụ mới
