@@ -1,0 +1,45 @@
+services:
+  app:
+    image: node:24.19.0-bookworm
+    command: sleep infinity
+    working_dir: /workspace
+    environment:
+      NODE_ENV: development
+      PORT: "4000"
+      DATABASE_URL: mysql://crispy_bite:crispy_bite_dev_password@mysql:3306/crispy_bite_dev
+      TEST_DATABASE_URL: mysql://crispy_bite:crispy_bite_dev_password@mysql:3306/crispy_bite_test
+      JWT_SECRET: devcontainer-jwt-secret-at-least-thirty-two-characters
+      ATTENDANCE_RATE_LIMIT_HMAC_SECRET: devcontainer-attendance-secret-at-least-thirty-two-characters
+      CORS_ORIGIN: http://localhost:8081
+      EXPO_PUBLIC_API_URL: http://localhost:4000
+      EXPO_PUBLIC_SOCKET_URL: http://localhost:4000
+    volumes:
+      - ..:/workspace:cached
+      - node_modules:/workspace/node_modules
+      - backend_node_modules:/workspace/backend/node_modules
+      - frontend_node_modules:/workspace/frontend/node_modules
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_ROOT_PASSWORD: devcontainer_root_password
+      MYSQL_DATABASE: crispy_bite_dev
+      MYSQL_USER: crispy_bite
+      MYSQL_PASSWORD: crispy_bite_dev_password
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ../scripts/init-mysql.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-pdevcontainer_root_password"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  mysql_data:
+  node_modules:
+  backend_node_modules:
+  frontend_node_modules:

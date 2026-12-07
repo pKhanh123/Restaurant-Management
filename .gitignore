@@ -20,13 +20,18 @@ frontend/node_modules/
 .claude/
 agent/
 .worktrees/
+.local-tools/
 
-# Documentation & internal planning files (keep only README.md and PROJECT_PROGRESS.md)
+# Documentation & internal planning files (allow only the root guides and PR template below)
 docs/
 *.md
 !README.md
 !PROJECT_PROGRESS.md
 !INVENTORY_DISCOVERY.md
+!AGENTS.md
+!ARCHITECTURE.md
+!TASKS.md
+!.github/pull_request_template.md
 
 # Build artifacts & outputs
 dist/
