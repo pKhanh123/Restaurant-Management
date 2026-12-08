@@ -25,105 +25,34 @@ export const prismaTest = new PrismaClient({
 
 export async function truncateAllTables() {
   validateTestEnvironment();
-  // Xoa du lieu theo thu tu khoa ngoai
-  await prismaTest.$executeRawUnsafe(`SET FOREIGN_KEY_CHECKS = 0;`);
-  const tables = [
-    'OrderItemCancellation',
-    'CashVoucher',
-    'CashbookSetting',
-    'CashFlowCategory',
-    'FinancialParty',
-    'FinancialAccount',
-    'CommissionPayrollAllocation',
-    'CommissionEntry',
-    'CommissionRecognitionIssue',
-    'CommissionBasisResolution',
-    'CommissionSaleBasis',
-    'CommissionRule',
-    'CommissionPlanEmployee',
-    'CommissionPlan',
-    'EmployeeScheduleIdempotency',
-    'EmployeePayrollIdempotency',
-    'EmployeePayrollPayment',
-    'EmployeePayrollAdjustment',
-    'EmployeePayrollLine',
-    'EmployeePayrollBatch',
-    'AttendanceKioskIdempotency',
-    'EmployeeAttendanceDisposition',
-    'EmployeeAttendanceSession',
-    'BranchHolidayPeriod',
-    'BranchAttendancePolicyVersion',
-    'BranchPayrollPolicyVersion',
-    'BranchWorkweekPolicyVersion',
-    'BranchEmployeeSettingsRevision',
-    'AttendanceKioskRateLimitBucket',
-    'AttendanceKioskSession',
-    'EmployeeScheduleException',
-    'EmployeeScheduleRule',
-    'WorkShift',
-    'OrderPaymentTransaction',
-    'ReservationDepositTransaction',
-    'ReservationChange',
-    'Reservation',
-    'ReservationPolicy',
-    'Customer',
-    'CustomerGroup',
-    'EmployeeCompensation',
-    'Employee',
-    'Department',
-    'JobTitle',
-    'OrderReturnLine',
-    'OrderReturn',
-    'PurchaseReturnLine',
-    'PurchaseReturn',
-    'InventoryWasteLine',
-    'InventoryWaste',
-    'InventoryCheckLine',
-    'InventoryCheck',
-    'InventoryTransaction',
-    'SupplierPayment',
-    'PurchaseReceiptLine',
-    'PurchaseReceipt',
-    'Supplier',
-    'SupplierGroup',
-    'MenuItemIngredient',
-    'Ingredient',
-    'AuditLog',
-    'OrderItem',
-    'Order',
-    'Voucher',
-    'DeliveryPartner',
-    'DeliveryPartnerGroup',
-    'PriceListItem',
-    'PriceList',
-    'ModifierOption',
-    'ModifierGroup',
-    'MenuItem',
-    'Category',
-    'DiningTable',
-    'TableArea',
-    'User'
-  ];
-  for (const table of tables) {
+  // FOREIGN_KEY_CHECKS is per MySQL session. DELETE in a transaction pins every
+  // statement to one connection; TRUNCATE would implicitly commit the transaction.
+  await prismaTest.$transaction(async (tx) => {
+    const rows = await tx.$queryRawUnsafe<Array<Record<string, string>>>('SHOW TABLES');
+    const tables = rows.flatMap((row) => Object.values(row));
+    await tx.$executeRawUnsafe('SET FOREIGN_KEY_CHECKS = 0');
     try {
-      await prismaTest.$executeRawUnsafe(`TRUNCATE TABLE \`${table}\`;`);
-    } catch {
-      try {
-        await prismaTest.$executeRawUnsafe(`DELETE FROM \`${table}\`;`);
-      } catch {
-        // Bang co the chua ton tai neu chua migrate
+      for (const table of tables) {
+        if (table === '_prisma_migrations' || table === 'Branch') continue;
+        await tx.$executeRawUnsafe(`DELETE FROM \`${table.replaceAll('`', '``')}\``);
       }
+      if (tables.includes('Branch')) {
+        await tx.branch.deleteMany({ where: { code: { not: 'MAIN' } } });
+      }
+    } finally {
+      await tx.$executeRawUnsafe('SET FOREIGN_KEY_CHECKS = 1');
     }
+  }, { timeout: 120_000 });
+  // Older API fixtures use generated IDs after cleanup. Restore the TRUNCATE
+  // counter behavior without issuing DDL while the transaction is open.
+  const counters = await prismaTest.$queryRawUnsafe<Array<{ tableName: string }>>(
+    'SELECT TABLE_NAME AS tableName FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE() AND AUTO_INCREMENT > 1'
+  );
+  for (const { tableName } of counters) {
+    await prismaTest.$executeRawUnsafe(`ALTER TABLE \`${tableName.replaceAll('`', '``')}\` AUTO_INCREMENT = 1`);
   }
-  try {
-    await prismaTest.branch.deleteMany({ where: { code: { not: 'MAIN' } } });
-  } catch {
-    // Branch table may not exist before the attendance foundation migration is applied.
-  }
-  await prismaTest.$executeRawUnsafe(`SET FOREIGN_KEY_CHECKS = 1;`);
-
   // The Cashbook foundation migration seeds these defaults. Recreate them after
-  // truncation so legacy transaction tests exercise the post-migration baseline.
+  // cleanup so legacy transaction tests exercise the post-migration baseline.
   const baselineAt = new Date();
   await prismaTest.financialAccount.upsert({
     where: { code: 'CASH' },

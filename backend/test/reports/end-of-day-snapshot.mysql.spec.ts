@@ -255,7 +255,7 @@ describe('End-of-day consistent MySQL snapshots', () => {
   }, 60000);
 
   it('keeps native tie-breakers and stable source keys identical across page sizes when all business timestamps tie', async () => {
-    await prismaTest.$transaction(async tx => { await fixture(tx); await fixture(tx, 200); await fixture(tx, 300); });
+    const fixtures = await prismaTest.$transaction(async tx => [await fixture(tx), await fixture(tx, 200), await fixture(tx, 300)]);
     const service = new EndOfDayReportService(prismaTest);
     const whole = await service.get(query('SUMMARY', { pageSize: 200 }));
     const fragmented = [];
@@ -264,7 +264,7 @@ describe('End-of-day consistent MySQL snapshots', () => {
     expect(whole.rows).toHaveLength(18);
     expect(whole.pagination.totalRows).toBe(18);
     expect(new Set(whole.rows.map(row => 'sourceKey' in row ? row.sourceKey : null)).size).toBe(18);
-    expect(whole.rows.slice(0, 3)).toEqual([1, 2, 3].map(id => expect.objectContaining({ domain: 'SALES', sourceKey: `SALES:INVOICE:${id}` })));
+    expect(whole.rows.slice(0, 3)).toEqual(fixtures.map(({ orderId }) => expect.objectContaining({ domain: 'SALES', sourceKey: `SALES:INVOICE:${orderId}` })));
   }, 60000);
 
   it('wraps returns, refunds and historical cancellations with immutable source identities and original detail flags', async () => {
