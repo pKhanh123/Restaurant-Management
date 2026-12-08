@@ -164,6 +164,8 @@ Khi chay unit/integration tu mot launcher co nap `.env`, phai gan ro `NODE_ENV=t
 
 Mở thư mục này bằng **Dev Containers: Reopen in Container** để dùng Node 24.19.0, npm 11.17.0 và MySQL 8.4. Lần mở đầu sẽ cài dependency, migrate database dev/test và cài Chromium cho Playwright. Việc seed dữ liệu mẫu là bước chủ động sau khi container sẵn sàng: `node backend/dist/prisma/seed.js` cho database dev. Không seed vào database chứa dữ liệu thật.
 
+Lần tạo đầu cần tải dependency và Chromium từ Internet. Cache npm nằm trong volume riêng để các lần rebuild sau dùng lại. Nếu npm registry bị timeout trong lúc thiết lập, dùng **Dev Containers: Rebuild Container** khi mạng ổn định; giữ nguyên volume MySQL để bảo toàn dữ liệu dev/test.
+
 Chạy kiểm tra tại root:
 
 ```bash

@@ -4,7 +4,7 @@ Cập nhật bảng này khi bắt đầu/kết thúc việc nhiều bước. K�
 
 | Nhiệm vụ | Trạng thái | Bằng chứng / bước tiếp theo |
 |---|---|---|
-| Quy trình chất lượng AI agent | pr_open | [PR #1](https://github.com/pKhanh123/Restaurant-Management/pull/1) chứa hướng dẫn, kiến trúc, task log, Dev Container, worktree script và PR template. Docker Desktop/WSL đã sửa; Compose Dev Container chạy Node 24.19.0, MySQL 8.4 healthy, `npm ci`, Prisma generate, 36 migration trên dev/test, Chromium và browser smoke đều đạt. VS Code còn Restricted Mode nên chưa xác minh **Reopen in Container** qua giao diện. |
+| Quy trình chất lượng AI agent | pr_open | [PR #1](https://github.com/pKhanh123/Restaurant-Management/pull/1) chứa hướng dẫn, kiến trúc, task log, Dev Container, worktree script và PR template. VS Code đã mở `/workspace` với trạng thái **Dev Container: Crispy Bite**; Node 24.19.0, MySQL 8.4 healthy, 36 migration trên dev/test và Chromium headless smoke đều đạt. `postCreateCommand` tự động lần đầu lỗi `EIDLETIMEOUT` từ npm registry; đã hoàn tất `npm ci --offline` từ cache và các bước còn lại trong chính container. Đã thêm volume cache npm và bỏ bước cài lại npm dư thừa; cấu hình mới áp dụng khi rebuild. |
 | CI typecheck/test/E2E | remote_verified | [PR run 47783450228](https://github.com/pKhanh123/Restaurant-Management/actions/runs/47783450228) đạt cả `typecheck-and-test` và `browser-e2e` trên commit `e3fd6dc`; backend suite và Playwright chạy trên GitHub, E2E dùng DB `_test`. Đã sửa test avatar bị race ở commit này. Mọi commit mới cần CI chạy lại. |
 | Dự báo 7 ngày và gợi ý nhập | in_progress | Đang phát triển ở worktree khác; DB demo synthetic đã chạy, chưa có nguồn bán thật, ML được chọn, API/UI hoặc khoảng 80% |
 
@@ -17,6 +17,6 @@ Cập nhật bảng này khi bắt đầu/kết thúc việc nhiều bước. K�
 ## Việc tiếp theo
 
 - [Ruleset của `pKhanh`](https://github.com/pKhanh123/Restaurant-Management/rules/28918956) đang hoạt động: bắt buộc PR và hai check `typecheck-and-test`, `browser-e2e`. Repo hiện không có người duyệt độc lập nên số approval bắt buộc là 0. Theo dõi CI lại sau mỗi commit vào PR.
-- Khi người dùng tin cậy workspace trong VS Code, xác minh thêm **Dev Containers: Reopen in Container**; Compose và các bước thiết lập đã chạy đạt. Project smoke vẫn đang chạy.
+- Dev Container đã mở trong VS Code và chạy được Chromium. Theo dõi CI lại sau commit cấu hình mới; volume cache npm giúp các lần rebuild sau tránh tải lặp khi cache đã có dữ liệu.
 - Viết tài liệu nguồn dữ liệu và cách tái lập đánh giá dự báo, rồi chuẩn bị kịch bản demo có ảnh/video.
 - Tiếp tục các phase trong plan dự báo; không coi kết quả synthetic là hiệu năng thực tế.

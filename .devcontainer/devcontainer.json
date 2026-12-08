@@ -5,7 +5,7 @@
   "workspaceFolder": "/workspace",
   "remoteUser": "root",
   "forwardPorts": [4000, 8081],
-  "postCreateCommand": "npm install --global npm@11.17.0 && npm ci && npm run prisma:generate --workspace=backend && npx prisma migrate deploy --schema backend/prisma/schema.prisma && npm run prisma:migrate:test --workspace=backend && npx playwright install --with-deps chromium",
+  "postCreateCommand": "npm ci && npm run prisma:generate --workspace=backend && npx prisma migrate deploy --schema backend/prisma/schema.prisma && npm run prisma:migrate:test --workspace=backend && npx playwright install --with-deps chromium",
   "customizations": {
     "vscode": {
       "extensions": [
