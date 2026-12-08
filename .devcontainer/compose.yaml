@@ -19,6 +19,7 @@ services:
       - backend_node_modules:/workspace/backend/node_modules
       - frontend_node_modules:/workspace/frontend/node_modules
       - npm_cache:/root/.npm
+      - playwright_cache:/root/.cache/ms-playwright
     depends_on:
       mysql:
         condition: service_healthy
@@ -45,3 +46,4 @@ volumes:
   backend_node_modules:
   frontend_node_modules:
   npm_cache:
+  playwright_cache:
