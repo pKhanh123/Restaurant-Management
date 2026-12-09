@@ -23,6 +23,21 @@ export const prismaTest = new PrismaClient({
   }
 });
 
+export async function seededUserIds() {
+  const users = await prismaTest.user.findMany({
+    where: { username: { in: ['admin', 'cashier', 'kitchen'] } },
+    select: { username: true, id: true }
+  });
+  const ids = new Map(users.map(({ username, id }) => [username, id]));
+  const admin = ids.get('admin');
+  const cashier = ids.get('cashier');
+  const kitchen = ids.get('kitchen');
+  if (admin === undefined || cashier === undefined || kitchen === undefined) {
+    throw new Error('Seeded test users are missing');
+  }
+  return { admin, cashier, kitchen };
+}
+
 export async function truncateAllTables() {
   validateTestEnvironment();
   // FOREIGN_KEY_CHECKS is per MySQL session. DELETE in a transaction pins every
@@ -43,14 +58,6 @@ export async function truncateAllTables() {
       await tx.$executeRawUnsafe('SET FOREIGN_KEY_CHECKS = 1');
     }
   }, { timeout: 120_000 });
-  // Older API fixtures use generated IDs after cleanup. Restore the TRUNCATE
-  // counter behavior without issuing DDL while the transaction is open.
-  const counters = await prismaTest.$queryRawUnsafe<Array<{ tableName: string }>>(
-    'SELECT TABLE_NAME AS tableName FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE() AND AUTO_INCREMENT > 1'
-  );
-  for (const { tableName } of counters) {
-    await prismaTest.$executeRawUnsafe(`ALTER TABLE \`${tableName.replaceAll('`', '``')}\` AUTO_INCREMENT = 1`);
-  }
   // The Cashbook foundation migration seeds these defaults. Recreate them after
   // cleanup so legacy transaction tests exercise the post-migration baseline.
   const baselineAt = new Date();

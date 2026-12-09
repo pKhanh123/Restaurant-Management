@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import request from 'supertest';
 import { app } from '../../src/app';
-import { prismaTest, validateTestEnvironment, truncateAllTables } from '../helpers/database';
+import { prismaTest, validateTestEnvironment, truncateAllTables, seededUserIds } from '../helpers/database';
 import { seedDatabase } from '../../prisma/seed';
 import jwt from 'jsonwebtoken';
 import { env } from '../../src/config/env';
@@ -15,26 +15,29 @@ describe('Table Transfer API (Phase 10 - Slice 10.1)', () => {
   let table2: { id: number; tableNumber: number };
   let table3: { id: number; tableNumber: number };
   let table4: { id: number; tableNumber: number };
+  let cashierId: number;
 
   beforeAll(async () => {
     validateTestEnvironment();
     await truncateAllTables();
     await seedDatabase(prismaTest);
+    const userIds = await seededUserIds();
+    cashierId = userIds.cashier;
 
     adminToken = jwt.sign(
-      { sub: '1', username: 'admin', name: 'Admin User', role: 'ADMIN' },
+      { sub: String(userIds.admin), username: 'admin', name: 'Admin User', role: 'ADMIN' },
       env.JWT_SECRET,
       { algorithm: 'HS256', expiresIn: '1h', issuer: env.JWT_ISSUER, audience: env.JWT_AUDIENCE }
     );
 
     cashierToken = jwt.sign(
-      { sub: '2', username: 'cashier', name: 'Cashier Staff', role: 'CASHIER' },
+      { sub: String(userIds.cashier), username: 'cashier', name: 'Cashier Staff', role: 'CASHIER' },
       env.JWT_SECRET,
       { algorithm: 'HS256', expiresIn: '1h', issuer: env.JWT_ISSUER, audience: env.JWT_AUDIENCE }
     );
 
     kitchenToken = jwt.sign(
-      { sub: '3', username: 'kitchen', name: 'Kitchen Chef', role: 'KITCHEN' },
+      { sub: String(userIds.kitchen), username: 'kitchen', name: 'Kitchen Chef', role: 'KITCHEN' },
       env.JWT_SECRET,
       { algorithm: 'HS256', expiresIn: '1h', issuer: env.JWT_ISSUER, audience: env.JWT_AUDIENCE }
     );
@@ -97,7 +100,7 @@ describe('Table Transfer API (Phase 10 - Slice 10.1)', () => {
       orderType: 'DINE_IN',
       tableId: table1.id,
       items: [{ menuItemId: item.id, quantity: 1, selectedModifiers: [] }]
-    }, 2);
+    }, cashierId);
 
     // Make table3 DIRTY
     await prismaTest.diningTable.update({
@@ -139,7 +142,7 @@ describe('Table Transfer API (Phase 10 - Slice 10.1)', () => {
 
     // Verify AuditLog
     const auditLog = await prismaTest.auditLog.findFirst({
-      where: { action: 'TABLE_TRANSFERRED', actorId: 2 }
+      where: { action: 'TABLE_TRANSFERRED', actorId: cashierId }
     });
     expect(auditLog).toBeDefined();
     expect(auditLog?.targetType).toBe('DiningTable');

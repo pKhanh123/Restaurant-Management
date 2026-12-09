@@ -5,23 +5,26 @@ import { app } from '../../src/app';
 import { env } from '../../src/config/env';
 import { seedDatabase } from '../../prisma/seed';
 import { OrdersService } from '../../src/modules/orders/orders.service';
-import { prismaTest, truncateAllTables, validateTestEnvironment } from '../helpers/database';
+import { prismaTest, truncateAllTables, validateTestEnvironment, seededUserIds } from '../helpers/database';
 
 describe('reservation order authorization and prepayment gate', () => {
   let kitchenToken: string;
+  let cashierId: number;
 
   beforeAll(() => {
     validateTestEnvironment();
-    kitchenToken = jwt.sign(
-      { sub: '3', username: 'kitchen', name: 'Bếp', role: 'KITCHEN' },
-      env.JWT_SECRET,
-      { algorithm: 'HS256', expiresIn: '1h', issuer: env.JWT_ISSUER, audience: env.JWT_AUDIENCE }
-    );
   });
 
   beforeEach(async () => {
     await truncateAllTables();
     await seedDatabase(prismaTest);
+    const userIds = await seededUserIds();
+    cashierId = userIds.cashier;
+    kitchenToken = jwt.sign(
+      { sub: String(userIds.kitchen), username: 'kitchen', name: 'Bếp', role: 'KITCHEN' },
+      env.JWT_SECRET,
+      { algorithm: 'HS256', expiresIn: '1h', issuer: env.JWT_ISSUER, audience: env.JWT_AUDIENCE }
+    );
   });
 
   async function reservationContext(groupId?: number) {
@@ -33,7 +36,7 @@ describe('reservation order authorization and prepayment gate', () => {
       customerId: customer.id, policyId: policy.id, tableId: table.id,
       scheduledAt: new Date(Date.now() + 60 * 60 * 1000), partySize: 2,
       contactName: customer.name, contactPhone: customer.phone!, status: 'CHECKED_IN', depositStatus: 'PAID',
-      depositAmount: 300000, checkedInAt: new Date(), checkedInByUserId: 2
+      depositAmount: 300000, checkedInAt: new Date(), checkedInByUserId: cashierId
     } });
     await prismaTest.reservationDepositTransaction.create({ data: {
       reservationId: reservation.id, type: 'DEPOSIT', status: 'SUCCESS', amount: 300000,

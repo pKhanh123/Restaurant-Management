@@ -3,7 +3,7 @@ import jwt from 'jsonwebtoken';
 import request from 'supertest';
 import { app } from '../../src/app';
 import { env } from '../../src/config/env';
-import { prismaTest, truncateAllTables, validateTestEnvironment } from '../helpers/database';
+import { prismaTest, truncateAllTables, validateTestEnvironment, seededUserIds } from '../helpers/database';
 import { seedDatabase } from '../../prisma/seed';
 
 describe('Category administration API (Phase 3)', () => {
@@ -20,14 +20,15 @@ describe('Category administration API (Phase 3)', () => {
 
   beforeAll(() => {
     validateTestEnvironment();
-    adminToken = makeToken('1', 'admin', 'Admin', 'ADMIN');
-    cashierToken = makeToken('2', 'cashier', 'Cashier', 'CASHIER');
-    kitchenToken = makeToken('3', 'kitchen', 'Kitchen', 'KITCHEN');
   });
 
   beforeEach(async () => {
     await truncateAllTables();
     await seedDatabase(prismaTest);
+    const userIds = await seededUserIds();
+    adminToken = makeToken(String(userIds.admin), 'admin', 'Admin', 'ADMIN');
+    cashierToken = makeToken(String(userIds.cashier), 'cashier', 'Cashier', 'CASHIER');
+    kitchenToken = makeToken(String(userIds.kitchen), 'kitchen', 'Kitchen', 'KITCHEN');
   });
 
   afterAll(async () => {

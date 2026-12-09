@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import request from 'supertest';
 import { app } from '../../src/app';
-import { prismaTest, validateTestEnvironment, truncateAllTables } from '../helpers/database';
+import { prismaTest, validateTestEnvironment, truncateAllTables, seededUserIds } from '../helpers/database';
 import { seedDatabase } from '../../prisma/seed';
 import jwt from 'jsonwebtoken';
 import { env } from '../../src/config/env';
@@ -14,15 +14,16 @@ describe('Dine-In Orders & Tables API (Task 9 - Smart Dine-In)', () => {
     validateTestEnvironment();
     await truncateAllTables();
     await seedDatabase(prismaTest);
+    const userIds = await seededUserIds();
 
     cashierToken = jwt.sign(
-      { sub: '2', username: 'cashier', name: 'Cashier', role: 'CASHIER' },
+      { sub: String(userIds.cashier), username: 'cashier', name: 'Cashier', role: 'CASHIER' },
       env.JWT_SECRET,
       { algorithm: 'HS256', expiresIn: '1h', issuer: env.JWT_ISSUER, audience: env.JWT_AUDIENCE }
     );
 
     adminToken = jwt.sign(
-      { sub: '1', username: 'admin', name: 'Admin', role: 'ADMIN' },
+      { sub: String(userIds.admin), username: 'admin', name: 'Admin', role: 'ADMIN' },
       env.JWT_SECRET,
       { algorithm: 'HS256', expiresIn: '1h', issuer: env.JWT_ISSUER, audience: env.JWT_AUDIENCE }
     );

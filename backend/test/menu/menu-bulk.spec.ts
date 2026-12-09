@@ -3,7 +3,7 @@ import jwt from 'jsonwebtoken';
 import request from 'supertest';
 import { app } from '../../src/app';
 import { env } from '../../src/config/env';
-import { prismaTest, truncateAllTables, validateTestEnvironment } from '../helpers/database';
+import { prismaTest, truncateAllTables, validateTestEnvironment, seededUserIds } from '../helpers/database';
 import { seedDatabase } from '../../prisma/seed';
 import * as socket from '../../src/lib/socket';
 
@@ -23,14 +23,15 @@ describe('Menu bulk actions API (Phase 6)', () => {
 
   beforeAll(() => {
     validateTestEnvironment();
-    adminToken = makeToken('1', 'admin', 'Admin', 'ADMIN');
-    cashierToken = makeToken('2', 'cashier', 'Cashier', 'CASHIER');
-    kitchenToken = makeToken('3', 'kitchen', 'Kitchen', 'KITCHEN');
   });
 
   beforeEach(async () => {
     await truncateAllTables();
     await seedDatabase(prismaTest);
+    const userIds = await seededUserIds();
+    adminToken = makeToken(String(userIds.admin), 'admin', 'Admin', 'ADMIN');
+    cashierToken = makeToken(String(userIds.cashier), 'cashier', 'Cashier', 'CASHIER');
+    kitchenToken = makeToken(String(userIds.kitchen), 'kitchen', 'Kitchen', 'KITCHEN');
     inventoryEventSpy.mockClear();
   }, 30000);
 
@@ -64,10 +65,13 @@ describe('Menu bulk actions API (Phase 6)', () => {
     ['setTrackStock', { trackStock: true }]
   ] as const)('applies %s to every selected item', async (action, payload) => {
     const items = await prismaTest.menuItem.findMany({ take: 2, orderBy: { id: 'asc' } });
+    const effectivePayload = action === 'setCategory'
+      ? { categoryId: (await prismaTest.category.findFirstOrThrow({ where: { id: { not: items[0].categoryId } } })).id }
+      : payload;
     const response = await request(app)
       .patch('/api/menu/bulk')
       .set('Authorization', `Bearer ${adminToken}`)
-      .send({ ids: items.map(item => item.id), action, payload });
+      .send({ ids: items.map(item => item.id), action, payload: effectivePayload });
 
     expect(response.status).toBe(200);
     expect(response.body.data).toMatchObject({ updatedCount: 2, action });

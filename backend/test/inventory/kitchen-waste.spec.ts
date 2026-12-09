@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import request from 'supertest';
 import { app } from '../../src/app';
-import { prismaTest, validateTestEnvironment, truncateAllTables } from '../helpers/database';
+import { prismaTest, validateTestEnvironment, truncateAllTables, seededUserIds } from '../helpers/database';
 import { seedDatabase } from '../../prisma/seed';
 import jwt from 'jsonwebtoken';
 import { env } from '../../src/config/env';
@@ -10,26 +10,29 @@ describe('Kitchen Waste & Low Stock Alerts API (Phase 10 - Slice 10.1)', () => {
   let adminToken: string;
   let cashierToken: string;
   let kitchenToken: string;
+  let kitchenId: number;
 
   beforeAll(async () => {
     validateTestEnvironment();
     await truncateAllTables();
     await seedDatabase(prismaTest);
+    const userIds = await seededUserIds();
+    kitchenId = userIds.kitchen;
 
     adminToken = jwt.sign(
-      { sub: '1', username: 'admin', name: 'Admin Manager', role: 'ADMIN' },
+      { sub: String(userIds.admin), username: 'admin', name: 'Admin Manager', role: 'ADMIN' },
       env.JWT_SECRET,
       { algorithm: 'HS256', expiresIn: '1h', issuer: env.JWT_ISSUER, audience: env.JWT_AUDIENCE }
     );
 
     cashierToken = jwt.sign(
-      { sub: '2', username: 'cashier', name: 'Cashier Staff', role: 'CASHIER' },
+      { sub: String(userIds.cashier), username: 'cashier', name: 'Cashier Staff', role: 'CASHIER' },
       env.JWT_SECRET,
       { algorithm: 'HS256', expiresIn: '1h', issuer: env.JWT_ISSUER, audience: env.JWT_AUDIENCE }
     );
 
     kitchenToken = jwt.sign(
-      { sub: '3', username: 'kitchen', name: 'Chef Kitchen', role: 'KITCHEN' },
+      { sub: String(userIds.kitchen), username: 'kitchen', name: 'Chef Kitchen', role: 'KITCHEN' },
       env.JWT_SECRET,
       { algorithm: 'HS256', expiresIn: '1h', issuer: env.JWT_ISSUER, audience: env.JWT_AUDIENCE }
     );
@@ -100,7 +103,7 @@ describe('Kitchen Waste & Low Stock Alerts API (Phase 10 - Slice 10.1)', () => {
 
       // Verify AuditLog
       const audit = await prismaTest.auditLog.findFirst({
-        where: { action: 'KITCHEN_WASTE_RECORDED', actorId: 3 },
+        where: { action: 'KITCHEN_WASTE_RECORDED', actorId: kitchenId },
         orderBy: { createdAt: 'desc' }
       });
       expect(audit).toBeDefined();

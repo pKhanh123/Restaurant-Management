@@ -4,7 +4,7 @@ import request from 'supertest';
 import * as XLSX from 'xlsx';
 import { app } from '../../src/app';
 import { env } from '../../src/config/env';
-import { prismaTest, truncateAllTables, validateTestEnvironment } from '../helpers/database';
+import { prismaTest, truncateAllTables, validateTestEnvironment, seededUserIds } from '../helpers/database';
 import { seedDatabase } from '../../prisma/seed';
 
 const headers = [
@@ -72,13 +72,14 @@ describe('Menu import/export API (Phase 5)', () => {
 
   beforeAll(() => {
     validateTestEnvironment();
-    adminToken = makeToken('1', 'admin', 'Admin', 'ADMIN');
-    cashierToken = makeToken('2', 'cashier', 'Cashier', 'CASHIER');
   });
 
   beforeEach(async () => {
     await truncateAllTables();
     await seedDatabase(prismaTest);
+    const userIds = await seededUserIds();
+    adminToken = makeToken(String(userIds.admin), 'admin', 'Admin', 'ADMIN');
+    cashierToken = makeToken(String(userIds.cashier), 'cashier', 'Cashier', 'CASHIER');
   });
 
   afterAll(async () => {
