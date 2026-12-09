@@ -210,10 +210,10 @@ describe('employee management screen', () => {
     await act(async () => { screen.root.findByProps({ testID: 'employee-add' }).props.onPress(); await Promise.resolve(); });
     await act(async () => {
       screen.root.findByProps({ testID: 'employee-avatar' }).props.onPress();
-      await vi.waitFor(() => expect(JSON.stringify(screen.toJSON())).toContain('tối đa 2 MiB'));
+      await vi.waitFor(() => expect(getDocumentAsyncMock).toHaveBeenCalledTimes(1));
     });
     expect(uploadEmployeeAvatarApi).not.toHaveBeenCalled();
-    expect(JSON.stringify(screen.toJSON())).toContain('tối đa 2 MiB');
+    expect(JSON.stringify(screen.toJSON())).toContain('Mỗi ảnh không vượt quá 2 MiB.');
     await act(async () => {
       screen.root.findByProps({ testID: 'employee-avatar' }).props.onPress();
       await vi.waitFor(() => expect(uploadEmployeeAvatarApi).toHaveBeenCalled());

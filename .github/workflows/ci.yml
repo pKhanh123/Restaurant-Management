@@ -1,0 +1,150 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - '**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  typecheck-and-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: ci_root_password
+          MYSQL_DATABASE: crispy_bite_test
+          MYSQL_USER: crispy_bite
+          MYSQL_PASSWORD: ci_test_password
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -u root -pci_root_password"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+    env:
+      NODE_ENV: test
+      DATABASE_URL: mysql://crispy_bite:ci_test_password@127.0.0.1:3306/crispy_bite_dev
+      TEST_DATABASE_URL: mysql://crispy_bite:ci_test_password@127.0.0.1:3306/crispy_bite_test
+      JWT_SECRET: ci-only-jwt-secret-at-least-thirty-two-characters
+      ATTENDANCE_RATE_LIMIT_HMAC_SECRET: ci-only-attendance-hmac-secret-at-least-thirty-two-characters
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Use repository npm version
+        run: npm install --global npm@11.17.0
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Generate Prisma client
+        run: npm run prisma:generate --workspace=backend
+
+      - name: Migrate isolated test database
+        run: npm run prisma:migrate:test --workspace=backend
+
+      - name: Typecheck workspaces
+        run: npm run typecheck
+
+      - name: Lint workspaces
+        run: npm run lint
+
+      - name: Test backend
+        run: npm run test:backend
+
+      - name: Test frontend
+        run: npm run test:frontend
+
+  browser-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: ci_root_password
+          MYSQL_DATABASE: crispy_bite_test
+          MYSQL_USER: crispy_bite
+          MYSQL_PASSWORD: ci_test_password
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -u root -pci_root_password"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+    env:
+      DATABASE_URL: mysql://crispy_bite:ci_test_password@127.0.0.1:3306/crispy_bite_test
+      TEST_DATABASE_URL: mysql://crispy_bite:ci_test_password@127.0.0.1:3306/crispy_bite_test
+      JWT_SECRET: ci-only-jwt-secret-at-least-thirty-two-characters
+      ATTENDANCE_RATE_LIMIT_HMAC_SECRET: ci-only-attendance-hmac-secret-at-least-thirty-two-characters
+      EXPO_PUBLIC_API_URL: http://localhost:4000
+      EXPO_PUBLIC_SOCKET_URL: http://localhost:4000
+      CORS_ORIGIN: http://localhost:4000
+      SEED_ADMIN_PASSWORD: admin123
+      SEED_CASHIER_PASSWORD: cashier123
+      SEED_KITCHEN_PASSWORD: kitchen123
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Use repository npm version
+        run: npm install --global npm@11.17.0
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Generate Prisma client
+        run: npm run prisma:generate --workspace=backend
+
+      - name: Migrate isolated E2E database
+        run: npx prisma migrate deploy --schema backend/prisma/schema.prisma
+
+      - name: Build backend and seed E2E database
+        run: |
+          npm run build:backend
+          node backend/dist/prisma/seed.js
+
+      - name: Build web app
+        run: npm run build:frontend
+
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Run Playwright
+        env:
+          NODE_ENV: production
+        run: npm run test:e2e
+
+      - name: Upload Playwright evidence on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-evidence
+          path: |
+            test-results/
+            playwright-report/
+          if-no-files-found: ignore

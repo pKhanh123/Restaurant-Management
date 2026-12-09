@@ -4,7 +4,7 @@ import request from 'supertest';
 import * as XLSX from 'xlsx';
 import { app } from '../../src/app';
 import { env } from '../../src/config/env';
-import { prismaTest, truncateAllTables, validateTestEnvironment } from '../helpers/database';
+import { prismaTest, truncateAllTables, validateTestEnvironment, seededUserIds } from '../helpers/database';
 import { seedDatabase } from '../../prisma/seed';
 
 describe('General price list API', () => {
@@ -15,14 +15,15 @@ describe('General price list API', () => {
     validateTestEnvironment();
     await truncateAllTables();
     await seedDatabase(prismaTest);
+    const userIds = await seededUserIds();
 
     adminToken = jwt.sign(
-      { sub: '1', username: 'admin', name: 'Admin', role: 'ADMIN' },
+      { sub: String(userIds.admin), username: 'admin', name: 'Admin', role: 'ADMIN' },
       env.JWT_SECRET,
       { algorithm: 'HS256', expiresIn: '1h', issuer: env.JWT_ISSUER, audience: env.JWT_AUDIENCE }
     );
     cashierToken = jwt.sign(
-      { sub: '2', username: 'cashier', name: 'Cashier', role: 'CASHIER' },
+      { sub: String(userIds.cashier), username: 'cashier', name: 'Cashier', role: 'CASHIER' },
       env.JWT_SECRET,
       { algorithm: 'HS256', expiresIn: '1h', issuer: env.JWT_ISSUER, audience: env.JWT_AUDIENCE }
     );

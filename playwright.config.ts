@@ -14,7 +14,7 @@ export default defineConfig({
     baseURL: 'http://localhost:4000',
     channel: process.env.PLAYWRIGHT_CHANNEL === 'chrome' ? 'chrome' : undefined,
     screenshot: 'only-on-failure',
-    trace: 'on-first-retry'
+    trace: 'retain-on-failure'
   },
   projects: [
     {
@@ -34,7 +34,7 @@ export default defineConfig({
   webServer: {
     command: 'node backend/dist/src/server.js',
     url: 'http://localhost:4000/health',
-    reuseExistingServer: true,
+    reuseExistingServer: !process.env.CI,
     timeout: 25000
   }
 });

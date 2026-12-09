@@ -3,6 +3,8 @@
 > **He Thong Da Nen Tang Dat Mon & Quan Ly Nha Hang Fast Food (Full-Stack QSR)**  
 > Kien truc: Client-Server thoi gian thuc voi React Native (Expo SDK 54) + Node.js (Express + Prisma + MySQL + Socket.io).
 
+**Dành cho người và AI agent:** [Hướng dẫn làm việc](AGENTS.md) · [Kiến trúc](ARCHITECTURE.md) · [Nhiệm vụ và bằng chứng](TASKS.md)
+
 ---
 
 ## 1. Tong Quan Cong Nghe (Tech Stack)
@@ -80,13 +82,13 @@ npm run db:reset
 
 ## 5. Tai Khoan Dang Nhap Mau (Default Seed Accounts)
 
-Tat ca tai khoan mac dinh co mat khau la: `123456`
+Mật khẩu seed mặc định dưới đây có thể thay đổi qua `SEED_*_PASSWORD` trong `.env`:
 
 | Vai tro (Role) | Ten dang nhap (Username) | Mat khau (Password) | Pham vi truy cap (Access Scope) |
 | :--- | :--- | :--- | :--- |
-| **Thu ngan (CASHIER)** | `cashier` | `123456` | POS dat mon, So do ban an, Hoa don |
-| **Nha bep (KITCHEN)** | `kitchen` | `123456` | KDS bep Dark Mode, Bao het mon (86'd), Prep Timer |
-| **Quan tri (ADMIN)** | `admin` | `123456` | Toan quyen: Menu, Void huy don, Bao cao KPI & SOS |
+| **Thu ngan (CASHIER)** | `cashier` | `cashier123` | POS dat mon, So do ban an, Hoa don |
+| **Nha bep (KITCHEN)** | `kitchen` | `kitchen123` | KDS bep Dark Mode, Bao het mon (86'd), Prep Timer |
+| **Quan tri (ADMIN)** | `admin` | `admin123` | Toan quyen: Menu, Void huy don, Bao cao KPI & SOS |
 
 *(Tren giao dien Web Login co thanh Demo Bar 1-cham giup chuyen doi tai khoan tuc thi)*
 
@@ -155,3 +157,32 @@ Du an ap dung **Conventional Commits** voi noi dung mo ta bang **tieng Viet khon
 - KDS hien thi trang thai **dong bo ticket qua REST**; context hien tai chua cung cap trang thai ket noi socket. Bieu tuong QR chuyen khoan chi la minh hoa; khach can lien he nhan vien de xac nhan thong tin thanh toan. API chua tra ten snapshot mon thi giao dien hien `Món #id` thay cho dong trong. Bao cao chi truc quan hoa tong hop ngay va xep hang mon vi API chua co chuoi thoi gian.
 
 Khi chay unit/integration tu mot launcher co nap `.env`, phai gan ro `NODE_ENV=test` **truoc khi khoi dong Vitest**. Xac minh `TEST_DATABASE_URL` tro den database ket thuc bang `_test`, khac database phat trien; cac test co thao tac reset du lieu. E2E can build moi ca frontend/backend va dung server rieng tro den database `_test`. Khong tai su dung cong dang phuc vu du lieu phat trien. E2E server can `NODE_ENV=production` de phuc vu `frontend/dist`; gan ca `DATABASE_URL` va `TEST_DATABASE_URL` ve database `_test` da xac minh truoc khi khoi dong.
+
+## 10. Quy trình kiểm soát chất lượng cho AI agent
+
+Đọc [AGENTS.md](AGENTS.md) trước khi giao việc cho agent; [ARCHITECTURE.md](ARCHITECTURE.md) chỉ ranh giới code và dữ liệu, [TASKS.md](TASKS.md) ghi tiến độ và bằng chứng. Với việc song song, tạo worktree mới bằng PowerShell `./scripts/new-agent-worktree.ps1 -Name ten-viec`; nhánh sẽ là `codex/ten-viec` và lấy từ commit `HEAD`. Commit hoặc chuyển thay đổi cần thiết trước khi bắt đầu vì file chưa commit không tự sang worktree mới.
+
+Mở thư mục này bằng **Dev Containers: Reopen in Container** để dùng Node 24.19.0, npm 11.17.0 và MySQL 8.4. Lần mở đầu sẽ cài dependency, migrate database dev/test và cài Chromium cho Playwright. Việc seed dữ liệu mẫu là bước chủ động sau khi container sẵn sàng: `node backend/dist/prisma/seed.js` cho database dev. Không seed vào database chứa dữ liệu thật.
+
+Lần tạo đầu cần tải dependency và Chromium từ Internet. Cache npm và Chromium nằm trong các volume riêng để các lần rebuild sau dùng lại. Nếu npm registry bị timeout trong lúc thiết lập, dùng **Dev Containers: Rebuild Container** khi mạng ổn định; giữ nguyên volume MySQL để bảo toàn dữ liệu dev/test.
+
+Chạy kiểm tra tại root:
+
+```bash
+npm run typecheck
+npm run lint
+npm run test
+git diff --check
+git diff --stat
+git status --short
+```
+
+E2E thay đổi dữ liệu, chỉ chạy trên `crispy_bite_test` đã migrate. Ví dụ trong Dev Container (shell Bash):
+
+```bash
+npm run build
+DATABASE_URL="$TEST_DATABASE_URL" node backend/dist/prisma/seed.js
+NODE_ENV=production DATABASE_URL="$TEST_DATABASE_URL" npm run test:e2e
+```
+
+`.github/workflows/ci.yml` chạy typecheck, lint, unit/integration và Playwright trên database CI riêng khi push hoặc mở PR. Playwright lưu screenshot/trace khi thất bại; workflow tải bằng chứng lỗi lên GitHub Actions. Mỗi PR dùng [.github/pull_request_template.md](.github/pull_request_template.md) để người duyệt xem mục tiêu, test, diff và rủi ro. Chỉ coi CI là đã xác nhận sau khi workflow trên GitHub chạy xanh; việc bắt buộc phê duyệt PR và chặn force push cần [cấu hình ruleset cho nhánh trên GitHub](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets).

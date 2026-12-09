@@ -1,0 +1,18 @@
+{
+  "name": "Crispy Bite",
+  "dockerComposeFile": "compose.yaml",
+  "service": "app",
+  "workspaceFolder": "/workspace",
+  "remoteUser": "root",
+  "forwardPorts": [4000, 8081],
+  "postCreateCommand": "npm ci --prefer-offline && npm run prisma:generate --workspace=backend && npx prisma migrate deploy --schema backend/prisma/schema.prisma && npm run prisma:migrate:test --workspace=backend && npx playwright install --with-deps chromium",
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "dbaeumer.vscode-eslint",
+        "esbenp.prettier-vscode",
+        "Prisma.prisma"
+      ]
+    }
+  }
+}

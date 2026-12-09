@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import request from 'supertest';
 import { app } from '../../src/app';
-import { prismaTest, validateTestEnvironment, truncateAllTables } from '../helpers/database';
+import { prismaTest, validateTestEnvironment, truncateAllTables, seededUserIds } from '../helpers/database';
 import { seedDatabase } from '../../prisma/seed';
 import jwt from 'jsonwebtoken';
 import { env } from '../../src/config/env';
@@ -15,21 +15,22 @@ describe('Audit Log API & Action Logging (Admin Workspace)', () => {
     validateTestEnvironment();
     await truncateAllTables();
     await seedDatabase(prismaTest);
+    const userIds = await seededUserIds();
 
     adminToken = jwt.sign(
-      { sub: '1', username: 'admin', name: 'Quản trị viên', role: 'ADMIN' },
+      { sub: String(userIds.admin), username: 'admin', name: 'Quản trị viên', role: 'ADMIN' },
       env.JWT_SECRET,
       { algorithm: 'HS256', expiresIn: '1h', issuer: env.JWT_ISSUER, audience: env.JWT_AUDIENCE }
     );
 
     cashierToken = jwt.sign(
-      { sub: '2', username: 'cashier', name: 'Thu ngân 1', role: 'CASHIER' },
+      { sub: String(userIds.cashier), username: 'cashier', name: 'Thu ngân 1', role: 'CASHIER' },
       env.JWT_SECRET,
       { algorithm: 'HS256', expiresIn: '1h', issuer: env.JWT_ISSUER, audience: env.JWT_AUDIENCE }
     );
 
     kitchenToken = jwt.sign(
-      { sub: '3', username: 'kitchen', name: 'Bếp trưởng', role: 'KITCHEN' },
+      { sub: String(userIds.kitchen), username: 'kitchen', name: 'Bếp trưởng', role: 'KITCHEN' },
       env.JWT_SECRET,
       { algorithm: 'HS256', expiresIn: '1h', issuer: env.JWT_ISSUER, audience: env.JWT_AUDIENCE }
     );

@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import request from 'supertest';
 import { app } from '../../src/app';
-import { prismaTest, validateTestEnvironment, truncateAllTables } from '../helpers/database';
+import { prismaTest, validateTestEnvironment, truncateAllTables, seededUserIds } from '../helpers/database';
 import { seedDatabase } from '../../prisma/seed';
 import jwt from 'jsonwebtoken';
 import { env } from '../../src/config/env';
@@ -9,14 +9,16 @@ import { OrdersService } from '../../src/modules/orders/orders.service';
 
 describe('Auto-Cancel Timeout Orders (Tier 2 Logic)', () => {
   let adminToken: string;
+  let adminId: number;
 
   beforeAll(async () => {
     validateTestEnvironment();
     await truncateAllTables();
     await seedDatabase(prismaTest);
+    adminId = (await seededUserIds()).admin;
 
     adminToken = jwt.sign(
-      { sub: '1', username: 'admin', name: 'Admin', role: 'ADMIN' },
+      { sub: String(adminId), username: 'admin', name: 'Admin', role: 'ADMIN' },
       env.JWT_SECRET,
       { algorithm: 'HS256', expiresIn: '1h', issuer: env.JWT_ISSUER, audience: env.JWT_AUDIENCE }
     );
@@ -36,7 +38,7 @@ describe('Auto-Cancel Timeout Orders (Tier 2 Logic)', () => {
       tableId: table.id,
       qrCodeToken: table.qrCodeToken,
       items: [{ menuItemId: burger.id, quantity: 1, selectedModifiers: [] }]
-    }, 1);
+    }, adminId);
 
     // Simulate created 65 minutes ago
     const pastDate = new Date(Date.now() - 65 * 60 * 1000);
@@ -79,7 +81,7 @@ describe('Auto-Cancel Timeout Orders (Tier 2 Logic)', () => {
       tableId: table.id,
       qrCodeToken: table.qrCodeToken,
       items: [{ menuItemId: burger.id, quantity: 1, selectedModifiers: [] }]
-    }, 1);
+    }, adminId);
 
     // Simulate created 20 minutes ago
     const pastDate = new Date(Date.now() - 20 * 60 * 1000);
@@ -105,7 +107,7 @@ describe('Auto-Cancel Timeout Orders (Tier 2 Logic)', () => {
       tableId: table.id,
       qrCodeToken: table.qrCodeToken,
       items: [{ menuItemId: burger.id, quantity: 1, selectedModifiers: [] }]
-    }, 1);
+    }, adminId);
     await OrdersService.updateOrderStatus(order1.order.id, 'PREPARING');
 
     // Order 2: READY
@@ -147,7 +149,7 @@ describe('Auto-Cancel Timeout Orders (Tier 2 Logic)', () => {
       tableId: table.id,
       qrCodeToken: table.qrCodeToken,
       items: [{ menuItemId: burger.id, quantity: 1, selectedModifiers: [] }]
-    }, 1);
+    }, adminId);
     const pastDate = new Date(Date.now() - 65 * 60 * 1000);
     await prismaTest.order.update({
       where: { id: orderA.order.id },
@@ -160,7 +162,7 @@ describe('Auto-Cancel Timeout Orders (Tier 2 Logic)', () => {
       tableId: table.id,
       qrCodeToken: table.qrCodeToken,
       items: [{ menuItemId: burger.id, quantity: 1, selectedModifiers: [] }]
-    }, 1);
+    }, adminId);
 
     const result = await OrdersService.autoCancelExpiredOrders(60);
     expect(result.cancelledOrderIds).toContain(orderA.order.id);

@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import request from 'supertest';
 import { app } from '../../src/app';
-import { prismaTest, validateTestEnvironment, truncateAllTables } from '../helpers/database';
+import { prismaTest, validateTestEnvironment, truncateAllTables, seededUserIds } from '../helpers/database';
 import { seedDatabase } from '../../prisma/seed';
 import jwt from 'jsonwebtoken';
 import { env } from '../../src/config/env';
@@ -11,26 +11,31 @@ describe('Table Operations & Audited Void (Task 11 - Module M6)', () => {
   let adminToken: string;
   let cashierToken: string;
   let kitchenToken: string;
+  let adminId: number;
+  let cashierId: number;
 
   beforeAll(async () => {
     validateTestEnvironment();
     await truncateAllTables();
     await seedDatabase(prismaTest);
+    const userIds = await seededUserIds();
+    adminId = userIds.admin;
+    cashierId = userIds.cashier;
 
     adminToken = jwt.sign(
-      { sub: '1', username: 'admin', name: 'Admin', role: 'ADMIN' },
+      { sub: String(adminId), username: 'admin', name: 'Admin', role: 'ADMIN' },
       env.JWT_SECRET,
       { algorithm: 'HS256', expiresIn: '1h', issuer: env.JWT_ISSUER, audience: env.JWT_AUDIENCE }
     );
 
     cashierToken = jwt.sign(
-      { sub: '2', username: 'cashier', name: 'Cashier', role: 'CASHIER' },
+      { sub: String(cashierId), username: 'cashier', name: 'Cashier', role: 'CASHIER' },
       env.JWT_SECRET,
       { algorithm: 'HS256', expiresIn: '1h', issuer: env.JWT_ISSUER, audience: env.JWT_AUDIENCE }
     );
 
     kitchenToken = jwt.sign(
-      { sub: '3', username: 'kitchen', name: 'Kitchen', role: 'KITCHEN' },
+      { sub: String(userIds.kitchen), username: 'kitchen', name: 'Kitchen', role: 'KITCHEN' },
       env.JWT_SECRET,
       { algorithm: 'HS256', expiresIn: '1h', issuer: env.JWT_ISSUER, audience: env.JWT_AUDIENCE }
     );
@@ -53,7 +58,7 @@ describe('Table Operations & Audited Void (Task 11 - Module M6)', () => {
         orderType: 'DINE_IN',
         tableId: table.id,
         items: [{ menuItemId: burger.id, quantity: 1, selectedModifiers: [] }]
-      }, 2);
+      }, cashierId);
       orderToVoidId = res.order.id;
     });
 
@@ -106,11 +111,11 @@ describe('Table Operations & Audited Void (Task 11 - Module M6)', () => {
       expect(res.body.data.order.status).toBe('CANCELLED');
       expect(res.body.data.order.paymentStatus).toBe('VOIDED');
       expect(res.body.data.order.voidReason).toBe('Khách đổi ý đi về');
-      expect(res.body.data.order.voidedByUserId).toBe(1);
+      expect(res.body.data.order.voidedByUserId).toBe(adminId);
 
       const snapshots = await prismaTest.orderItemCancellation.findMany({ where: { orderId: orderToVoidId } });
       expect(snapshots).toEqual([expect.objectContaining({
-        reason: 'Khách đổi ý đi về', cancelledByUserId: 1, source: 'ORDER_VOID', preparationStateSnapshot: 'NOT_STARTED'
+        reason: 'Khách đổi ý đi về', cancelledByUserId: adminId, source: 'ORDER_VOID', preparationStateSnapshot: 'NOT_STARTED'
       })]);
       expect(await prismaTest.auditLog.count({ where: { action: 'ORDER_VOIDED', targetId: orderToVoidId } })).toBe(1);
 
