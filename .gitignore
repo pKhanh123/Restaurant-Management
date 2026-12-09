@@ -2,6 +2,8 @@
 node_modules/
 backend/node_modules/
 frontend/node_modules/
+__pycache__/
+*.pyc
 .pnp
 .pnp.js
 
@@ -20,13 +22,19 @@ frontend/node_modules/
 .claude/
 agent/
 .worktrees/
+.local-tools/
 
-# Documentation & internal planning files (keep only README.md and PROJECT_PROGRESS.md)
+# Documentation & internal planning files (allow only the root guides, PR template, and .planning below)
 docs/
 *.md
 !README.md
 !PROJECT_PROGRESS.md
 !INVENTORY_DISCOVERY.md
+!AGENTS.md
+!ARCHITECTURE.md
+!TASKS.md
+!.github/pull_request_template.md
+!.planning/**/*.md
 
 # Build artifacts & outputs
 dist/
@@ -63,6 +71,7 @@ pnpm-debug.log*
 # OS & Editor files
 .DS_Store
 Thumbs.db
+~$*.docx
 *.swp
 *.swo
 .vscode/

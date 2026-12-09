@@ -1,0 +1,105 @@
+# Kế hoạch: Dự báo nhu cầu món và gợi ý nhập nguyên liệu
+
+## Goal
+Triển khai luồng quản trị dự báo số phần từng món cho 7 ngày tới, quy đổi sang nhu cầu nguyên liệu và gợi ý nhập hàng có giải thích, kèm đánh giá ngoài mẫu có thể tái lập.
+
+## Next Step
+Hoàn thiện trích xuất đơn hợp lệ và điều kiện ngày mở bán của Crispy Bite để nối API/UI; đánh giá trên dữ liệu bán thật khi có nguồn. Demo Docker đã chạy đơn SYN- → ML → gợi ý nhập, chưa kích hoạt ML trong ứng dụng.
+
+## Current Phase
+Phase 3: Pipeline dữ liệu và baseline (đánh giá phương pháp trên dữ liệu ngoài); mục kiểm kê dữ liệu bán thật ở Phase 1 vẫn chờ nguồn hợp lệ
+
+## Phases
+
+### Phase 1: Kiểm kê dữ liệu và phạm vi
+- [x] Xác nhận giao thức đầu ra, baseline và đánh giá 7 ngày với người dùng.
+- [x] Xác định Order, OrderItem, hủy/trả hàng, MenuItemIngredient, Ingredient và InventoryTransaction trong schema.
+- [x] Ghi nhận seed chỉ tạo 25 đơn và chưa thể dùng làm bằng chứng ML.
+- [x] Tạo công cụ kiểm kê chỉ đọc, typecheck đạt.
+- [ ] Đếm dữ liệu bán thật theo ngày/món khi có kết nối tới DB thật; DB demo mô phỏng đã kiểm kê riêng 224 ngày/7 món.
+- [x] Quyết định nguồn thí nghiệm: Mendeley CC BY 4.0 là dữ liệu ngoài để đánh giá phương pháp; MySQL demo chỉ kiểm thử kỹ thuật; không phụ thuộc HAVI.
+- [x] Ghi kết quả kiểm kê nguồn local và giới hạn sử dụng dữ liệu ngoài vào findings.md.
+- [x] Ghi kết quả kiểm kê DB demo, checksum, nguồn synthetic và giới hạn suy luận vào findings.md.
+- **Status:** in_progress
+
+### Phase 2: Đặc tả dữ liệu và giao thức đánh giá
+- [ ] Chốt nhãn số phần thực bán sau hủy món, hủy đơn và trả hàng; xác định ngày theo Asia/Ho_Chi_Minh.
+- [ ] Định nghĩa lịch món có bán, ngày đóng cửa, thiếu dữ liệu và cách xử lý món mới.
+- [x] Khóa 8 tuần cuối làm test; trên phần trước dùng các fold dự báo 7 ngày cách nhau 7 ngày. Baseline không huấn luyện tham số; ML sẽ huấn luyện lại tại từng mốc.
+- [x] Đặc tả hai baseline: cùng thứ tuần trước và trung bình cùng thứ 4 tuần trước.
+- [x] Cài và kiểm thử hai baseline trên panel ngày-món đầy đủ, holdout 56 ngày.
+- [x] Đặc tả WAPE toàn bộ món/ngày, MAE từng món, bias thiếu/thừa, MAE theo horizon 1-7 và coverage khoảng 80%.
+- [x] Khóa phiên bản CSV Mendeley bằng DOI, SHA-256; chỉ đọc ngày và 7 cột số phần; script bác ngày thiếu/trùng, lượng âm, thiếu cột và sai checksum. ML vẫn cần version mô hình riêng.
+- **Status:** pending
+
+### Phase 3: Pipeline dữ liệu và baseline
+- [x] Tạo MySQL demo riêng, 36 migrations, seed 224 ngày có nhãn synthetic và audit nguồn; chạy 20 fold dev + 8 fold test cho hai baseline.
+- [x] Tạo phép dựng snapshot bán ròng theo mốc as-of, kiểm thử return tương lai và ngày Việt Nam.
+- [x] Tạo backtest hai baseline với fold 7 ngày và snapshot riêng từng origin; kiểm thử 7/7 đạt.
+- [ ] Tạo bộ trích xuất dữ liệu chỉ đọc từ đơn hợp lệ; kiểm thử các trường hợp hủy/trả và múi giờ.
+- [x] Chuẩn hóa panel ngày-món Mendeley 2015-01-01 đến 2015-11-07 (311 ngày, 7 món); output ghi DOI, giấy phép, SHA-256 và nhãn `external_mendeley`, không trộn dữ liệu seed.
+- [x] Cài môi trường ML Docker riêng với image digest và toàn bộ phiên bản Python dependency khóa; runner baseline/ML tái lập theo cùng origin.
+- [x] Xuất CSV 5.880 dòng dự báo từng fold/ngày/món/mô hình vào `.local-tools/forecast-results/` cùng JSON provenance; runner báo WAPE, bias, thiếu/thừa, MAE theo món và horizon.
+- **Status:** in_progress
+
+### Phase 4: Thử nghiệm và chọn mô hình ML
+- [x] Huấn luyện một Random Forest global cố định với lag 7 ngày, thứ trong tuần, chỉ số ngày và món; huấn luyện lại bằng quá khứ tại từng origin Mendeley.
+- [x] Chạy cùng 32 origin development và 8 origin test, cùng quan sát cho ML và cả hai baseline; không dùng dữ liệu tương lai làm feature.
+- [x] Báo WAPE, MAE, bias, thiếu/thừa theo món và horizon trên test 8 tuần của dữ liệu ngoài; cấu hình ML cố định trước khi đọc test.
+- [x] Hiệu chỉnh khoảng 80% từ residual development ngoài mẫu theo món/horizon và đo coverage test trên dữ liệu ngoài.
+- [ ] Chỉ kích hoạt ML nếu WAPE test tốt hơn baseline tốt nhất; nếu không, dùng baseline và ghi rõ lý do.
+- **Status:** in_progress
+
+### Phase 5: Quy đổi nguyên liệu và gợi ý nhập
+- [x] Chạy thử dự báo 7 ngày → nguyên liệu → gợi ý trên DB demo, với lead time giả định 2 ngày và cảnh báo hàng đang về chưa có dữ liệu.
+- [x] Chạy lại DB demo trong Dev Container: 3.344 đơn hoàn tất, 21 hủy, 14 trả; ML trên snapshot theo origin vượt baseline trên test mô phỏng và tạo 7 gợi ý nguyên liệu không ghi kho.
+- [x] Cài hàm thuần tính nhu cầu 7 ngày từ công thức hiện tại, tồn và mức dự phòng; kiểm thử không ghi dữ liệu.
+- [ ] Quy đổi dự báo từng món bằng công thức nguyên liệu hiện hành; ghi rõ giới hạn khi công thức thay đổi.
+- [ ] Tính nhu cầu trong thời gian chờ nhà cung cấp, tồn hiện tại, hàng đã đặt và mức dự phòng khi dữ liệu có đủ.
+- [ ] Chỉ tạo gợi ý để quản lý duyệt; không tự tạo phiếu nhập hay điều chỉnh tồn kho.
+- [ ] Thử nghiệm các trường hợp thiếu công thức, món mới, tồn âm, ngày không bán và dữ liệu ít.
+- [ ] Đánh giá sai số nguyên liệu bằng dữ liệu có BOM; không tuyên bố bộ dữ liệu ngoài có tồn kho/công thức thật.
+- **Status:** pending
+
+### Phase 6: API và giao diện quản trị
+- [ ] Thêm API admin đọc dự báo, độ tin cậy, nguồn mô hình và lý do gợi ý; kiểm tra phân quyền.
+- [ ] Thêm mục dự báo trong khu báo cáo React Native, hiển thị 7 ngày, món, nguyên liệu và trạng thái dữ liệu.
+- [ ] Hiển thị rõ fallback baseline, độ bất định và thời điểm tính dự báo.
+- [ ] Kiểm thử API, giao diện và dữ liệu rỗng/lỗi mà không làm gián đoạn POS/KDS.
+- **Status:** pending
+
+### Phase 7: Nghiệm thu và bàn giao
+- [x] Thêm CI cho PR/push chạy typecheck, frontend test và backend test với MySQL test riêng; local đã xác minh frontend và backend smoke.
+- [ ] Chạy kiểm thử liên quan và hồi quy backend/frontend; ghi commit, lệnh và kết quả vào progress.md.
+- [ ] Viết báo cáo đồ án: nguồn dữ liệu, giấy phép, chia theo thời gian, hai baseline, ML, sai số và giới hạn ngoại suy.
+- [ ] Demo từ dự báo 7 ngày đến gợi ý nhập hàng với dữ liệu đã ghi rõ nguồn.
+- [ ] Rà soát bảo mật, tài liệu vận hành và nhánh Git; bàn giao các điểm còn giới hạn.
+- **Status:** pending
+
+## Decisions Made
+| Quyết định | Lý do |
+|---|---|
+| Dự báo theo ngày-món, horizon 7 ngày | Trực tiếp phục vụ tính nguyên liệu và kế hoạch nhập hàng |
+| Test 8 tuần cuối, backtest theo mốc 7 ngày | Mô phỏng cách dự báo sẽ được dùng trong vận hành |
+| WAPE test quyết định ML hay baseline | So sánh trên tổng số phần, cùng tập quan sát |
+| Không phụ thuộc HAVI | Trang hiện yêu cầu đăng nhập và thể lệ giới hạn người tham gia NIU |
+| Dùng MySQL demo mô phỏng riêng cho luồng kỹ thuật | Không có DB thật đang chạy; dữ liệu tổng hợp phải tách khỏi số liệu doanh nghiệp và ghi nhãn |
+| Tạo plan riêng trong .planning | Giữ nguyên lịch sử kế hoạch của công việc cũ |
+
+## Errors Encountered
+| Lỗi | Lần thử | Cách xử lý |
+|---|---|---|
+| Tìm nhầm tên template analytics_task_plan.md | 1 | Đọc script initializer và dùng -Template analytics đúng cách |
+| MySQL dev 127.0.0.1:3307 ban đầu không chạy; Docker/MySQL không có trên PATH | 1 | Cài MySQL portable tại `.local-tools`, mở server demo trên 3307 và kiểm kê DB synthetic riêng; vẫn chưa có DB bán thật |
+| Vitest không tạo được cache trong sandbox chỉ đọc | 1 | Chạy kiểm thử ngoài sandbox sau khi được cấp quyền; 3/3 đạt |
+| Lệnh npm không có trên PATH | 1 | Dùng node gọi trực tiếp TypeScript và Vitest trong node_modules |
+| Bộ xác minh YAML cục bộ ban đầu coi `pull_request: null` là thiếu trigger | 1 | Sửa phép kiểm thành `Object.hasOwn(p.on, 'pull_request')`; YAML parse đạt |
+| Toàn bộ backend Vitest trên Windows không có kết quả sau vài phút | 1 | Dừng suite, chạy smoke 11/11 đạt; cần xem kết quả CI Linux sau khi push |
+| PR CI `48010007272` lỗi trùng mã nhân viên trong test MySQL | 1 | Helper cũ dùng `FOREIGN_KEY_CHECKS` trên Prisma pool rồi `TRUNCATE` qua kết nối khác; chuyển dọn bảng sang một transaction và khôi phục bộ đếm ID, commit `5bec5e5`; chờ CI mới |
+| Test local sau lần sửa đầu lỗi vì fixture giả định ID bắt đầu từ 1 | 1 | Đặt lại `AUTO_INCREMENT` sau transaction; test snapshot dùng ID thực của fixture; 66/66 test trọng điểm đạt |
+| PR CI `48017227402` còn lỗi 27 test do token/actor ID cố định sau seed | 2 | Đổi toàn bộ suite seed liên quan sang ID truy vấn từ tài khoản vừa seed, bỏ reset `AUTO_INCREMENT`; Dev Container đạt 136/136 file và 1.138/1.138 test backend. PR CI `48215532762` xanh cả hai job trên `db2b77b`. |
+
+## Notes
+- Plan này theo dõi tiến độ triển khai; mỗi mục chỉ đánh dấu xong sau khi có bằng chứng kiểm chứng.
+- Nếu dữ liệu thực không đủ, thí nghiệm dữ liệu ngoài và demo tích hợp phải được ghi nhãn riêng.
+- Không tự push hoặc triển khai lên môi trường thật khi chưa có yêu cầu cụ thể.

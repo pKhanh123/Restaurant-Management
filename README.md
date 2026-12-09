@@ -3,6 +3,8 @@
 > **He Thong Da Nen Tang Dat Mon & Quan Ly Nha Hang Fast Food (Full-Stack QSR)**  
 > Kien truc: Client-Server thoi gian thuc voi React Native (Expo SDK 54) + Node.js (Express + Prisma + MySQL + Socket.io).
 
+**Dành cho người và AI agent:** [Hướng dẫn làm việc](AGENTS.md) · [Kiến trúc](ARCHITECTURE.md) · [Nhiệm vụ và bằng chứng](TASKS.md)
+
 ---
 
 ## 1. Tong Quan Cong Nghe (Tech Stack)
@@ -80,13 +82,13 @@ npm run db:reset
 
 ## 5. Tai Khoan Dang Nhap Mau (Default Seed Accounts)
 
-Tat ca tai khoan mac dinh co mat khau la: `123456`
+Mật khẩu seed mặc định dưới đây có thể thay đổi qua `SEED_*_PASSWORD` trong `.env`:
 
 | Vai tro (Role) | Ten dang nhap (Username) | Mat khau (Password) | Pham vi truy cap (Access Scope) |
 | :--- | :--- | :--- | :--- |
-| **Thu ngan (CASHIER)** | `cashier` | `123456` | POS dat mon, So do ban an, Hoa don |
-| **Nha bep (KITCHEN)** | `kitchen` | `123456` | KDS bep Dark Mode, Bao het mon (86'd), Prep Timer |
-| **Quan tri (ADMIN)** | `admin` | `123456` | Toan quyen: Menu, Void huy don, Bao cao KPI & SOS |
+| **Thu ngan (CASHIER)** | `cashier` | `cashier123` | POS dat mon, So do ban an, Hoa don |
+| **Nha bep (KITCHEN)** | `kitchen` | `kitchen123` | KDS bep Dark Mode, Bao het mon (86'd), Prep Timer |
+| **Quan tri (ADMIN)** | `admin` | `admin123` | Toan quyen: Menu, Void huy don, Bao cao KPI & SOS |
 
 *(Tren giao dien Web Login co thanh Demo Bar 1-cham giup chuyen doi tai khoan tuc thi)*
 
@@ -155,3 +157,68 @@ Du an ap dung **Conventional Commits** voi noi dung mo ta bang **tieng Viet khon
 - KDS hien thi trang thai **dong bo ticket qua REST**; context hien tai chua cung cap trang thai ket noi socket. Bieu tuong QR chuyen khoan chi la minh hoa; khach can lien he nhan vien de xac nhan thong tin thanh toan. API chua tra ten snapshot mon thi giao dien hien `Món #id` thay cho dong trong. Bao cao chi truc quan hoa tong hop ngay va xep hang mon vi API chua co chuoi thoi gian.
 
 Khi chay unit/integration tu mot launcher co nap `.env`, phai gan ro `NODE_ENV=test` **truoc khi khoi dong Vitest**. Xac minh `TEST_DATABASE_URL` tro den database ket thuc bang `_test`, khac database phat trien; cac test co thao tac reset du lieu. E2E can build moi ca frontend/backend va dung server rieng tro den database `_test`. Khong tai su dung cong dang phuc vu du lieu phat trien. E2E server can `NODE_ENV=production` de phuc vu `frontend/dist`; gan ca `DATABASE_URL` va `TEST_DATABASE_URL` ve database `_test` da xac minh truoc khi khoi dong.
+
+## 10. Quy trình kiểm soát chất lượng cho AI agent
+
+Đọc [AGENTS.md](AGENTS.md) trước khi giao việc cho agent; [ARCHITECTURE.md](ARCHITECTURE.md) chỉ ranh giới code và dữ liệu, [TASKS.md](TASKS.md) ghi tiến độ và bằng chứng. Với việc song song, tạo worktree mới bằng PowerShell `./scripts/new-agent-worktree.ps1 -Name ten-viec`; nhánh sẽ là `codex/ten-viec` và lấy từ commit `HEAD`. Commit hoặc chuyển thay đổi cần thiết trước khi bắt đầu vì file chưa commit không tự sang worktree mới.
+
+Mở thư mục này bằng **Dev Containers: Reopen in Container** để dùng Node 24.19.0, npm 11.17.0 và MySQL 8.4. Lần mở đầu sẽ cài dependency, migrate database dev/test và cài Chromium cho Playwright. Việc seed dữ liệu mẫu là bước chủ động sau khi container sẵn sàng: `node backend/dist/prisma/seed.js` cho database dev. Không seed vào database chứa dữ liệu thật.
+
+Lần tạo đầu cần tải dependency và Chromium từ Internet. Cache npm và Chromium nằm trong các volume riêng để các lần rebuild sau dùng lại. Nếu npm registry bị timeout trong lúc thiết lập, dùng **Dev Containers: Rebuild Container** khi mạng ổn định; giữ nguyên volume MySQL để bảo toàn dữ liệu dev/test.
+
+Chạy kiểm tra tại root:
+
+```bash
+npm run typecheck
+npm run lint
+npm run test
+git diff --check
+git diff --stat
+git status --short
+```
+
+E2E thay đổi dữ liệu, chỉ chạy trên `crispy_bite_test` đã migrate. Ví dụ trong Dev Container (shell Bash):
+
+```bash
+npm run build
+DATABASE_URL="$TEST_DATABASE_URL" node backend/dist/prisma/seed.js
+NODE_ENV=production DATABASE_URL="$TEST_DATABASE_URL" npm run test:e2e
+```
+
+`.github/workflows/ci.yml` chạy typecheck, lint, unit/integration và Playwright trên database CI riêng khi push hoặc mở PR. Playwright lưu screenshot/trace khi thất bại; workflow tải bằng chứng lỗi lên GitHub Actions. Mỗi PR dùng [.github/pull_request_template.md](.github/pull_request_template.md) để người duyệt xem mục tiêu, test, diff và rủi ro. Chỉ coi CI là đã xác nhận sau khi workflow trên GitHub chạy xanh; việc bắt buộc phê duyệt PR và chặn force push cần [cấu hình ruleset cho nhánh trên GitHub](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets).
+
+## 11. Tái lập đánh giá dự báo trên dữ liệu ngoài
+
+Tải `data_preprocessed.csv` của Fabian Taigel từ [Restaurant Sales Data with Features, version 1](https://data.mendeley.com/datasets/xv5kp6mxv7/1) (DOI `10.17632/xv5kp6mxv7.1`, CC BY 4.0). Bản phân tích này chọn lại khoảng ngày và 7 cột mục tiêu; dữ liệu gốc không bị sửa. Giữ file ngoài Git, ví dụ `.local-tools/datasets/mendeley-restaurant-sales-v1/data_preprocessed.csv`. Script bắt buộc SHA-256 `eb7d66f029043e000016015666410ab0b6921d268b20c290a01b1c8949673e8b` để không âm thầm đổi phiên bản dữ liệu.
+
+Trong Dev Container, chạy từ root:
+
+```bash
+npm run forecast:external:baselines --workspace=backend -- /workspace/.local-tools/datasets/mendeley-restaurant-sales-v1/data_preprocessed.csv
+```
+
+Script chỉ lấy `DEMAND_DATE` và 7 cột số phần, chọn 311 ngày liên tục từ 2015-01-01 tới 2015-11-07, khóa 56 ngày cuối làm test. Mỗi origin cách 7 ngày dự báo đủ 7 ngày; hai baseline dùng cùng món, ngày và origin. Báo cáo gồm WAPE, MAE theo món và horizon, tổng dự báo thiếu/thừa. Chọn baseline từ development; test chỉ dùng để báo cáo và so sánh với ứng viên ML đã khóa. Đây là doanh số của một nhà hàng ở Stuttgart, không phải Crispy Bite; CSV không có công thức hoặc tồn kho của dự án. Kết quả này không chứng minh hiệu quả gợi ý nhập hàng hay độ chính xác trên doanh số thật.
+
+Thí nghiệm ML dùng image Python riêng, ghim digest image và phiên bản scikit-learn cùng các dependency. Từ PowerShell trên máy có Docker, chạy:
+
+```powershell
+docker build -t crispy-bite-forecast-ml:local -f backend/forecast-ml/Dockerfile backend/forecast-ml
+$dataRoot = (Resolve-Path '.local-tools').Path
+docker run --rm --mount "type=bind,source=$dataRoot,target=/data" crispy-bite-forecast-ml:local /data/datasets/mendeley-restaurant-sales-v1/data_preprocessed.csv --predictions-out /data/forecast-results/mendeley-ml-v1-predictions.csv
+```
+
+`docker build` cũng chạy năm test về checksum, nhãn dữ liệu mô phỏng, chống rò rỉ thời gian và hiệu chỉnh khoảng từ development. Không commit file CSV nguồn hay kết quả trong `.local-tools/`.
+
+Script huấn luyện lại một Random Forest cố định tại từng origin, chỉ dùng thứ trong tuần, chỉ số ngày, món và lượng bán cùng thứ tuần trước. CSV dự báo từng fold được ghi dưới `.local-tools/forecast-results/` (Git bỏ qua). Khoảng 80% được hiệu chỉnh từ sai số development ngoài mẫu theo món và horizon, rồi đo coverage trên test. Lần chạy này: WAPE test ML 0,28220, baseline 4 tuần 0,29465; coverage ML 82,4%. WAPE development ML 0,29654 cao hơn baseline 4 tuần 0,27767. Vì đây là dữ liệu ngoài, kết quả không kích hoạt ML trong luồng gợi ý nhập của Crispy Bite; cần dữ liệu bán thật và đánh giá riêng trước khi quyết định vận hành.
+
+## 12. Chạy đơn bán mô phỏng và gợi ý nhập bằng ML
+
+Sau khi mở Dev Container và MySQL healthy, chạy một lệnh từ PowerShell trên máy host:
+
+```powershell
+./scripts/run-forecast-devcontainer-demo.ps1
+```
+
+Script tạo riêng database `crispy_bite_forecast_demo`, áp dụng migration, sinh đơn `SYN-` nếu database còn trống, audit nguồn, chạy hai baseline và Random Forest trên cùng 20 fold development + 8 fold test, rồi quy đổi 49 dự báo món/ngày ra gợi ý nhập từ công thức và tồn kho mô phỏng. Chạy lại không nhân đôi đơn. Kết quả nằm trong `.local-tools/forecast-results/`, gồm `synthetic-docker-ml-summary.json`, `synthetic-docker-ml-predictions.csv` và `synthetic-docker-ml-procurement.json`.
+
+Dataset cố định 224 ngày từ 2026-04-21 đến 2026-11-30; dự báo 2026-12-01 đến 2026-12-07 là **kịch bản phát lại**, không phải 7 ngày sắp tới ở thời điểm hiện tại. Lần chạy đã kiểm chứng có 3.344 đơn hoàn tất, 21 đơn hủy và 14 dòng trả; ML WAPE test 0,42450 so với baseline 4 tuần 0,43926 trên **dữ liệu do script tạo**. Gợi ý chỉ để quản lý xem, không tạo phiếu nhập. Chưa có API/UI dự báo hoặc hiệu quả được xác nhận trên doanh số thật.
