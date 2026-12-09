@@ -22,7 +22,7 @@ agent/
 .worktrees/
 .local-tools/
 
-# Documentation & internal planning files (allow only the root guides and PR template below)
+# Documentation & internal planning files (allow only the root guides, handoff, PR template, and .planning below)
 docs/
 *.md
 !README.md
@@ -31,7 +31,9 @@ docs/
 !AGENTS.md
 !ARCHITECTURE.md
 !TASKS.md
+!HANDOFF.md
 !.github/pull_request_template.md
+!.planning/**/*.md
 
 # Build artifacts & outputs
 dist/

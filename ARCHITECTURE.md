@@ -32,7 +32,7 @@ Luồng bán hàng chính đi qua `orders`, `tables`, `menu`, `inventory`; trạ
 
 - `.env.example` liệt kê biến cần thiết; `.env` là dữ liệu máy cá nhân và bị Git bỏ qua.
 - `DATABASE_URL` dành cho dev; `TEST_DATABASE_URL` phải là database test riêng. Test backend có guard tại `backend/scripts/test-database-guard.ts` vì một số test dọn bảng.
-- Thử nghiệm dự báo đang được phát triển riêng. Database `crispy_bite_forecast_demo` trên máy phát triển chứa dữ liệu mô phỏng với mã đơn `SYN-`; mã nguồn thử nghiệm chưa nằm trong nhánh quy trình chất lượng này. Chưa có API/UI hay mô hình ML được chọn cho vận hành.
+- Dữ liệu dự báo mô phỏng nằm trong `crispy_bite_forecast_demo`, sinh bởi `backend/src/scripts/seed-forecast-demo.ts`; mã đơn `SYN-` phân biệt với bán hàng thật. Code dự báo hiện ở `backend/src/modules/forecasting/`, chưa có API/UI hay mô hình ML được chọn cho vận hành.
 - Ngày nghiệp vụ báo cáo dùng `Asia/Ho_Chi_Minh` tại `backend/src/modules/reports/end-of-day/end-of-day.time.ts`.
 
 ## Kiểm chứng

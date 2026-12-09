@@ -15,6 +15,11 @@
     "prisma:migrate": "prisma migrate dev",
     "prisma:migrate:test": "npm run build && node dist/scripts/migrate-test-db.js",
     "prisma:seed": "ts-node-dev prisma/seed.ts",
+    "forecast:audit": "npm run build && node dist/src/scripts/forecast-data-audit.js",
+    "forecast:demo:seed": "npm run build && node dist/src/scripts/seed-forecast-demo.js",
+    "forecast:external:baselines": "npm run build && node dist/src/scripts/evaluate-mendeley-baselines.js",
+    "forecast:demo:export": "npm run build && node dist/src/scripts/export-forecast-demo-panel.js",
+    "forecast:demo:ml:suggest": "npm run build && node dist/src/scripts/suggest-forecast-demo-ml.js",
     "db:reset": "ts-node-dev src/scripts/reset-db.ts"
   },
   "dependencies": {
