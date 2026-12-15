@@ -118,6 +118,7 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
   const compact = width < 720;
   const [tab, setTab] = useState<FormTab>('information');
   const [values, setValues] = useState<ProfileValues>(emptyValues);
+  const [draftAccount, setDraftAccount] = useState<EmployeeUserDto | null>(null);
   const [expanded, setExpanded] = useState<Record<SectionName, boolean>>({ work: false, bank: false, personal: false });
   const [accountOpen, setAccountOpen] = useState(false);
   const [accountSearch, setAccountSearch] = useState('');
@@ -139,6 +140,7 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
     const compensation = employee?.compensations?.[employee.compensations.length - 1];
     setTab('information'); setError(''); setFieldErrors({}); setAccountOpen(false); setAccountSearch(''); setPendingStatus(null); setPendingEndDate('');
     setExpanded({ work: false, bank: false, personal: false });
+    setDraftAccount(employee?.user ?? null);
     setValues(employee ? {
       name: employee.name, phone: employee.phone, userId: employee.userId, avatarUrl: employee.avatarUrl,
       departmentId: employee.departmentId, jobTitleId: employee.jobTitleId, startDate: dateText(employee.startDate),
@@ -221,7 +223,9 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
     finally { setSaving(false); }
   };
 
-  const currentUser = linkableUsers.find(user => user.id === values.userId) || employee?.user || null;
+  const currentUser = values.userId == null ? null : linkableUsers.find(user => user.id === values.userId)
+    ?? (draftAccount?.id === values.userId ? draftAccount : null);
+  const accountLinkPending = employee != null && values.userId !== employee.userId;
   const confirmStatusChange = async () => {
     if (!pendingStatus || statusSaving) return;
     const parsedEndDate = pendingStatus === 'RESIGNED' && pendingEndDate.trim() ? toIsoDate(pendingEndDate) : undefined;
@@ -262,7 +266,7 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
         <ScrollView style={styles.scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           {error ? <InlineAlert message={error} /> : null}
           {visible && employee?.user && onAccountLock &&
-              <EmployeeAccountLockPanel key={employee.user.id} user={employee.user} onChange={onAccountLock} />}
+              <EmployeeAccountLockPanel key={employee.user.id} user={employee.user} enabled={!accountLinkPending} onChange={onAccountLock} />}
           {tab === 'information' ? <>
             <View testID="employee-identity-section" style={[styles.section, compact ? styles.identityStack : styles.identitySection, { backgroundColor: theme.surfaceBase }]}>
               <View style={styles.identityFields}>
@@ -291,8 +295,8 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
                   </Pressable>
                   {accountOpen && <View style={[styles.optionList, { backgroundColor: theme.surfaceRaised, borderColor: theme.borderSubtle }]}>
                     <TextInput accessibilityLabel="Tìm tài khoản đăng nhập" testID="employee-account-search" value={accountSearch} onChangeText={setAccountSearch} placeholder="Tìm tên hoặc tên đăng nhập" placeholderTextColor={theme.textSecondary} style={[styles.accountSearch, { color: theme.textPrimary, borderColor: theme.borderSubtle }]} />
-                    <Pressable testID="employee-user-none" onPress={() => { update({ userId: null }); setAccountOpen(false); }} style={styles.option}><Text style={{ color: theme.textSecondary }}>Không liên kết</Text></Pressable>
-                    {linkableUsers.map(user => <Pressable key={user.id} testID={`employee-user-${user.id}`} onPress={() => { update({ userId: user.id }); setAccountOpen(false); }} style={styles.option}><Text style={{ color: theme.textPrimary }}>{user.name} · {user.username} ({user.role})</Text></Pressable>)}
+                    <Pressable testID="employee-user-none" onPress={() => { setDraftAccount(null); update({ userId: null }); setAccountOpen(false); }} style={styles.option}><Text style={{ color: theme.textSecondary }}>Không liên kết</Text></Pressable>
+                    {linkableUsers.map(user => <Pressable key={user.id} testID={`employee-user-${user.id}`} onPress={() => { setDraftAccount(user); update({ userId: user.id }); setAccountOpen(false); }} style={styles.option}><Text style={{ color: theme.textPrimary }}>{user.name} · {user.username} ({user.role})</Text></Pressable>)}
                   </View>}
                 </View>
               </View>

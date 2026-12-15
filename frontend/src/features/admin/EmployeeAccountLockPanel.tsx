@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import type { EmployeeUserDto } from '../../api/employeeManagement';
 import { useTheme } from '../../contexts/ThemeContext';
@@ -7,10 +7,11 @@ import { Button, InlineAlert } from '../../ui';
 
 type Props = {
   user: EmployeeUserDto;
+  enabled: boolean;
   onChange: (id: number, locked: boolean) => Promise<boolean>;
 };
 
-export function EmployeeAccountLockPanel({ user, onChange }: Props) {
+export function EmployeeAccountLockPanel({ user, enabled, onChange }: Props) {
   const { theme } = useTheme();
   const [locked, setLocked] = useState(Boolean(user.lockedAt));
   const [confirm, setConfirm] = useState(false);
@@ -18,7 +19,14 @@ export function EmployeeAccountLockPanel({ user, onChange }: Props) {
   const [error, setError] = useState('');
   const submitting = useRef(false);
 
-  if (user.role === 'ADMIN') return null;
+  useEffect(() => {
+    if (!enabled) {
+      setConfirm(false);
+      setError('');
+    }
+  }, [enabled]);
+
+  if (!enabled || user.role === 'ADMIN') return null;
   const submit = async () => {
     if (submitting.current) return;
     submitting.current = true;

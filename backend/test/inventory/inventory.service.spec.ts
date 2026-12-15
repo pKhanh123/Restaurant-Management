@@ -1,3 +1,4 @@
+import { Prisma, type PrismaClient } from '@prisma/client';
 import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest';
 import { prismaTest, truncateAllTables } from '../helpers/database';
 import { InventoryService } from '../../src/modules/inventory/inventory.service';
@@ -106,6 +107,36 @@ describe('InventoryService Integration Tests (TDD)', () => {
     }));
   });
 
+  it('serializes distinct stock-ins even when both MySQL transactions have an older snapshot', async () => {
+    const ingredient = await prismaTest.ingredient.create({ data: {
+      sku: 'STOCK-CONCURRENT', name: 'Concurrent fixture', unit: 'kg', currentStock: 10, costPerUnit: 100,
+    } });
+    let ready = 0;
+    let release!: () => void;
+    const allRead = new Promise<void>(resolve => { release = resolve; });
+    const withIndependentSnapshot = {
+      $transaction: <T>(operation: (tx: Prisma.TransactionClient) => Promise<T>) =>
+        prismaTest.$transaction(async tx => {
+          const snapshot = await tx.ingredient.findUniqueOrThrow({ where: { id: ingredient.id } });
+          expect(snapshot.currentStock).toBe(10);
+          if (++ready === 2) release();
+          await allRead;
+          return operation(tx);
+        }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 12000 }),
+    } as unknown as PrismaClient;
+
+    await Promise.all([
+      InventoryService.stockIn({ ingredientId: ingredient.id, quantity: 5, costPerUnit: 120, note: 'Distinct stock delivery A' },
+        undefined, undefined, withIndependentSnapshot),
+      InventoryService.stockIn({ ingredientId: ingredient.id, quantity: 5, costPerUnit: 120, note: 'Distinct stock delivery B' },
+        undefined, undefined, withIndependentSnapshot),
+    ]);
+    const entries = await prismaTest.inventoryTransaction.findMany({ where: { ingredientId: ingredient.id, type: 'STOCK_IN' } });
+    expect(entries).toHaveLength(2);
+    expect(entries.reduce((total, entry) => total + entry.quantity, 0)).toBe(10);
+    await expect(prismaTest.ingredient.findUniqueOrThrow({ where: { id: ingredient.id } }))
+      .resolves.toMatchObject({ currentStock: 20, costPerUnit: 110 });
+  });
   it('khong phat su kien khi nhap kho that bai', async () => {
     await expect(InventoryService.stockIn({
       ingredientId: 999999,

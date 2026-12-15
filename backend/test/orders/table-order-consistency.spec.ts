@@ -39,7 +39,7 @@ const mockRawQueries = (transactionEvents?: string[]) => vi.fn((strings: Templat
   const sql = strings.join(' ');
   if (sql.includes('DiningTable')) {
     transactionEvents?.push('lock-table');
-    return Promise.resolve([{ id: 1 }]);
+    return Promise.resolve([{ id: 1, isActive: true, status: 'AVAILABLE' }]);
   }
   if (sql.includes('CashbookSetting')) return Promise.resolve([{ activatedAt: null }]);
   return Promise.resolve([]);

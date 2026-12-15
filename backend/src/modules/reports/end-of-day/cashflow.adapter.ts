@@ -56,7 +56,13 @@ function canonicalSource(): Prisma.Sql {
     SELECT v.*, CASE WHEN REGEXP_LIKE(v.sourceKey, CONCAT('^', v.sourceType, ':[1-9][0-9]{0,9}$'), 'c')
       AND CAST(SUBSTRING_INDEX(v.sourceKey, ':', -1) AS UNSIGNED) <= 2147483647
       THEN CAST(SUBSTRING_INDEX(v.sourceKey, ':', -1) AS UNSIGNED) ELSE NULL END AS stableTransactionId
-    FROM CashVoucher v WHERE v.status = 'POSTED'
+    FROM CashVoucher v
+    WHERE v.status = 'POSTED'
+      -- Retain the historical leg of a manual reversal, not bare cancelled vouchers.
+      OR (v.status = 'CANCELLED' AND v.sourceType = 'MANUAL' AND EXISTS (
+        SELECT 1 FROM CashVoucher reversal
+        WHERE reversal.reversalOfId = v.id AND reversal.sourceType = 'REVERSAL' AND reversal.status = 'POSTED'
+      ))
   ), identified AS (
     SELECT v.*, COALESCE(explicitTarget.sourceTransactionId, keyTarget.sourceTransactionId) AS resolvedDomainId,
       CASE WHEN explicitTarget.sourceTransactionId IS NOT NULL AND keyTarget.sourceTransactionId IS NOT NULL

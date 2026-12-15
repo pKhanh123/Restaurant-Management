@@ -225,7 +225,10 @@ export class TablesService {
       await tx.$queryRaw`SELECT id FROM DiningTable WHERE id = ${id} FOR UPDATE`;
       const table = await tx.diningTable.findUnique({ where: { id } });
       if (!table) throw ApiError.notFound('Không tìm thấy bàn');
-      const active = await tx.order.findFirst({ where: { tableId: id, ...activeTableOrders }, select: { id: true } });
+      const active = await tx.order.findFirst({
+        where: { tableId: id, OR: [activeTableOrders, { status: { not: 'CANCELLED' }, paymentStatus: 'WAITING_CONFIRMATION' }] },
+        select: { id: true }
+      });
       if (active) {
         throw ApiError.orderStateInvalid('Không đổi trạng thái bàn khi còn đơn đang hoạt động');
       }

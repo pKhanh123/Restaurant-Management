@@ -1,3 +1,4 @@
+import { lockCurrentIngredients } from './ingredient-stock-lock';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../config/prisma';
 import { ApiError } from '../../lib/api-error';
@@ -502,14 +503,7 @@ export class PurchaseReceiptService {
         }
         const ingredientIds = [...new Set(receipt.lines.map(line => line.ingredientId))].sort((left, right) => left - right);
 
-        await tx.$queryRaw(Prisma.sql`
-          SELECT id FROM Ingredient
-          WHERE id IN (${Prisma.join(ingredientIds)})
-          ORDER BY id
-          FOR UPDATE
-        `);
-        const ingredients = await tx.ingredient.findMany({ where: { id: { in: ingredientIds } } });
-        const ingredientById = new Map(ingredients.map(ingredient => [ingredient.id, ingredient]));
+        const ingredientById = await lockCurrentIngredients(tx, ingredientIds);
 
         for (const line of receipt.lines) {
           const ingredient = ingredientById.get(line.ingredientId);
@@ -523,10 +517,11 @@ export class PurchaseReceiptService {
             incomingQty: line.quantity,
             incomingCost
           });
-          await tx.ingredient.update({
+          const updated = await tx.ingredient.update({
             where: { id: ingredient.id },
             data: { currentStock: next.newStock, costPerUnit: next.newCost }
           });
+          ingredientById.set(updated.id, updated);
           await tx.inventoryTransaction.create({
             data: {
               ingredientId: ingredient.id,

@@ -10,7 +10,7 @@ import {
   ReservationOrderPaymentDeclarationInput,
   VoidOrderInput
 } from './orders.schemas';
-import { OrderStatus, PaymentMethod, PriceListScopeType, type Prisma } from '@prisma/client';
+import { OrderStatus, PaymentMethod, PriceListScopeType, type Prisma, type TableStatus } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
 import { InventoryService } from '../inventory/inventory.service';
 import { VouchersService } from '../vouchers/vouchers.service';
@@ -198,6 +198,14 @@ function hasReservedMenuStock(order: {
     !order.payLaterAuthorized &&
     order.paymentStatus !== 'PAID';
   return !isUnconfirmedGuestDineIn;
+}
+
+function isOrderCodeCollision(error: unknown): boolean {
+  if (!isUniqueConstraintError(error)) return false;
+  const meta = (error as { meta?: { modelName?: string; target?: string | string[] } }).meta;
+  if (meta?.modelName && meta.modelName !== 'Order') return false;
+  return meta?.target === 'Order_code_key' ||
+    (meta?.modelName === 'Order' && Array.isArray(meta.target) && meta.target.length === 1 && meta.target[0] === 'code');
 }
 
 export class OrdersService {
@@ -396,14 +404,10 @@ export class OrdersService {
 
     // 6. Tao ma don hang duy nhat CRISPY-YYYYMMDD-XXXX
     const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-    const randomSuffix = Math.floor(1000 + Math.random() * 9000);
-    const code = `CRISPY-${dateStr}-${randomSuffix}`;
-
-    // 7. Thuc hien Transaction tao Order va cap nhat Table
+    // Each attempt is an entire transaction: losing a code collision must not reserve stock or vouchers.
     let resolvedPriceListId: number | null = null;
     let transactionResult: { order: any; isDuplicate: boolean; stockChanges: MenuStockChange[]; awaitingPayment?: boolean };
-    try {
-      transactionResult = await prisma.$transaction(async (tx) => {
+    const createWithCode = (code: string) => prisma.$transaction(async (tx) => {
         const commissionEmployeeIds = [...new Set(orderItemsData
           .map(item => item.commissionEmployeeId as number | null)
           .filter((id): id is number => id !== null))];
@@ -411,11 +415,13 @@ export class OrdersService {
           for (const employeeId of commissionEmployeeIds) await assertCommissionEmployeeEligible(tx, employeeId);
         }
         let reservationContext: { id: number; customerId: number } | null = null;
+        let lockedTableStatus: TableStatus | undefined;
         if (input.orderType === 'DINE_IN' && resolvedTableId) {
-          await tx.$queryRaw`SELECT id FROM DiningTable WHERE id = ${resolvedTableId} FOR UPDATE`;
-          const lockedTable = await tx.diningTable.findUnique({ where: { id: resolvedTableId }, select: { id: true, isActive: true } });
+          const [lockedTable] = await tx.$queryRaw<Array<{ id: number; isActive: boolean; status: TableStatus }>>`
+            SELECT id, isActive, status FROM DiningTable WHERE id = ${resolvedTableId} FOR UPDATE`;
           if (!lockedTable) throw ApiError.badRequest(`Bàn ăn ID ${resolvedTableId} không tồn tại`);
           if (!lockedTable.isActive) throw createdByUserId === undefined ? ApiError.notFound('Mã QR bàn không hợp lệ hoặc đã hết hạn') : ApiError.badRequest('Phòng/bàn đã ngừng hoạt động');
+          lockedTableStatus = lockedTable.status;
         }
 
         if (isGuestPrepayment && input.orderType === 'DINE_IN') {
@@ -434,6 +440,11 @@ export class OrdersService {
             assertMatchingRequest(existing.requestHash);
             return { order: existing, isDuplicate: true, stockChanges: [] };
           }
+        }
+
+        // Check a new order after idempotency replay so the original receipt stays recoverable.
+        if (lockedTableStatus === 'DIRTY' || lockedTableStatus === 'NEED_CLEANING') {
+          throw ApiError.conflict('Bàn đang chờ dọn. Đánh dấu đã dọn trước khi nhận đơn mới.');
         }
 
         const menuItemIdsForPricing = input.items.map(item => item.menuItemId);
@@ -580,13 +591,25 @@ export class OrdersService {
         }
 
         return { order, isDuplicate: false, stockChanges, awaitingPayment: requiresReservationPrepayment };
-      });
-    } catch (error) {
-      if (!input.idempotencyKey || !isUniqueConstraintError(error)) throw error;
-      const existing = await findExisting(prisma);
-      if (!existing) throw error;
-      assertMatchingRequest(existing.requestHash);
-      transactionResult = { order: existing, isDuplicate: true, stockChanges: [] };
+    });
+
+    for (let attempt = 0; ; attempt++) {
+      const randomSuffix = Math.floor(1000 + Math.random() * 9000);
+      try {
+        transactionResult = await createWithCode(`CRISPY-${dateStr}-${randomSuffix}`);
+        break;
+      } catch (error) {
+        if (input.idempotencyKey && isUniqueConstraintError(error)) {
+          const existing = await findExisting(prisma);
+          if (existing) {
+            assertMatchingRequest(existing.requestHash);
+            transactionResult = { order: existing, isDuplicate: true, stockChanges: [] };
+            break;
+          }
+        }
+        if (!isOrderCodeCollision(error)) throw error;
+        if (attempt >= 4) throw ApiError.conflict('Chưa cấp được mã đơn. Vui lòng gửi lại cùng yêu cầu.');
+      }
     }
 
     if (transactionResult.isDuplicate) {

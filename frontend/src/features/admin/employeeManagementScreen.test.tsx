@@ -119,6 +119,32 @@ describe('employee management screen', () => {
   });
   afterEach(() => vi.restoreAllMocks());
 
+  it.each([null, 100])('blocks lock against the saved account during draft relinking to %s', async nextId => {
+    const previous = { id: 99, username: 'minhanh', name: 'Minh Anh', role: 'CASHIER' as const, lockedAt: null };
+    const next = { id: 100, username: 'nhanvienmoi', name: 'Nhân viên mới', role: 'KITCHEN' as const };
+    vi.mocked(fetchEmployeesApi).mockResolvedValue({ ...emptyResult, items: [profile as any] });
+    vi.mocked(fetchEmployeeApi).mockResolvedValue({ ...profile, userId: previous.id, user: previous, compensations: [] } as any);
+    vi.mocked(fetchLinkableUsersApi).mockResolvedValue([previous, next]);
+    let screen: any;
+    await act(async () => { screen = create(<EmployeeManagementScreen />); });
+    const node = (testID: string) => screen.root.findByProps({ testID });
+    await act(async () => { node('employee-row-7').props.onPress(); });
+    await act(async () => { node('employee-account-lock-toggle').props.onPress(); });
+    await act(async () => { node('employee-section-work').props.onPress(); });
+    await act(async () => { node('employee-account-picker').props.onPress(); });
+    await act(async () => { node(nextId ? 'employee-user-100' : 'employee-user-none').props.onPress(); });
+    expect(screen.root.findAllByProps({ testID: 'employee-account-lock-confirm' })).toHaveLength(0);
+    expect(screen.root.findAllByProps({ testID: 'employee-account-lock-toggle' })).toHaveLength(0);
+    const strings = node('employee-account-picker').findAllByType('Text').map((item: any) => item.props.children);
+    expect(strings).toContain(nextId ? 'Nhân viên mới · nhanvienmoi' : 'Chưa liên kết tài khoản');
+    expect(setEmployeeAccountLockApi).not.toHaveBeenCalled();
+    await act(async () => { node('employee-account-picker').props.onPress(); });
+    await act(async () => { node('employee-user-99').props.onPress(); });
+    expect(screen.root.findAllByProps({ testID: 'employee-account-lock-confirm' })).toHaveLength(0);
+    expect(node('employee-account-lock-toggle')).toBeTruthy();
+    await act(async () => screen.unmount());
+  });
+
   it('renders employee list and the actual empty state', async () => {
     let screen: any;
     await act(async () => { screen = create(<EmployeeManagementScreen />); await Promise.resolve(); });

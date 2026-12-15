@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { beforeAll, afterAll, describe, expect, it } from 'vitest';
+import { beforeAll, afterAll, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import jwt from 'jsonwebtoken';
 import { app } from '../../src/app';
@@ -86,6 +86,57 @@ describe('Independent settlement and fulfillment', () => {
     await prismaTest.order.update({ where: { id: other }, data: { status: 'CANCELLED', paymentStatus: 'VOIDED' } });
     await pay(other).expect(409);
     expect(await prismaTest.orderPaymentTransaction.count({ where: { orderId: other } })).toBe(0);
+  });
+
+
+  it('rejects new dine-in orders at a table awaiting cleaning without breaking a legitimate retry', async () => {
+    const dining = await prismaTest.diningTable.create({ data: { tableNumber: 95, qrCodeToken: randomUUID() } });
+    const creator = () => request(app).post('/api/orders').set('Authorization', jwtFor('cashier'));
+    const payload = { idempotencyKey: randomUUID(), orderType: 'DINE_IN', tableId: dining.id, items: [{ menuItemId: dish, quantity: 1 }] };
+    const first = await creator().send(payload).expect(201);
+    const id = first.body.data.order.id;
+    await pay(id).expect(200);
+    await kitchen(id, 'PREPARING').expect(200);
+    await kitchen(id, 'READY').expect(200);
+    await kitchen(id, 'COMPLETED').expect(200);
+    await request(app).patch(`/api/tables/${dining.id}/status`).set('Authorization', jwtFor('cashier'))
+      .send({ status: 'DIRTY' }).expect(200);
+    const replay = await creator().send(payload).expect(200);
+    expect(replay.body.data.order.id).toBe(id);
+    for (const status of ['DIRTY', 'NEED_CLEANING'] as const) {
+      await prismaTest.diningTable.update({ where: { id: dining.id }, data: { status } });
+      await creator().send({ ...payload, idempotencyKey: randomUUID() }).expect(409);
+    }
+    expect(await prismaTest.order.count({ where: { tableId: dining.id } })).toBe(1);
+  });
+
+  it('does not mark a table available or dirty while its payment needs reconciliation', async () => {
+    const dining = await prismaTest.diningTable.create({ data: { tableNumber: 96, qrCodeToken: randomUUID() } });
+    const id = (await pos(dining.id).expect(201)).body.data.order.id;
+    await prismaTest.order.update({ where: { id }, data: { paymentStatus: 'WAITING_CONFIRMATION' } });
+    for (const status of ['AVAILABLE', 'DIRTY']) {
+      await request(app).patch(`/api/tables/${dining.id}/status`).set('Authorization', jwtFor('cashier')).send({ status }).expect(409);
+    }
+    expect(await prismaTest.diningTable.findUniqueOrThrow({ where: { id: dining.id } })).toMatchObject({ status: 'OCCUPIED', currentOrderId: id });
+    expect(await prismaTest.order.findUniqueOrThrow({ where: { id } })).toMatchObject({ paymentStatus: 'WAITING_CONFIRMATION' });
+  });
+
+
+  it('retries a duplicate order code without creating a second order for the request', async () => {
+    const creator = () => request(app).post('/api/orders').set('Authorization', jwtFor('cashier'));
+    const payload = { idempotencyKey: randomUUID(), orderType: 'TAKE_AWAY', items: [{ menuItemId: dish, quantity: 1 }] };
+    const prefix = 'CRISPY-' + new Date().toISOString().slice(0, 10).replace(/-/g, '') + '-';
+    const taken = new Set((await prismaTest.order.findMany({ where: { code: { startsWith: prefix } }, select: { code: true } })).map(x => x.code));
+    const [first, second] = Array.from({ length: 1000 }, (_, n) => 1000 + n).filter(n => !taken.has(prefix + n));
+    const prior = (await creator().send({ ...payload, idempotencyKey: randomUUID() }).expect(201)).body.data.order.id;
+    await prismaTest.order.update({ where: { id: prior }, data: { code: prefix + first } });
+    const draw = vi.spyOn(Math, 'random').mockReturnValueOnce((first - 999.5) / 9000).mockReturnValueOnce((second - 999.5) / 9000);
+    try {
+      const made = await creator().send(payload).expect(201);
+      expect(made.body.data.order.code).toBe(prefix + second);
+      expect(await prismaTest.order.count({ where: { idempotencyKey: payload.idempotencyKey } })).toBe(1);
+      expect(await prismaTest.order.findUniqueOrThrow({ where: { id: prior } })).toMatchObject({ code: prefix + first });
+    } finally { draw.mockRestore(); }
   });
 
   it('preserves an aged payment declaration for staff reconciliation instead of auto-voiding it', async () => {

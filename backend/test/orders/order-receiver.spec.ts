@@ -101,6 +101,13 @@ describe('first order receiver', () => {
     const orderId = response.body.data.order.id;
     expect(response.body.data.order.receivedByEmployeeId).toBeNull();
     expect((await prismaTest.order.findUniqueOrThrow({ where: { id: orderId } })).createdByUserId).toBeNull();
+    // A guest order must first be admitted to KDS through the actual payment workflow.
+    await transition(orderId, firstUserId).expect(409);
+    expect((await prismaTest.order.findUniqueOrThrow({ where: { id: orderId } })).receivedByEmployeeId).toBeNull();
+    await request(app).post(`/api/orders/${orderId}/pay-later`)
+      .set('Authorization', `Bearer ${token(secondUserId)}`)
+      .send({ reason: 'Cho phép trả sau tại bàn để kiểm tra người tiếp nhận' }).expect(200);
+    expect((await prismaTest.order.findUniqueOrThrow({ where: { id: orderId } })).receivedByEmployeeId).toBeNull();
     const preparing = await transition(orderId, firstUserId);
     expect(preparing.status).toBe(200);
     expect(preparing.body.data.receivedByEmployeeId).toBe(firstEmployeeId);

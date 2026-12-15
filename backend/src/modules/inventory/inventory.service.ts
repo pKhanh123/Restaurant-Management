@@ -20,6 +20,7 @@ import {
   generateTemplateWorkbook,
   exportInventoryWorkbook
 } from './inventory.excel';
+import { lockCurrentIngredients } from './ingredient-stock-lock';
 import { emitInventoryChanged } from './inventory.events';
 
 export interface IngredientFilter {
@@ -258,9 +259,7 @@ export class InventoryService {
     db: PrismaClient = defaultPrisma
   ) {
     const updated = await db.$transaction(async (tx) => {
-      const ing = await tx.ingredient.findUnique({
-        where: { id: dto.ingredientId }
-      });
+      const ing = (await lockCurrentIngredients(tx, [dto.ingredientId])).get(dto.ingredientId);
 
       if (!ing) {
         throw ApiError.notFound('Nguyên liệu không tồn tại');
@@ -295,7 +294,7 @@ export class InventoryService {
         }
       });
 
-      await AuditService.log({
+      await AuditService.logInTransaction(tx, {
         action: 'INVENTORY_STOCK_IN',
         targetType: 'Ingredient',
         targetId: ing.id,
@@ -447,10 +446,15 @@ export class InventoryService {
       const results = [];
       const timestampStr = new Date().toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
 
-      for (const item of dto.items) {
-        const ing = await tx.ingredient.findUnique({
-          where: { sku: item.sku }
-        });
+      // Resolve identities first, then lock all ingredient rows in numeric order before applying any quantity.
+      const references = await Promise.all(dto.items.map(item => tx.ingredient.findUnique({
+        where: { sku: item.sku }, select: { id: true, sku: true },
+      })));
+      const current = await lockCurrentIngredients(tx, references.flatMap(reference => reference ? [reference.id] : []));
+      for (const [index, item] of dto.items.entries()) {
+        const reference = references[index];
+        const locked = reference ? current.get(reference.id) : undefined;
+        const ing = locked?.sku === reference?.sku ? locked : undefined;
 
         if (!ing) {
           throw ApiError.badRequest(`Mã nguyên liệu '${item.sku}' không tồn tại`);
@@ -485,10 +489,11 @@ export class InventoryService {
           }
         });
 
+        current.set(updated.id, updated);
         results.push(updated);
       }
 
-      await AuditService.log({
+      await AuditService.logInTransaction(tx, {
         action: 'INVENTORY_EXCEL_IMPORT',
         targetType: 'Ingredient',
         actorId: userId,

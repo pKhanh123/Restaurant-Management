@@ -1,7 +1,8 @@
 import { Prisma } from '@prisma/client';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseEndOfDayQuery } from '../../src/modules/reports/end-of-day/end-of-day.schemas';
 import { CashflowReportAdapter } from '../../src/modules/reports/end-of-day/cashflow.adapter';
+import { CashbookPostingService } from '../../src/modules/cashbook/cashbook-posting.service';
 import { prismaTest, truncateAllTables } from '../helpers/database';
 
 const from = new Date('2026-10-02T17:00:00.000Z');
@@ -126,6 +127,33 @@ describe('End-of-day canonical Cashflow adapter', () => {
     expect(result.summary).toMatchObject({ totalReceipts: 100, totalPayments: 100, netCashFlow: 0, unreconciledCount: 0 });
     expect(result.records.find(r => r.sourceType === 'REVERSAL')).toMatchObject({ amount: -100, reversalOfId: original.id, occurredAt: from.toISOString(), customerId: null });
   });
+  it.each([false, true])('retains both legs of an actual manual reversal (next day: %s)', async nextDay => {
+    const originalAt = new Date('2036-10-03T05:00:00.000Z');
+    const reversalAt = new Date(nextDay ? '2036-10-04T05:00:00.000Z' : '2036-10-03T06:00:00.000Z');
+    const original = await voucher({ occurredAt: originalAt });
+    vi.useFakeTimers({ toFake: ['Date'] });
+    let reversedId: number;
+    try {
+      vi.setSystemTime(reversalAt);
+      const reversed = await prismaTest.$transaction(tx =>
+        CashbookPostingService.reverseManualVoucher(tx, original.id, { id: actorId, role: 'ADMIN' }, 'Cancel test voucher'));
+      reversedId = reversed.id;
+    } finally { vi.useRealTimers(); }
+    expect(await prismaTest.cashVoucher.findUnique({ where: { id: original.id } })).toMatchObject({ status: 'CANCELLED' });
+    const originalDay = await read({ date: '2036-10-03' });
+    expect(originalDay.records).toContainEqual(expect.objectContaining({
+      sourceType: 'MANUAL', cashVoucherId: original.id, occurredAt: originalAt.toISOString(), amount: 100
+    }));
+    expect(originalDay.summary).toMatchObject({ totalReceipts: 100, totalPayments: nextDay ? 0 : 100, netCashFlow: nextDay ? 100 : 0 });
+    const reversalDay = nextDay ? await read({ date: '2036-10-04' }) : originalDay;
+    if (nextDay) expect(reversalDay.summary).toMatchObject({ totalReceipts: 0, totalPayments: 100, netCashFlow: -100 });
+    expect(reversalDay.records).toContainEqual(expect.objectContaining({
+      sourceType: 'REVERSAL', cashVoucherId: reversedId, reversalOfId: original.id, occurredAt: reversalAt.toISOString(), amount: -100
+    }));
+    expect(originalDay.totalRows).toBe(nextDay ? 1 : 2);
+    if (nextDay) expect(reversalDay.totalRows).toBe(1);
+  });
+
   it('matches canonical sourceKey without transaction ID and uses occurredAt for missing domain vouchers', async () => {
     const paid = await payment();
     await voucher({ sourceType: 'ORDER_PAYMENT', sourceTransactionId: null, sourceKey: `ORDER_PAYMENT:${paid.id}` });
