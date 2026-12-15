@@ -59,44 +59,50 @@ export class AuditService {
     const limit = query.limit ?? 20;
     const skip = (page - 1) * limit;
 
-    const where: any = {};
-    if (query.category) {
-      switch (query.category) {
-        case 'MENU':
-          where.targetType = 'MenuItem';
-          where.action = { not: 'MENU_RECIPE_UPDATED' };
-          break;
-        case 'INVENTORY':
-          where.OR = [
-            { targetType: 'Ingredient' },
-            { action: 'MENU_RECIPE_UPDATED' }
-          ];
-          break;
-        case 'IMAGE':
-          where.action = 'MENU_IMAGE_UPLOADED';
-          break;
-        case 'ORDER':
-          where.action = 'ORDER_VOIDED';
-          break;
-        case 'ALL':
-        default:
-          break;
-      }
+    const filters: Prisma.AuditLogWhereInput[] = [];
+    switch (query.category) {
+      case 'MENU':
+        filters.push({ OR: [
+          { targetType: { in: ['MenuItem', 'MenuCategory'] }, action: { notIn: ['MENU_RECIPE_UPDATED', 'MENU_IMAGE_UPLOADED'] } },
+          { action: { startsWith: 'PRICE_LIST_' } }
+        ] });
+        break;
+      case 'INVENTORY':
+        filters.push({ OR: [
+          { targetType: { in: ['Ingredient', 'PurchaseReceipt', 'PurchaseReturn', 'Supplier', 'SupplierPayment'] } },
+          { action: { startsWith: 'INVENTORY_' } },
+          { action: { in: ['MENU_RECIPE_UPDATED', 'KITCHEN_WASTE_RECORDED'] } }
+        ] });
+        break;
+      case 'IMAGE':
+        filters.push({ action: { in: ['MENU_IMAGE_UPLOADED', 'EMPLOYEE_AVATAR_UPLOADED'] } });
+        break;
+      case 'ORDER':
+        filters.push({ OR: [{ targetType: { in: ['Order', 'OrderItem', 'OrderReturn'] } }, { action: 'TABLE_TRANSFERRED' }] });
+        break;
+      case 'ACCOUNT':
+        filters.push({ targetType: 'User' });
+        break;
+      case 'STAFF':
+        filters.push({ OR: [{ action: { startsWith: 'EMPLOYEE_' } }, { action: { startsWith: 'ATTENDANCE_' } }] });
+        break;
+      case 'RESERVATION':
+        filters.push({ OR: [{ targetType: 'Reservation' }, { action: { startsWith: 'RESERVATION_' } }] });
+        break;
+      case 'CASHBOOK':
+        filters.push({ action: { startsWith: 'CASHBOOK_' } });
+        break;
     }
-    if (query.action) {
-      where.action = query.action;
-    }
-    if (query.targetType) {
-      where.targetType = query.targetType;
-    }
-
+    if (query.action) filters.push({ action: query.action });
+    if (query.targetType) filters.push({ targetType: query.targetType });
+    const where: Prisma.AuditLogWhereInput = filters.length ? { AND: filters } : {};
     const [total, logs] = await Promise.all([
       prisma.auditLog.count({ where }),
       prisma.auditLog.findMany({
         where,
         skip,
         take: limit,
-        orderBy: { createdAt: 'desc' }
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }]
       })
     ]);
 

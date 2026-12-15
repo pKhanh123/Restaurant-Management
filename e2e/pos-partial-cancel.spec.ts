@@ -44,8 +44,8 @@ test(isIntegrationTitle(), async ({ browser, request, baseURL }, testInfo) => {
     const tag = `E2E-${randomUUID().slice(0, 8)}`;
     const lastTable = await db.diningTable.findFirst({ orderBy: { tableNumber: 'desc' }, select: { tableNumber: true } });
     const table = await db.diningTable.create({ data: { tableNumber: (lastTable?.tableNumber ?? 0) + 1, qrCodeToken: randomUUID() } });
-    const category = await db.category.create({ data: { name: tag } });
-    const menu = await db.menuItem.create({ data: { categoryId: category.id, sku: tag, name: tag, basePrice: 20_000, trackStock: false } });
+    const category = await db.category.create({ data: { name: `Kiểm thử giao ca (${tag.slice(-8)})` } });
+    const menu = await db.menuItem.create({ data: { categoryId: category.id, sku: tag, name: 'Món mẫu giao ca', basePrice: 20_000, trackStock: false } });
     const orderResponse = await request.post('/api/orders', {
       headers: cashier, data: { orderType: 'DINE_IN', tableId: table.id, items: [{ menuItemId: menu.id, quantity: 5 }], idempotencyKey: randomUUID() },
     });

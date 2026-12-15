@@ -83,9 +83,12 @@ export const EndOfDayReportScreen = ({ snapshot: suppliedSnapshot, initialFilter
       }`;
     const printedSurface = surface.cloneNode(true) as Element;
     const concernLabels = { SALES: 'Bán hàng', CASHFLOW: 'Thu chi', GOODS: 'Hàng hóa', CANCELLED_ITEMS: 'Món hủy', SUMMARY: 'Tổng hợp' };
+    const formatLocalTime = (value: string) => new Intl.DateTimeFormat('en-GB', {
+      timeZone: snapshot.metadata.timezone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+    }).format(new Date(value));
     const reportHeading = printDocument.createElement('header');
     reportHeading.className = 'report-print-heading';
-    reportHeading.innerHTML = `<span class="report-print-mark">CB</span><div><div class="report-print-brand">CRISPY BITE</div><div class="report-print-detail">Báo cáo cuối ngày - ${escapeHtml(snapshot.metadata.operatingScope.name)}</div></div><div class="report-print-period">${concernLabels[snapshot.metadata.concern]}<div class="report-print-detail">${escapeHtml(snapshot.metadata.date)} | ${escapeHtml(snapshot.metadata.from.slice(11, 16))}-${escapeHtml(snapshot.metadata.to.slice(11, 16))}</div></div>`;
+    reportHeading.innerHTML = `<span class="report-print-mark">CB</span><div><div class="report-print-brand">CRISPY BITE</div><div class="report-print-detail">Báo cáo cuối ngày - ${escapeHtml(snapshot.metadata.operatingScope.name)}</div></div><div class="report-print-period">${concernLabels[snapshot.metadata.concern]}<div class="report-print-detail">${escapeHtml(snapshot.metadata.date)} | ${escapeHtml(formatLocalTime(snapshot.metadata.from))}-${escapeHtml(formatLocalTime(snapshot.metadata.to))}</div></div>`;
     printedSurface.prepend(reportHeading);
     // Native header groups repeat across printed pages; the scrolling screen table stays intact.
     for (const sourceTable of Array.from(printedSurface.querySelectorAll('[role="table"]'))) {

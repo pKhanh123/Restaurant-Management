@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   StyleSheet,
   Text,
@@ -32,15 +32,20 @@ import { getApiBaseUrl } from '../../api/config';
 import { radii, spacing, typography } from '../../theme';
 import { AppIcon, Button, EmptyState, InlineAlert, ScreenHeader, StatusBadge, Surface } from '../../ui';
 import { statusTone, StatusTone } from '../../ui/tokens';
+import { auditActionTitle, auditActorLabel, auditReason, auditTargetLabel, auditTimestamp } from './auditLogViewModel';
 
-type FilterCategory = 'ALL' | 'MENU' | 'INVENTORY' | 'IMAGE' | 'ORDER';
+type FilterCategory = 'ALL' | 'MENU' | 'INVENTORY' | 'IMAGE' | 'ORDER' | 'ACCOUNT' | 'STAFF' | 'RESERVATION' | 'CASHBOOK';
 
 const FILTER_OPTIONS: Array<{ id: FilterCategory; label: string }> = [
   { id: 'ALL', label: 'Tất cả' },
   { id: 'MENU', label: 'Thực đơn' },
   { id: 'INVENTORY', label: 'Kho & Định lượng' },
   { id: 'IMAGE', label: 'Tải ảnh' },
-  { id: 'ORDER', label: 'Hủy đơn' }
+  { id: 'ORDER', label: 'Đơn hàng' },
+  { id: 'ACCOUNT', label: 'Tài khoản' },
+  { id: 'STAFF', label: 'Nhân sự' },
+  { id: 'RESERVATION', label: 'Đặt bàn' },
+  { id: 'CASHBOOK', label: 'Sổ quỹ' }
 ];
 
 function formatVnd(amount: number): string {
@@ -48,29 +53,6 @@ function formatVnd(amount: number): string {
     style: 'currency',
     currency: 'VND'
   }).format(amount);
-}
-
-function formatRelativeTime(dateIso: string): string {
-  try {
-    const then = new Date(dateIso).getTime();
-    const now = Date.now();
-    const diffSec = Math.floor((now - then) / 1000);
-
-    if (diffSec < 45) return 'Vừa xong';
-    if (diffSec < 3600) return `${Math.floor(diffSec / 60)} phút trước`;
-    if (diffSec < 86400) return `${Math.floor(diffSec / 3600)} giờ trước`;
-    if (diffSec < 172800) return 'Hôm qua';
-
-    const d = new Date(dateIso);
-    const day = String(d.getDate()).padStart(2, '0');
-    const month = String(d.getMonth() + 1).padStart(2, '0');
-    const year = d.getFullYear();
-    const hours = String(d.getHours()).padStart(2, '0');
-    const minutes = String(d.getMinutes()).padStart(2, '0');
-    return `${hours}:${minutes} - ${day}/${month}/${year}`;
-  } catch {
-    return dateIso;
-  }
 }
 
 export const AuditLogScreen: React.FC = () => {
@@ -130,11 +112,18 @@ export const AuditLogScreen: React.FC = () => {
     fetchIngredients();
   }, [fetchIngredients]);
 
+  const requestSequence = useRef(0);
   const fetchLogs = useCallback(
     async (targetPage: number, currentFilter: FilterCategory, isAppend = false) => {
+      const requestId = ++requestSequence.current;
       try {
         if (!isAppend) {
           setIsLoading(true);
+          setIsLoadingMore(false);
+          setLogs([]);
+          setTotal(0);
+          setPage(1);
+          setTotalPages(1);
         } else {
           setIsLoadingMore(true);
         }
@@ -163,9 +152,10 @@ export const AuditLogScreen: React.FC = () => {
 
         const json = await res.json();
         const pageData: AuditLogsPageDto = json.data;
+        if (requestSequence.current !== requestId) return;
 
         if (isAppend) {
-          setLogs((prev) => [...prev, ...pageData.logs]);
+          setLogs((prev) => [...prev, ...pageData.logs.filter(log => !prev.some(old => old.id === log.id))]);
         } else {
           setLogs(pageData.logs);
         }
@@ -173,11 +163,13 @@ export const AuditLogScreen: React.FC = () => {
         setTotalPages(pageData.totalPages);
         setTotal(pageData.total);
       } catch (err: any) {
-        setError(err.message || 'Không thể kết nối đến máy chủ.');
+        if (requestSequence.current === requestId) setError(err.message || 'Không thể kết nối đến máy chủ.');
       } finally {
-        setIsLoading(false);
-        setIsLoadingMore(false);
-        setIsRefreshing(false);
+        if (requestSequence.current === requestId) {
+          setIsLoading(false);
+          setIsLoadingMore(false);
+          setIsRefreshing(false);
+        }
       }
     },
     [token]
@@ -263,7 +255,7 @@ export const AuditLogScreen: React.FC = () => {
         };
       default:
         return {
-          title: action.replace(/_/g, ' '),
+          title: auditActionTitle(action),
           tone: 'neutral',
           icon: ClipboardList
         };
@@ -302,6 +294,7 @@ export const AuditLogScreen: React.FC = () => {
         );
 
       case 'MENU_ITEM_AVAILABILITY_CHANGED':
+        if (typeof meta.isAvailable !== 'boolean') return null;
         return (
           <View style={styles.metaRow}>
             <Text style={[styles.metaBold, { color: theme.textPrimary }]}>{meta.name}: </Text>
@@ -336,11 +329,7 @@ export const AuditLogScreen: React.FC = () => {
                 <Text style={[styles.metaText, { color: theme.textPrimary }]}> • {formatVnd(meta.totalAmount)}</Text>
               )}
             </View>
-            {meta.reason && (
-              <Text style={[styles.metaText, { color: theme.textSecondary, marginTop: 2 }]}>
-                Lý do: &quot;{meta.reason}&quot;
-              </Text>
-            )}
+
           </View>
         );
 
@@ -349,7 +338,7 @@ export const AuditLogScreen: React.FC = () => {
           meta.menuItemName ||
           (log.targetId ? menuItemNameMap.get(log.targetId) : undefined) ||
           (log.targetId ? `Món ăn #${log.targetId}` : 'Món ăn');
-        const count = meta.ingredientsCount ?? 0;
+        const count = typeof meta.ingredientsCount === 'number' ? meta.ingredientsCount : null;
         return (
           <View style={styles.metaCol}>
             <View style={styles.metaRow}>
@@ -360,7 +349,7 @@ export const AuditLogScreen: React.FC = () => {
               <View style={[styles.inlineBadge, { backgroundColor: theme.interactiveSecondary }]}>
                 <AppIcon icon={Layers} size={12} color={theme.primary} />
                 <Text style={[styles.inlineBadgeText, { color: theme.primary }]}>
-                  {count > 0
+                  {count === null ? 'Không ghi nhận số lượng nguyên liệu' : count > 0
                     ? `Đã thiết lập định lượng gồm ${count} nguyên vật liệu cấu thành`
                     : 'Đã xóa toàn bộ định lượng món'}
                 </Text>
@@ -514,47 +503,14 @@ export const AuditLogScreen: React.FC = () => {
               <View style={[styles.inlineBadge, { backgroundColor: theme.interactiveSecondary }]}>
                 <AppIcon icon={FileSpreadsheet} size={12} color={theme.primary} />
                 <Text style={[styles.inlineBadgeText, { color: theme.primary }]}>
-                  Đã nhập thành công {meta.importedCount ?? 0} mặt hàng nguyên vật liệu
+                  Số mặt hàng đã nhập: {typeof meta.importedCount === 'number' ? meta.importedCount : 'Không ghi nhận'}
                 </Text>
               </View>
             </View>
           </View>
         );
 
-      default: {
-        if (!meta || Object.keys(meta).length === 0) {
-          return (
-            <Text style={[styles.metaSub, { color: theme.textSecondary }]}>
-              Không có thông tin bổ sung.
-            </Text>
-          );
-        }
-        return (
-          <View style={[styles.metaChipsRow, { gap: 6 }]}>
-            {Object.entries(meta).map(([key, val]) => {
-              if (val == null) return null;
-              const formattedKey = key
-                .replace(/([A-Z])/g, ' $1')
-                .replace(/_/g, ' ')
-                .trim();
-              const valStr =
-                typeof val === 'object'
-                  ? JSON.stringify(val)
-                  : typeof val === 'number' && key.toLowerCase().includes('price')
-                  ? formatVnd(val)
-                  : String(val);
-
-              return (
-                <View key={key} style={[styles.inlineBadge, { backgroundColor: theme.surfaceSunken }]}>
-                  <Text style={[styles.inlineBadgeText, { color: theme.textSecondary }]}>
-                    <Text style={{ fontWeight: '600', color: theme.textPrimary }}>{formattedKey}:</Text> {valStr}
-                  </Text>
-                </View>
-              );
-            })}
-          </View>
-        );
-      }
+      default: return null;
     }
   };
 
@@ -562,7 +518,7 @@ export const AuditLogScreen: React.FC = () => {
     <View style={[styles.container, { backgroundColor: theme.surfaceCanvas }]}>
       <ScreenHeader
         title="Nhật ký hệ thống"
-        description="Theo dõi và kiểm tra các hành động quản trị (Thực đơn, Kho hàng, Định lượng, Hủy đơn)"
+        description="Xem ai đã làm gì, vào lúc nào và với đối tượng nào."
         actions={
           <Button
             variant="secondary"
@@ -634,7 +590,7 @@ export const AuditLogScreen: React.FC = () => {
             <ActivityIndicator size="large" color={theme.primary} />
             <Text style={[styles.loadingText, { color: theme.textSecondary }]}>Đang tải nhật ký thao tác...</Text>
           </View>
-        ) : logs.length === 0 ? (
+        ) : logs.length === 0 && error ? null : logs.length === 0 ? (
           <EmptyState
             title="Không có bản ghi nhật ký nào"
             description="Chưa có hành động thao tác nào được ghi nhận cho bộ lọc đã chọn."
@@ -647,7 +603,7 @@ export const AuditLogScreen: React.FC = () => {
               const isLast = index === logs.length - 1;
 
               return (
-                <View key={log.id} style={styles.timelineRow}>
+                <View key={log.id} testID={`audit-record-${log.id}`} style={styles.timelineRow}>
                   {/* Timeline connector rail */}
                   <View style={styles.railColumn}>
                     <View style={[styles.actionIconBubble, { backgroundColor: toneColors.background }]}>
@@ -664,7 +620,7 @@ export const AuditLogScreen: React.FC = () => {
                         <View style={styles.actorBadge}>
                           <AppIcon icon={UserCheck} size={13} color={theme.textSecondary} />
                           <Text style={[styles.actorName, { color: theme.textPrimary }]}>
-                            {log.actorName || 'Hệ thống'}
+                            Người thực hiện: {auditActorLabel(log)}
                           </Text>
                         </View>
                       </View>
@@ -672,13 +628,20 @@ export const AuditLogScreen: React.FC = () => {
                       <View style={styles.timestampContainer}>
                         <AppIcon icon={Clock3} size={13} color={theme.textSecondary} />
                         <Text style={[styles.timestampText, { color: theme.textSecondary }]}>
-                          {formatRelativeTime(log.createdAt)}
+                          {auditTimestamp(log.createdAt)}
                         </Text>
                       </View>
                     </View>
 
                     <View style={styles.cardBody}>
+                      <Text style={[styles.metaText, { color: theme.textPrimary }]}>
+                        Đối tượng: {auditTargetLabel(log)}
+                      </Text>
                       {renderMetadata(log)}
+                      {auditReason(log) ? (
+                        <Text style={[styles.metaText, { color: theme.textSecondary }]}>Lý do: {auditReason(log)}</Text>
+                      ) : null}
+                      <Text style={[styles.metaSub, { color: theme.textSecondary }]}>Bản ghi #{log.id} · Mã thao tác: {log.action}</Text>
                     </View>
                   </Surface>
                 </View>

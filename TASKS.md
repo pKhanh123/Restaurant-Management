@@ -48,3 +48,7 @@ Cập nhật bảng này khi bắt đầu/kết thúc việc nhiều bước. Ch
 - Backend/frontend typecheck đạt; 19/19 test frontend liên quan đạt; lint file đổi 0 lỗi, 1 cảnh báo cũ.
 - Playwright Chrome trên MySQL E2E riêng đã migrate 37 bước và seed dữ liệu mẫu: 4/4 đạt (thu ngân và bếp × desktop và mobile). Phiên bị khóa trở về đăng nhập và token cũ vẫn bị từ chối sau khi mở; tài khoản vai trò còn lại tiếp tục hoạt động và tài khoản được mở có thể đăng nhập mới.
 - Giữ local; chưa push, merge, chạy CI từ xa hoặc triển khai. Chưa thực hiện E2E trên ứng dụng native hay triển khai nhiều instance.
+
+## Báo cáo, Nhật ký và catalog mẫu (15/12/2026)
+- Hoàn tất local: 5 mẫu XLSX có nhãn tiếng Việt, sheet chi tiết/tổng, giữ bộ lọc và đúng giờ Việt Nam; Nhật ký chuẩn hóa tác nhân, thời điểm, đối tượng, lý do và lọc nghiệp vụ.
+- Đã đối soát đơn mẫu 3 phần phục vụ, 2 phần hủy và 64.800 đồng thu trong file. Playwright 2/2, backend mục tiêu 85/85. Preview riêng còn 0 tên E2E/FSM; không đụng dữ liệu cũ. Không push, merge hoặc triển khai.

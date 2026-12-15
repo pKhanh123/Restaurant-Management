@@ -35,9 +35,9 @@ test('pay before serving and serve before payment remain independent across staf
     for (let i = 1; i <= 2; i++) tables.push(await db.diningTable.create({
       data: { tableNumber: n + i, qrCodeToken: randomUUID() },
     }));
-    const category = await db.category.create({ data: { name: tag } });
+    const category = await db.category.create({ data: { name: `Kiểm thử trạng thái đơn (${tag.slice(-8)})` } });
     const dish = await db.menuItem.create({
-      data: { categoryId: category.id, sku: tag, name: tag, basePrice: 20_000, trackStock: false },
+      data: { categoryId: category.id, sku: tag, name: 'Món mẫu kiểm tra phục vụ', basePrice: 20_000, trackStock: false },
     });
     const make = async (tableId: number) => {
       const r = await request.post('/api/orders', { headers: auth(cashier),

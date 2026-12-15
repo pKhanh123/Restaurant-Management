@@ -76,7 +76,7 @@ describe('secured end-of-day API', () => {
       .set('Authorization', `Bearer ${token('ADMIN')}`);
     expect(res.status).toBe(200);
     expect(res.headers['content-type']).toContain('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-    expect(res.headers['content-disposition']).toContain('end-of-day-2026-08-15.xlsx');
+    expect(res.headers['content-disposition']).toContain('end-of-day-sales-2026-08-15.xlsx');
   });
   it('maps 50,001 estimated rows to 413 without a workbook', async () => {
     vi.spyOn(EndOfDayReportService.prototype, 'get').mockRejectedValue(new EndOfDayReportRowLimitError(50001, 50000));

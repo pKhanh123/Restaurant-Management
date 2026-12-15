@@ -26,7 +26,7 @@ export class ReportsController {
       const workbook = serializeEndOfDayWorkbook({ ...snapshot, filters: query });
       res.status(200).set({
         'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-        'Content-Disposition': `attachment; filename="end-of-day-${query.date}.xlsx"`,
+        'Content-Disposition': `attachment; filename="end-of-day-${query.concern.toLowerCase().replaceAll('_', '-')}-${query.date}.xlsx"`,
         'Cache-Control': 'no-store'
       }).send(workbook);
     } catch (error) {
