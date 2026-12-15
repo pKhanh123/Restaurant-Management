@@ -177,7 +177,7 @@ export function serializeEndOfDayWorkbook(snapshot: ExportSnapshot, limits: { ma
   if (concern === 'SUMMARY') {
     const rows = snapshot.rows as Detail[];
     // Provide a slim chronological index without duplicating all detail cells.
-    function* indexRows() {
+    const indexRows = function* () {
       for (const row of rows) {
         const domain = row.domain as Domain;
         const detail = row.detail as Detail;
@@ -185,7 +185,7 @@ export function serializeEndOfDayWorkbook(snapshot: ExportSnapshot, limits: { ma
         details[domain].push(detail);
         yield [names[domain], cellValue(row.recordKind), cellValue(row.occurredAt), cellValue(detail.documentCode), cellValue(row.sourceKey)];
       }
-    }
+    };
     append('Data', summaryColumns, indexRows());
   } else {
     append('Data', columns[concern].map(([, label]) => label), detailRows(snapshot.rows as Detail[], columns[concern]));

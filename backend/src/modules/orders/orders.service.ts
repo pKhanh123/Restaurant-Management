@@ -1171,8 +1171,7 @@ export class OrdersService {
 
       // A tracked item may have reserved MenuItem stock at creation. No reversal is safe in this slice.
       // A later menu edit (including a tracking toggle) also invalidates the historical stock assumption.
-      const [menu] = await tx.$queryRaw<Array<{ trackStock: boolean | number; updatedAt: Date }>>
-        `SELECT trackStock, updatedAt FROM MenuItem WHERE id = ${item.menuItemId} FOR UPDATE`;
+      const [menu] = await tx.$queryRaw<Array<{ trackStock: boolean | number; updatedAt: Date }>>`SELECT trackStock, updatedAt FROM MenuItem WHERE id = ${item.menuItemId} FOR UPDATE`;
       if (!menu || Boolean(menu.trackStock) || !(menu.updatedAt < order.createdAt)) {
         throw ApiError.conflict('Không xác minh được món chưa giữ tồn kho; chưa hỗ trợ hủy một phần');
       }

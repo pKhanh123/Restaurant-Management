@@ -27,3 +27,8 @@
 4. Thu ngân/Bếp: chọn đơn tại bàn, thu tiền và phục vụ xong; bàn vẫn có khách. Bấm **Trả bàn**, kiểm tra **Chờ dọn** và xác nhận dọn trước khi tạo đơn mới. Lượt QR trước không dùng lại được.
 5. Hoàn một phần hóa đơn có voucher, so số tiền trên phiếu hoàn với Báo cáo và Sổ quỹ; tổng không vượt tiền thực thu. Chấm thử trước và đúng ngày nghỉ có hiệu lực theo giờ Việt Nam; ca qua đêm đã mở vẫn chấm ra được.
 6. Chỉ ghép nhánh hoặc triển khai sau khi duyệt riêng. Nhánh portable không chạy workflow đồng bộ repo cộng tác.
+
+## Bản sửa CI sau bàn giao
+- Sửa hai lỗi ESLint chặn job `typecheck-and-test`: đổi generator tạo chỉ mục xuất Excel sang biểu thức hàm; đưa template SQL khóa tồn kho khi hủy một phần về cùng dòng với tag truy vấn. Không đổi truy vấn, dữ liệu xuất hay quy tắc nghiệp vụ.
+- Lint backend/frontend không còn lỗi chặn (còn 10 cảnh báo cũ). Kiểm thử tập trung qua 15/15 ca: xuất báo cáo, hủy một phần tại POS và tác động lên nguồn dữ liệu dự báo.
+- Push thường lại đúng nhánh portable; quy tắc CI, main và repo cộng tác không thay đổi. Kết quả chạy GitHub Actions xem trên nhánh đã push.
