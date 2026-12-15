@@ -83,7 +83,7 @@ describe('multiple unpaid orders on one table', () => {
     expect(table.orders.map((order) => order.id)).toEqual([2, 1]);
   });
 
-  it('does not report an occupied table when it has no unpaid orders', async () => {
+  it('keeps the occupied table visible after service and payment', async () => {
     vi.mocked(prisma.diningTable.findMany).mockResolvedValue([{
       id: 1,
       tableNumber: 1,
@@ -94,7 +94,7 @@ describe('multiple unpaid orders on one table', () => {
 
     const { tables } = await TablesService.getAllTables();
 
-    expect(tables[0]).toMatchObject({ status: 'AVAILABLE', currentOrderId: null });
+    expect(tables[0]).toMatchObject({ status: 'OCCUPIED', currentOrderId: null });
   });
 
   it('keeps the table occupied and points at another unpaid order after payment', async () => {
@@ -174,7 +174,7 @@ describe('multiple unpaid orders on one table', () => {
     expect(transactionEvents).toEqual(['lock-table', 'create-order', 'update-table']);
   });
 
-  it('releases the table after its last already served order is paid', async () => {
+  it('keeps the table occupied after its last already served order is paid', async () => {
     const servedOrder = { ...unpaidOrder(1), status: 'COMPLETED' };
     const tableUpdates: Array<Record<string, unknown>> = [];
     vi.mocked(prisma.order.findUnique).mockResolvedValue(servedOrder as never);
@@ -200,7 +200,7 @@ describe('multiple unpaid orders on one table', () => {
 
     await OrdersService.payOrder(1, { paymentMethod: 'CASH' });
 
-    expect(tableUpdates.at(-1)).toEqual({ status: 'AVAILABLE', currentOrderId: null });
+    expect(tableUpdates.at(-1)).toEqual({ status: 'OCCUPIED', currentOrderId: null });
   });
 
   it('rejects double-pay with 409 CONFLICT without rewriting payment timestamps', async () => {

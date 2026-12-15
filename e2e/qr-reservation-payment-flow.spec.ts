@@ -111,4 +111,16 @@ test('khách QR đặt món sau check-in, bếp chỉ nhận sau xác nhận tha
   const ticket = page.getByTestId(`kds-card-${payment.order.code}`);
   await expect(ticket).toBeVisible();
   await expect(ticket).toContainText(dishName);
+  const tablePath = `/api/tables/qr/${table!.qrCodeToken}`;
+  const guestHeaders = { 'X-Reservation-Token': booking.accessToken };
+  expect((await (await request.get(tablePath)).json()).data.table.orders).toEqual([]);
+  expect((await (await request.get(tablePath, { headers: guestHeaders })).json()).data.table.orders)
+    .toEqual(expect.arrayContaining([expect.objectContaining({ id: payment.order.id })]));
+  for (const status of ['PREPARING', 'READY', 'COMPLETED']) {
+    expect((await request.patch(`/api/orders/${payment.order.id}/status`, { headers: kitchenHeaders, data: { status } })).status()).toBe(200);
+  }
+  expect((await request.patch(`/api/tables/${table!.id}/status`, { headers: cashierHeaders, data: { status: 'DIRTY' } })).status()).toBe(200);
+  const oldBooking = await request.get(`/api/reservations/public/${booking.accessToken}`);
+  expect((await oldBooking.json()).data).toMatchObject({ status: 'COMPLETED', tableOrder: null });
+  expect((await (await request.get(tablePath, { headers: guestHeaders })).json()).data.table.orders).toEqual([]);
 });

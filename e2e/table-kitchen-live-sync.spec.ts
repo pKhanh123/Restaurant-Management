@@ -70,6 +70,14 @@ test('a cashier watching a table and the kitchen see the same dish and changes w
     const started=await request.patch(`/api/orders/${order.id}/status`, {headers:kitchen,data:{ status:'PREPARING' }});
     expect(started.status()).toBe(200);
     await expect(detail.getByTestId('table-order-workflow-status')).toContainText('Đang chế biến');
+    for (const status of ['READY', 'COMPLETED']) {
+      expect((await request.patch(`/api/orders/${order.id}/status`, { headers: kitchen, data: { status } })).status()).toBe(200);
+    }
+    await expect(detail).toContainText('Đang dùng bữa');
+    await detail.getByRole('button', { name: 'Trả bàn', exact: true }).click();
+    await expect(detail.getByRole('button', { name: 'Đánh dấu đã dọn' })).toBeVisible();
+    await detail.getByRole('button', { name: 'Đánh dấu đã dọn' }).click();
+    await expect(detail).toContainText('Sẵn sàng');
   } finally {
     await Promise.all(contexts.map(c=>c.close()));
     await db.$disconnect();

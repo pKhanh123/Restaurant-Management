@@ -356,8 +356,8 @@ export class ReservationsService {
 
   static async checkIn(reservationId: number, input: CheckInReservationInput, actorId: number, actorName: string) {
     const reservation = await prisma.$transaction(async tx => {
-      await tx.$queryRaw`SELECT id FROM Reservation WHERE id = ${reservationId} FOR UPDATE`;
       await tx.$queryRaw`SELECT id FROM DiningTable WHERE id = ${input.tableId} FOR UPDATE`;
+      await tx.$queryRaw`SELECT id FROM Reservation WHERE id = ${reservationId} FOR UPDATE`;
       const current = await tx.reservation.findUnique({ where: { id: reservationId } });
       if (!current) throw ApiError.notFound('Không tìm thấy thông tin đặt bàn');
       if (current.status !== 'CONFIRMED' || current.depositStatus !== 'PAID') throw ApiError.conflict('Chỉ check-in đặt bàn đã xác nhận và đã thanh toán cọc');

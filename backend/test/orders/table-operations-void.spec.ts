@@ -101,7 +101,7 @@ describe('Table Operations & Audited Void (Task 11 - Module M6)', () => {
       expect(res.body.error.code).toBe('VALIDATION_ERROR');
     });
 
-    it('allows ADMIN to void order, setting status CANCELLED, payment VOIDED, and returning table to AVAILABLE', async () => {
+    it('allows ADMIN to void order, setting status CANCELLED, payment VOIDED, and retaining the occupied table until staff release it', async () => {
       const res = await request(app)
         .patch(`/api/orders/${orderToVoidId}/void`)
         .set('Authorization', `Bearer ${adminToken}`)
@@ -119,11 +119,11 @@ describe('Table Operations & Audited Void (Task 11 - Module M6)', () => {
       })]);
       expect(await prismaTest.auditLog.count({ where: { action: 'ORDER_VOIDED', targetId: orderToVoidId } })).toBe(1);
 
-      // Verify table state is now AVAILABLE
+      // The guest can still be seated after the order is voided.
       const tableRes = await request(app)
         .get(`/api/tables/${tableId}`)
         .set('Authorization', `Bearer ${adminToken}`);
-      expect(tableRes.body.data.table.status).toBe('AVAILABLE');
+      expect(tableRes.body.data.table.status).toBe('OCCUPIED');
       expect(tableRes.body.data.table.currentOrderId).toBeNull();
     });
 

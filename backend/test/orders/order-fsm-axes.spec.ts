@@ -43,7 +43,7 @@ describe('Independent settlement and fulfillment', () => {
   }, 120000);
   afterAll(async () => prismaTest.$disconnect());
 
-  it('pay first: paid order remains PENDING on KDS and table closes after service', async () => {
+  it('pay first: paid order remains PENDING on KDS and table stays occupied until explicitly released', async () => {
     const id = (await pos(tableIds[0]).expect(201)).body.data.order.id;
     await pay(id).expect(200);
     expect(await prismaTest.order.findUniqueOrThrow({ where: { id } })).toMatchObject({
@@ -55,6 +55,15 @@ describe('Independent settlement and fulfillment', () => {
     await kitchen(id, 'PREPARING').expect(200);
     await kitchen(id, 'READY').expect(200);
     await kitchen(id, 'COMPLETED').expect(200);
+    await table(tableIds[0], 'OCCUPIED', null);
+    const setTable = (actor: keyof typeof actors, status: string) => request(app)
+      .patch(`/api/tables/${tableIds[0]}/status`).set('Authorization', jwtFor(actor)).send({ status });
+    await setTable('kitchen', 'DIRTY').expect(403);
+    await setTable('cashier', 'AVAILABLE').expect(409);
+    await setTable('cashier', 'DIRTY').expect(200);
+    await table(tableIds[0], 'DIRTY', null);
+    await pos(tableIds[0]).expect(409);
+    await setTable('cashier', 'AVAILABLE').expect(200);
     await table(tableIds[0], 'AVAILABLE', null);
   });
 
@@ -69,7 +78,7 @@ describe('Independent settlement and fulfillment', () => {
     expect(await prismaTest.order.findUniqueOrThrow({ where: { id } })).toMatchObject({
       status: 'COMPLETED', completedAt: completed.completedAt, paymentStatus: 'PAID',
     });
-    await table(tableIds[1], 'AVAILABLE', null);
+    await table(tableIds[1], 'OCCUPIED', null);
   });
 
   it('preserves READY on payment and does not settle terminal/counter-unsupported states', async () => {

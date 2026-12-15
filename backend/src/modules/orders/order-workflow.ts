@@ -18,7 +18,7 @@ export async function syncOrderTable(tx: Prisma.TransactionClient, tableId: numb
     where: { tableId, ...activeTableOrders }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], select: { id: true },
   });
   const status = active ? 'OCCUPIED' as const :
-    table.status === 'DIRTY' || table.status === 'NEED_CLEANING' ? table.status : 'AVAILABLE' as const;
+    table.status;
   const currentOrderId = active?.id ?? null;
   await tx.diningTable.update({ where: { id: tableId }, data: { status, currentOrderId } });
   return { tableId, tableNumber: table.tableNumber, status, currentOrderId };

@@ -17,8 +17,6 @@ function deriveTableState<T extends { status: string; orders: Array<{ id: number
   let status = table.status;
   if (currentOrder) {
     status = 'OCCUPIED';
-  } else if (table.status === 'OCCUPIED' && !table._count?.reservations) {
-    status = 'AVAILABLE';
   } else if (table.status === 'NEED_CLEANING') {
     status = 'DIRTY';
   }
@@ -136,7 +134,7 @@ export class TablesService {
     return { table: deriveTableState(table) };
   }
 
-  static async getTableByQrToken(qrCodeToken: string) {
+  static async getTableByQrToken(qrCodeToken: string, reservationToken?: string) {
     let tableNumberToMatch: number | null = null;
     if (!isNaN(Number(qrCodeToken))) {
       tableNumberToMatch = Number(qrCodeToken);
@@ -158,10 +156,10 @@ export class TablesService {
       include: {
         _count: { select: { reservations: { where: { status: 'CHECKED_IN' } } } },
         orders: {
-          where: {
-            paymentStatus: 'UNPAID',
-            status: { not: 'CANCELLED' }
-          },
+          where: reservationToken ? {
+            status: { not: 'CANCELLED' },
+            reservation: { is: { accessToken: reservationToken, status: 'CHECKED_IN' } }
+          } : { id: { in: [] } },
           orderBy: { createdAt: 'desc' },
           include: {
             items: true
@@ -179,16 +177,16 @@ export class TablesService {
     return { table: safeTable };
   }
 
-  static async getTableByTableNumber(tableNumber: number) {
+  static async getTableByTableNumber(tableNumber: number, reservationToken?: string) {
     const table = await prisma.diningTable.findUnique({
       where: { tableNumber, isActive: true },
       include: {
         _count: { select: { reservations: { where: { status: 'CHECKED_IN' } } } },
         orders: {
-          where: {
-            paymentStatus: 'UNPAID',
-            status: { not: 'CANCELLED' }
-          },
+          where: reservationToken ? {
+            status: { not: 'CANCELLED' },
+            reservation: { is: { accessToken: reservationToken, status: 'CHECKED_IN' } }
+          } : { id: { in: [] } },
           orderBy: { createdAt: 'desc' },
           include: {
             items: true
@@ -220,26 +218,51 @@ export class TablesService {
     return { tables };
   }
 
-  static async updateTableStatus(id: number, inputStatus: 'AVAILABLE' | 'DIRTY' | 'NEED_CLEANING') {
-    const updatedTable = await prisma.$transaction(async tx => {
+  static async updateTableStatus(id: number, inputStatus: 'AVAILABLE' | 'DIRTY' | 'NEED_CLEANING', actor?: { id: number; name?: string }) {
+    const { updatedTable, releasedReservationIds } = await prisma.$transaction(async tx => {
       await tx.$queryRaw`SELECT id FROM DiningTable WHERE id = ${id} FOR UPDATE`;
       const table = await tx.diningTable.findUnique({ where: { id } });
       if (!table) throw ApiError.notFound('Không tìm thấy bàn');
       const active = await tx.order.findFirst({
-        where: { tableId: id, OR: [activeTableOrders, { status: { not: 'CANCELLED' }, paymentStatus: 'WAITING_CONFIRMATION' }] },
+        where: { tableId: id, status: { not: 'CANCELLED' }, OR: [activeTableOrders, { paymentStatus: { in: ['UNPAID', 'WAITING_CONFIRMATION'] } }] },
         select: { id: true }
       });
       if (active) {
         throw ApiError.orderStateInvalid('Không đổi trạng thái bàn khi còn đơn đang hoạt động');
       }
-      return tx.diningTable.update({
+      const nextStatus = inputStatus === 'AVAILABLE' ? 'AVAILABLE' : 'DIRTY';
+      const checkedIn = await tx.reservation.findMany({
+        where: { tableId: id, status: 'CHECKED_IN' }, select: { id: true },
+      });
+      if (nextStatus === 'AVAILABLE' && (table.status === 'OCCUPIED' || checkedIn.length > 0)) {
+        throw ApiError.orderStateInvalid('Cần trả bàn và xác nhận đã dọn trước khi đón khách mới');
+      }
+      const released = nextStatus === 'DIRTY' && (table.status === 'OCCUPIED' || checkedIn.length > 0);
+      const releasedReservationIds = released ? checkedIn.map(row => row.id) : [];
+      if (releasedReservationIds.length) {
+        await tx.reservation.updateMany({
+          where: { id: { in: releasedReservationIds }, status: 'CHECKED_IN' }, data: { status: 'COMPLETED' },
+        });
+      }
+      if (released) {
+        await AuditService.logInTransaction(tx, {
+          action: 'TABLE_RELEASED', targetType: 'DiningTable', targetId: id,
+          actorId: actor?.id, actorName: actor?.name, metadata: { tableNumber: table.tableNumber, reservationIds: releasedReservationIds },
+        });
+      }
+      const updated = await tx.diningTable.update({
         where: { id },
-        data: { status: inputStatus === 'AVAILABLE' ? 'AVAILABLE' : 'DIRTY', currentOrderId: null },
+        data: { status: nextStatus, currentOrderId: null },
         include: { orders: { where: activeTableOrders, include: { items: { include: { menuItem: { select: { name: true } } } } } } },
       });
+      return { updatedTable: updated, releasedReservationIds };
     });
 
     const derived = deriveTableState(updatedTable);
+    this.notify([id]);
+    if (releasedReservationIds.length) {
+      emitToAll('reservations:changed', { ids: releasedReservationIds, updatedAt: new Date().toISOString() });
+    }
 
     emitToAll('table:statusChanged', {
       tableId: derived.id,

@@ -109,9 +109,10 @@ export const TableOrderScreen: React.FC<Props> = ({ tableNumber = 4, qrCodeToken
     let cancelled = false;
     const loadGuestTable = async () => {
       setGuestTableError(null);
+      const headers = reservationAccessToken ? { 'X-Reservation-Token': reservationAccessToken } : undefined;
       try {
         if (qrCodeToken) {
-          const response = await fetch(`${getApiBaseUrl()}/api/tables/qr/${encodeURIComponent(qrCodeToken)}`);
+          const response = await fetch(`${getApiBaseUrl()}/api/tables/qr/${encodeURIComponent(qrCodeToken)}`, { headers });
           const json = await response.json();
           if (!response.ok) {
             throw new Error(json.error?.message || 'Mã QR bàn không hợp lệ');
@@ -122,7 +123,7 @@ export const TableOrderScreen: React.FC<Props> = ({ tableNumber = 4, qrCodeToken
           }
         } else if (tableNumber) {
           // Tu dong nhan dien va lay token hop le theo so ban tu server
-          const response = await fetch(`${getApiBaseUrl()}/api/tables/by-number/${tableNumber}`);
+          const response = await fetch(`${getApiBaseUrl()}/api/tables/by-number/${tableNumber}`, { headers });
           const json = await response.json();
           if (!response.ok) {
             throw new Error(json.error?.message || `Không thể tải thông tin Bàn ${tableNumber}`);
@@ -144,7 +145,7 @@ export const TableOrderScreen: React.FC<Props> = ({ tableNumber = 4, qrCodeToken
     return () => {
       cancelled = true;
     };
-  }, [qrCodeToken, tableNumber]);
+  }, [qrCodeToken, tableNumber, reservationAccessToken]);
 
   const effectiveQrToken = qrCodeToken || resolvedQrToken;
   const table = guestTable || tables.find((t) => t.tableNumber === tableNumber) || (tables.length > 0 ? tables[0] : null);

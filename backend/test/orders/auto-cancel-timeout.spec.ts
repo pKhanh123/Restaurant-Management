@@ -66,9 +66,9 @@ describe('Auto-Cancel Timeout Orders (Tier 2 Logic)', () => {
     expect(await prismaTest.auditLog.findMany({ where: { action: 'ORDER_VOIDED', targetId: created.order.id } }))
       .toEqual([expect.objectContaining({ actorId: null, actorName: null })]);
 
-    // Table should return to AVAILABLE because it has no other unpaid orders
+    // A cancellation clears the ticket, not the occupied visit.
     const updatedTable = await prismaTest.diningTable.findUniqueOrThrow({ where: { id: table.id } });
-    expect(updatedTable.status).toBe('AVAILABLE');
+    expect(updatedTable.status).toBe('OCCUPIED');
     expect(updatedTable.currentOrderId).toBeNull();
   });
 

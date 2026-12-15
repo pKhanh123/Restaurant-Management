@@ -118,7 +118,7 @@ export class TablesController {
   static async getTableByQrToken(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const token = req.params.token;
-      const data = await TablesService.getTableByQrToken(token);
+      const data = await TablesService.getTableByQrToken(token, req.get('X-Reservation-Token'));
       res.status(200).json({ data });
     } catch (error) {
       next(error);
@@ -128,7 +128,7 @@ export class TablesController {
   static async getTableByTableNumber(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const tableNumber = parseInt(req.params.tableNumber, 10);
-      const data = await TablesService.getTableByTableNumber(tableNumber);
+      const data = await TablesService.getTableByTableNumber(tableNumber, req.get('X-Reservation-Token'));
       res.status(200).json({ data });
     } catch (error) {
       next(error);
@@ -150,7 +150,7 @@ export class TablesController {
     try {
       const id = parseInt(req.params.id, 10);
       const input = updateTableStatusSchema.parse(req.body);
-      const data = await TablesService.updateTableStatus(id, input.status);
+      const data = await TablesService.updateTableStatus(id, input.status, req.user);
       res.status(200).json({ data });
     } catch (error) {
       next(error);

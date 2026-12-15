@@ -60,9 +60,9 @@ const formatElapsed = (createdAt?: string) => {
   return remainder ? hours + ' giờ ' + remainder + ' phút' : hours + ' giờ';
 };
 
-const tableStatusConfig = (status: TableStatus): { label: string; tone: StatusTone } => {
+const tableStatusConfig = (status: TableStatus, hasOpenOrder = true): { label: string; tone: StatusTone } => {
   if (status === 'AVAILABLE') return { label: 'Sẵn sàng', tone: 'success' };
-  if (status === 'OCCUPIED') return { label: 'Đang phục vụ', tone: 'danger' };
+  if (status === 'OCCUPIED') return { label: hasOpenOrder ? 'Đang phục vụ' : 'Đang dùng bữa', tone: 'danger' };
   return { label: 'Chờ dọn', tone: 'warning' };
 };
 
@@ -227,7 +227,7 @@ export const TableScreen: React.FC = () => {
     setSelectedTable({
       ...selectedTable,
       orders: remainingOrders,
-      status: nextOrder ? 'OCCUPIED' : (selectedTable.status === 'DIRTY' || selectedTable.status === 'NEED_CLEANING' ? selectedTable.status : 'AVAILABLE'),
+      status: 'OCCUPIED',
       currentOrderId: nextOrder?.id ?? null
     });
     setSelectedOrderId(nextOrder?.id ?? null);
@@ -235,7 +235,7 @@ export const TableScreen: React.FC = () => {
       ? orderWorkflowLabel(paidOrder.status, paidOrder.paymentStatus) + '. Bàn vẫn đang phục vụ.'
       : nextOrder
       ? 'Đã thanh toán đơn ' + activeOrder.code + '. Bàn ' + formatTableNumber(selectedTable.tableNumber) + ' còn ' + remainingOrders.length + ' đơn chưa hoàn tất.'
-      : 'Đã thanh toán đơn ' + activeOrder.code + '. Bàn ' + formatTableNumber(selectedTable.tableNumber) + ' đã hoàn tất.';
+      : 'Đã thanh toán đơn ' + activeOrder.code + '. Bàn ' + formatTableNumber(selectedTable.tableNumber) + ' vẫn đang dùng bữa. Trả bàn khi khách rời đi.';
     setPaySuccessMsg(successText);
     showToast({
       type: 'success',
@@ -453,7 +453,7 @@ export const TableScreen: React.FC = () => {
               <EmptyState title="Không có bàn phù hợp" description="Chọn trạng thái khác để xem các bàn đang vận hành." />
             </View>
           ) : filteredTables.map((table) => {
-            const status = tableStatusConfig(table.status);
+            const status = tableStatusConfig(table.status, Boolean(table.orders?.length));
             const palette = statusColors.table[table.status];
             const tableOrders = table.orders ?? [];
             const unpaidOrders = tableOrders.filter(order => order.paymentStatus === 'UNPAID');
@@ -564,8 +564,8 @@ export const TableScreen: React.FC = () => {
                 </Text>
                 {selectedTable && (
                   <StatusBadge
-                    tone={tableStatusConfig(selectedTable.status).tone}
-                    label={tableStatusConfig(selectedTable.status).label}
+                    tone={tableStatusConfig(selectedTable.status, Boolean(selectedTable.orders?.length)).tone}
+                    label={tableStatusConfig(selectedTable.status, Boolean(selectedTable.orders?.length)).label}
                   />
                 )}
               </View>
@@ -849,7 +849,7 @@ export const TableScreen: React.FC = () => {
               ) : selectedTable ? (
                 <Button
                   variant="secondary"
-                  label="Chuyển sang chờ dọn"
+                  label={selectedTable.status === 'OCCUPIED' ? 'Trả bàn' : 'Chuyển sang chờ dọn'}
                   icon={CircleAlert}
                   loading={isProcessingClean}
                   onPress={() => void handleMarkTableDirty(selectedTable.id)}
