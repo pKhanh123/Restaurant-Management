@@ -27,7 +27,7 @@ describe('end-of-day workbook', () => {
     const codes = ['TASK9-MATCH-1', 'TASK9-MATCH-2', 'TASK9-EXCLUDED'];
     try {
       for (const [index, code] of codes.entries()) await prismaTest.order.create({ data: {
-        code, status: 'COMPLETED', orderType: 'TAKE_AWAY', completedAt: new Date('2031-08-15T05:00:00Z'),
+        code, status: 'COMPLETED', orderType: 'TAKE_AWAY', completedAt: new Date('2031-08-15T05:00:00Z'), paidAt: new Date('2031-08-15T05:00:00Z'), paymentStatus: 'PAID',
         createdAt: new Date('2030-01-01T00:00:00Z'), vatAmount: 0, totalAmount: (index + 1) * 100, finalAmount: (index + 1) * 100
       } });
       const query = parseEndOfDayQuery({ date: '2031-08-15', search: 'TASK9-MATCH', page: 2, pageSize: 1 });

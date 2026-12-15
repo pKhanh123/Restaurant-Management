@@ -36,6 +36,7 @@ export interface SalesReportRow {
 }
 
 export interface SalesSummary {
+  /** Legacy API name: counts paid invoices by paidAt, independently of service status. */
   completedInvoiceCount: number;
   grossInvoiceValue: number;
   salesReturnValue: number;
@@ -111,12 +112,12 @@ function filters(query: EndOfDayReportQuery, documentCode: Prisma.Sql, omitted?:
 function source(query: EndOfDayReportQuery, omitted?: EndOfDayFilter): Prisma.Sql {
   return Prisma.sql`
     SELECT 0 AS rowKind, o.id AS sourceId, NULL AS orderReturnId,
-      o.completedAt AS occurredAt, o.code AS documentCode, o.finalAmount AS amount,
+      o.paidAt AS occurredAt, o.code AS documentCode, o.finalAmount AS amount,
       o.finalAmount, NULL AS totalRefundDue, o.totalAmount AS goodsAmount,
       o.discountAmount, o.vatAmount, o.deliveryFee, ${dimensions}
     FROM \`Order\` o
     ${dimensionJoins}
-    WHERE o.status = 'COMPLETED' AND o.completedAt >= ${query.from} AND o.completedAt < ${query.to}
+    WHERE o.paymentStatus = 'PAID' AND o.status <> 'CANCELLED' AND o.paidAt >= ${query.from} AND o.paidAt < ${query.to}
     ${filters(query, Prisma.sql`o.code`, omitted)}
     UNION ALL
     SELECT 1 AS rowKind, r.id AS sourceId, r.id AS orderReturnId,

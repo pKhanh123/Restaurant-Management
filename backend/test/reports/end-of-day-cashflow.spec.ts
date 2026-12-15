@@ -142,7 +142,10 @@ describe('End-of-day canonical Cashflow adapter', () => {
     const supplierPayment = await prismaTest.supplierPayment.create({ data: { supplierId: supplier.id, amount: 20, paymentMethod: 'CASH', paidAt: from, createdByUserId: actorId } });
     const returned = await prismaTest.purchaseReturn.create({ data: { returnCode: 'TN-CASH', status: 'COMPLETED', returnedAt: to, completedAt: from, completedByUserId: actorId, refundAmount: 30 } });
     const employee = await prismaTest.employee.create({ data: { code: 'NV-CASH', attendanceCode: 'NV-CASH', name: 'Nhân viên', phone: '01' } });
-    const branchId = (await prismaTest.branch.findUniqueOrThrow({ where: { code: 'MAIN' } })).id;
+    const branchId = (await prismaTest.branch.upsert({
+      where: { code: 'MAIN' }, update: {},
+      create: { code: 'MAIN', name: 'Main test branch', isDefault: true }
+    })).id;
     const batch = await prismaTest.employeePayrollBatch.create({ data: { code: 'BL-CASH', name: 'Lương', branchId, periodStart: from, periodEnd: to, createdByUserId: otherActorId } });
     const line = await prismaTest.employeePayrollLine.create({ data: { payrollBatchId: batch.id, employeeId: employee.id, employeeCode: employee.code, employeeName: employee.name, warningCodes: [], sourceSnapshot: {}, calculatedAt: middle } });
     const payroll = await prismaTest.employeePayrollPayment.create({ data: { payrollBatchId: batch.id, payrollLineId: line.id, employeeId: employee.id, amount: 40, method: 'CASH', paidAt: from, createdByUserId: actorId } });

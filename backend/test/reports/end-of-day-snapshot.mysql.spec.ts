@@ -36,7 +36,7 @@ describe('End-of-day consistent MySQL snapshots', () => {
   async function fixture(tx: Prisma.TransactionClient, amount = 100, occurredAt = middle) {
     const key = ++sequence;
     const user = await tx.user.create({ data: { username: `snapshot-${key}`, name: `Actor ${key}`, passwordHash: 'hash', role: 'ADMIN' } });
-    const order = await tx.order.create({ data: { code: `SNAP-${key}`, status: 'COMPLETED', orderType: 'TAKE_AWAY', completedAt: occurredAt,
+    const order = await tx.order.create({ data: { code: `SNAP-${key}`, status: 'COMPLETED', orderType: 'TAKE_AWAY', completedAt: occurredAt, paidAt: occurredAt, paymentStatus: 'PAID',
       createdByUserId: user.id, totalAmount: amount, finalAmount: amount, vatAmount: 0,
       items: { create: { menuItemId: menuId, quantity: 1, unitPrice: amount, subtotal: amount } } }, include: { items: true } });
     await tx.orderPaymentTransaction.create({ data: { orderId: order.id, status: 'SUCCESS', amount, confirmedAt: occurredAt,
@@ -349,7 +349,7 @@ describe('End-of-day consistent MySQL snapshots', () => {
   it('refuses 50,001 real source rows before materialization even when the export caller asks for a higher limit', async () => {
     await prismaTest.order.createMany({ data: Array.from({ length: 50001 }, (_, index) => ({
       code: `EXPORT-${index}`, orderType: 'TAKE_AWAY' as const, status: 'COMPLETED' as const,
-      totalAmount: 0, finalAmount: 0, vatAmount: 0, completedAt: middle
+      totalAmount: 0, finalAmount: 0, vatAmount: 0, completedAt: middle, paidAt: middle, paymentStatus: 'PAID' as const
     })) });
     const spies = [vi.spyOn(SalesReportAdapter, 'read'), vi.spyOn(CashflowReportAdapter, 'read'),
       vi.spyOn(GoodsReportAdapter, 'read'), vi.spyOn(CancelledItemsReportAdapter, 'read')];

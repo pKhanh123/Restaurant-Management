@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Modal,
@@ -40,6 +40,7 @@ import { elevation, radii, spacing, statusColors, typography } from '../../theme
 import { AppIcon, Button, EmptyState, InlineAlert, ScreenHeader, StatusBadge, Surface } from '../../ui';
 import type { StatusTone } from '../../ui';
 import { TableManagementScreen } from './TableManagementScreen';
+import { canCollectOrderPayment, isOrderClosed, orderWorkflowLabel } from '../../lib/orderWorkflow';
 
 type TableFilter = 'ALL' | 'AVAILABLE' | 'OCCUPIED' | 'CLEANING';
 
@@ -147,6 +148,10 @@ export const TableScreen: React.FC = () => {
   const activeOrder =
     selectedTable?.orders?.find((order) => order.id === selectedOrderId) ||
     selectedTable?.orders?.[0];
+  useEffect(() => {
+    setSelectedTable(previous => previous ? (tables.find(table => table.id === previous.id) ?? previous) : previous);
+  }, [tables]);
+  const canPay = activeOrder ? canCollectOrderPayment(user?.role, activeOrder.status, activeOrder.paymentStatus) : false;
   const isSelectedTableDirty =
     selectedTable?.status === 'DIRTY' || selectedTable?.status === 'NEED_CLEANING';
   const isNarrow = width < 768;
@@ -165,7 +170,7 @@ export const TableScreen: React.FC = () => {
   };
 
   const handlePay = async () => {
-    if (!selectedTable?.orders || !activeOrder) return;
+    if (!selectedTable?.orders || !activeOrder || !canPay) return;
     setIsProcessingPay(true);
     const result = await payOrder(activeOrder.id, paymentMethod, financialAccountId);
     setIsProcessingPay(false);
@@ -179,17 +184,24 @@ export const TableScreen: React.FC = () => {
       return;
     }
 
-    const remainingOrders = selectedTable.orders.filter((order) => order.id !== activeOrder.id);
-    const nextOrder = remainingOrders[0];
+    const paidOrder = result.order;
+    if (!paidOrder) return;
+    const closed = isOrderClosed(paidOrder.status, paidOrder.paymentStatus);
+    const remainingOrders = closed
+      ? selectedTable.orders.filter(order => order.id !== paidOrder.id)
+      : selectedTable.orders.map(order => order.id === paidOrder.id ? paidOrder : order);
+    const nextOrder = closed ? remainingOrders[0] : paidOrder;
     setSelectedTable({
       ...selectedTable,
       orders: remainingOrders,
-      status: nextOrder ? 'OCCUPIED' : 'AVAILABLE',
+      status: nextOrder ? 'OCCUPIED' : (selectedTable.status === 'DIRTY' || selectedTable.status === 'NEED_CLEANING' ? selectedTable.status : 'AVAILABLE'),
       currentOrderId: nextOrder?.id ?? null
     });
     setSelectedOrderId(nextOrder?.id ?? null);
-    const successText = nextOrder
-      ? 'Đã thanh toán đơn ' + activeOrder.code + '. Bàn ' + formatTableNumber(selectedTable.tableNumber) + ' còn ' + remainingOrders.length + ' đơn chưa thanh toán.'
+    const successText = !closed
+      ? orderWorkflowLabel(paidOrder.status, paidOrder.paymentStatus) + '. Bàn vẫn đang phục vụ.'
+      : nextOrder
+      ? 'Đã thanh toán đơn ' + activeOrder.code + '. Bàn ' + formatTableNumber(selectedTable.tableNumber) + ' còn ' + remainingOrders.length + ' đơn chưa hoàn tất.'
       : 'Đã thanh toán đơn ' + activeOrder.code + '. Bàn ' + formatTableNumber(selectedTable.tableNumber) + ' đã hoàn tất.';
     setPaySuccessMsg(successText);
     showToast({
@@ -323,7 +335,7 @@ export const TableScreen: React.FC = () => {
     } : null);
     setSelectedOrderId(nextOrder?.id ?? null);
     const voidSuccessText = nextOrder
-      ? 'Đã hủy đơn ' + activeOrder.code + '. Bàn ' + formatTableNumber(selectedTable?.tableNumber || 0) + ' còn ' + remainingOrders.length + ' đơn chưa thanh toán.'
+      ? 'Đã hủy đơn ' + activeOrder.code + '. Bàn ' + formatTableNumber(selectedTable?.tableNumber || 0) + ' còn ' + remainingOrders.length + ' đơn chưa hoàn tất.'
       : 'Đã hủy đơn ' + activeOrder.code + '. Bàn ' + formatTableNumber(selectedTable?.tableNumber || 0) + ' đã sẵn sàng.';
     setPaySuccessMsg(voidSuccessText);
     showToast({
@@ -635,7 +647,7 @@ export const TableScreen: React.FC = () => {
                       <Text style={[styles.orderCode, { color: theme.textPrimary }]}>{activeOrder.code}</Text>
                     </View>
                     <View style={styles.orderIdentityStatus}>
-                      <StatusBadge tone={orderStatusTones[activeOrder.status]} label={orderStatusLabels[activeOrder.status]} />
+                      <StatusBadge testID="table-order-workflow-status" tone={orderStatusTones[activeOrder.status]} label={orderWorkflowLabel(activeOrder.status, activeOrder.paymentStatus)} />
                       <View style={styles.elapsedRow}>
                         <Clock3 color={theme.textSecondary} size={15} />
                         <Text style={[styles.elapsedText, { color: theme.textSecondary }]}>
@@ -755,7 +767,7 @@ export const TableScreen: React.FC = () => {
                       />
                     </View>
                   )}
-                  <View style={styles.footerButtonPrimary}>
+                  {canPay && <View style={styles.footerButtonPrimary}>
                     <Button
                       testID="btn-confirm-pay"
                       variant="primary"
@@ -765,7 +777,7 @@ export const TableScreen: React.FC = () => {
                       disabled={isProcessingVoid}
                       onPress={() => void handlePay()}
                     />
-                  </View>
+                  </View>}
                 </View>
               ) : isSelectedTableDirty && selectedTable ? (
                 <Button

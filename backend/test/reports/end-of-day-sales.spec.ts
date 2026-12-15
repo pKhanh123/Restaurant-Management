@@ -43,7 +43,7 @@ describe('End-of-day Sales adapter', () => {
     return prismaTest.order.create({ data: {
       code: `HD-SALES-${++sequence}`, status: 'COMPLETED', orderType: 'DINE_IN', completedAt: middle,
       createdAt: new Date('2026-10-01T01:00:00Z'), totalAmount: 100, discountAmount: 10, vatAmount: 8,
-      deliveryFee: 5, finalAmount: 103, paymentStatus: 'PAID', paymentMethod: 'CASH',
+      deliveryFee: 5, finalAmount: 103, paidAt: middle, paymentStatus: 'PAID', paymentMethod: 'CASH',
       customerId, createdByUserId: creator.id, receivedByEmployeeId: receiverId, tableId, ...data
     } });
   }
@@ -62,21 +62,22 @@ describe('End-of-day Sales adapter', () => {
     });
   }
 
-  it('includes exact from and excludes exact to using completedAt, never createdAt or payment time', async () => {
-    const included = await invoice({ completedAt: from });
-    await invoice({ completedAt: to, createdAt: middle });
-    await invoice({ completedAt: new Date(from.getTime() - 1), createdAt: middle });
-    await invoice({ completedAt: null, createdAt: middle });
-    await invoice({ status: 'PENDING', completedAt: middle });
+  it('reports paid invoices by paidAt with exact day bounds, independently of kitchen progress', async () => {
+    const included = await invoice({ status: 'PENDING', completedAt: null, paidAt: from });
+    await invoice({ paidAt: to, createdAt: middle });
+    await invoice({ paidAt: new Date(from.getTime() - 1), createdAt: middle });
+    await invoice({ paidAt: null, createdAt: middle });
+    await invoice({ paymentStatus: 'UNPAID', paidAt: null });
+    await invoice({ status: 'CANCELLED', completedAt: null });
     await prismaTest.orderPaymentTransaction.create({ data: { orderId: included.id, status: 'SUCCESS', amount: 103, paymentMethod: 'BANK_TRANSFER', confirmedAt: to } });
-    const result = await read({ paymentMethods: 'BANK_TRANSFER' });
+    const result = await read();
     expect(result.totalRows).toBe(1);
-    expect(result.records).toMatchObject([{ orderId: included.id, recordType: 'INVOICE', occurredAt: from.toISOString(), amount: 103 }]);
+    expect(result.records).toMatchObject([{ orderId: included.id, recordType: 'INVOICE', occurredAt: from.toISOString(), amount: 103, paymentMethods: ['BANK_TRANSFER'] }]);
     expect(result.summary).toMatchObject({ completedInvoiceCount: 1, grossInvoiceValue: 103, salesReturnValue: 0, netInvoiceValue: 103 });
   });
 
   it('uses returnedAt with exact bounds and ignores refund completion time and cancelled returns', async () => {
-    const old = await invoice({ completedAt: new Date('2026-09-01T00:00:00Z') });
+    const old = await invoice({ paidAt: new Date('2026-09-01T00:00:00Z'), completedAt: new Date('2026-09-01T00:00:00Z') });
     const included = await returned(old.id, { returnedAt: from });
     await returned(old.id, { returnedAt: to, completedAt: middle });
     await returned(old.id, { returnedAt: new Date(from.getTime() - 1), completedAt: middle });

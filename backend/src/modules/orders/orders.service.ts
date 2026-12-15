@@ -10,7 +10,7 @@ import {
   ReservationOrderPaymentDeclarationInput,
   VoidOrderInput
 } from './orders.schemas';
-import { PaymentMethod, PriceListScopeType } from '@prisma/client';
+import { OrderStatus, PaymentMethod, PriceListScopeType, type Prisma } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
 import { InventoryService } from '../inventory/inventory.service';
 import { VouchersService } from '../vouchers/vouchers.service';
@@ -25,6 +25,7 @@ import { amountReceivedAfterCredit } from '../cashbook/cashbook.domain';
 import { EmployeeCommissionRecognitionService } from '../employee-commissions/employee-commission.recognition.service';
 import { assertCommissionEmployeeEligible } from '../employee-commissions/employee-commission.eligibility';
 import { claimInitialOrderReceiver, resolveEmployeeForUser } from './order-receiver.service';
+import { isKitchenReady, kitchenVisibleOrders, syncOrderTable } from './order-workflow';
 import { recordOrderVoidCancellations } from './order-cancellation.service';
 
 function canonicalize(value: unknown): unknown {
@@ -594,7 +595,7 @@ export class OrdersService {
     emitMenuStockChanged(transactionResult.stockChanges);
     const createdOrder = formatOrderDto(transactionResult.order);
 
-    if (transactionResult.awaitingPayment) {
+    if (transactionResult.awaitingPayment || !isKitchenReady(transactionResult.order)) {
       return { order: withMenuItemNames(transactionResult.order), isDuplicate: false, awaitingPayment: true };
     }
 
@@ -637,6 +638,7 @@ export class OrdersService {
       reason: 'ORDER_PAID',
       updatedAt: new Date().toISOString()
     });
+    if (!isKitchenReady(order)) return;
     const orderDto = formatOrderDto(order);
     emitToRoom('restaurant:kds', 'order:new', { order: orderDto });
     emitToAll('order:new', { order: orderDto });
@@ -646,10 +648,14 @@ export class OrdersService {
   }
 
   static async declareReservationOrderPayment(orderId: number, input: ReservationOrderPaymentDeclarationInput) {
+    const initial = await prisma.order.findUnique({ where: { id: orderId }, select: { tableId: true } });
+    if (!initial?.tableId) throw ApiError.notFound('Không tìm thấy đơn gắn với bàn');
+    const tableId = initial.tableId;
     const result = await prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT id FROM DiningTable WHERE id = ${tableId} FOR UPDATE`;
       await tx.$queryRaw`SELECT id FROM \`Order\` WHERE id = ${orderId} FOR UPDATE`;
       const current = await tx.order.findUnique({ where: { id: orderId }, include: { items: { include: { menuItem: { select: { name: true } } } }, table: { select: { id: true, tableNumber: true } } } });
-      if (!current || !current.reservationId || !current.tableId) throw ApiError.notFound('Không tìm thấy order đặt bàn');
+      if (!current || !current.reservationId || current.tableId !== tableId) throw ApiError.notFound('Không tìm thấy order đặt bàn');
       const reservation = await ReservationsService.requireCheckedInToken(tx, input.reservationAccessToken, current.tableId);
       if (reservation.id !== current.reservationId) throw ApiError.notFound('Order không thuộc mã đặt bàn này');
       if (current.status !== 'PENDING') throw ApiError.conflict('Order không còn chờ thanh toán');
@@ -702,14 +708,18 @@ export class OrdersService {
 
   static async confirmReservationOrderPayment(orderId: number, input: ConfirmOrderPaymentInput, actorId: number, actorName: string, actorRole: 'ADMIN' | 'CASHIER' = 'CASHIER') {
     try {
-      const result = await prisma.$transaction(async tx => {
+      const initial = await prisma.order.findUnique({ where: { id: orderId }, select: { tableId: true } });
+    if (!initial?.tableId) throw ApiError.notFound('Không tìm thấy đơn gắn với bàn');
+    const tableId = initial.tableId;
+    const result = await prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT id FROM DiningTable WHERE id = ${tableId} FOR UPDATE`;
         await tx.$queryRaw`SELECT id FROM \`Order\` WHERE id = ${orderId} FOR UPDATE`;
         const current = await tx.order.findUnique({ where: { id: orderId }, include: { items: { include: { menuItem: { select: { name: true } } } }, table: { select: { id: true, tableNumber: true } } } });
-        if (!current || !current.reservationId || !current.tableId) throw ApiError.notFound('Không tìm thấy order đặt bàn');
+        if (!current || !current.reservationId || current.tableId !== tableId) throw ApiError.notFound('Không tìm thấy order đặt bàn');
         await tx.$queryRaw`SELECT id FROM Reservation WHERE id = ${current.reservationId} FOR UPDATE`;
         const reservation = await tx.reservation.findUnique({ where: { id: current.reservationId } });
         if (!reservation || reservation.status !== 'CHECKED_IN' || reservation.tableId !== current.tableId) throw ApiError.conflict('Order không còn thuộc lượt đặt bàn đang check-in');
-        if (current.paymentStatus !== 'WAITING_CONFIRMATION') throw ApiError.conflict('Order không còn chờ xác nhận thanh toán');
+        if (current.status !== 'PENDING' || current.paymentStatus !== 'WAITING_CONFIRMATION') throw ApiError.conflict('Order không còn chờ xác nhận thanh toán');
         const pending = await tx.orderPaymentTransaction.findFirst({ where: { orderId, status: 'PENDING' }, orderBy: { createdAt: 'desc' } });
         if (!pending) throw ApiError.conflict('Không tìm thấy giao dịch thanh toán đang chờ');
 
@@ -768,7 +778,7 @@ export class OrdersService {
       await tx.$queryRaw`SELECT id FROM \`Order\` WHERE id = ${orderId} FOR UPDATE`;
       const current = await tx.order.findUnique({ where: { id: orderId } });
       if (!current || !current.reservationId) throw ApiError.notFound('Không tìm thấy order đặt bàn');
-      if (current.paymentStatus !== 'WAITING_CONFIRMATION') throw ApiError.conflict('Order không còn chờ xác nhận thanh toán');
+      if (current.status !== 'PENDING' || current.paymentStatus !== 'WAITING_CONFIRMATION') throw ApiError.conflict('Order không còn chờ xác nhận thanh toán');
       const pending = await tx.orderPaymentTransaction.findFirst({ where: { orderId, status: 'PENDING' }, orderBy: { createdAt: 'desc' } });
       if (!pending) throw ApiError.conflict('Không tìm thấy giao dịch thanh toán đang chờ');
       await tx.orderPaymentTransaction.create({ data: {
@@ -787,10 +797,14 @@ export class OrdersService {
   }
 
   static async authorizeReservationOrderPayLater(orderId: number, input: AuthorizeReservationOrderPayLaterInput, actorId: number, actorName: string) {
+    const initial = await prisma.order.findUnique({ where: { id: orderId }, select: { tableId: true } });
+    if (!initial?.tableId) throw ApiError.notFound('Không tìm thấy đơn gắn với bàn');
+    const tableId = initial.tableId;
     const result = await prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT id FROM DiningTable WHERE id = ${tableId} FOR UPDATE`;
       await tx.$queryRaw`SELECT id FROM \`Order\` WHERE id = ${orderId} FOR UPDATE`;
       const current = await tx.order.findUnique({ where: { id: orderId }, include: { items: { include: { menuItem: { select: { name: true } } } }, table: { select: { id: true, tableNumber: true } } } });
-      if (!current || !current.reservationId || !current.tableId) throw ApiError.notFound('Không tìm thấy order đặt bàn');
+      if (!current || !current.reservationId || current.tableId !== tableId) throw ApiError.notFound('Không tìm thấy order đặt bàn');
       if (current.status !== 'PENDING' || current.paymentStatus === 'PAID' || current.payLaterAuthorized) throw ApiError.conflict('Order hiện không thể được cấp quyền trả sau');
       await tx.$queryRaw`SELECT id FROM Reservation WHERE id = ${current.reservationId} FOR UPDATE`;
       const reservation = await tx.reservation.findUnique({ where: { id: current.reservationId } });
@@ -860,8 +874,9 @@ export class OrdersService {
         throw ApiError.notFound(`Đơn hàng ID ${orderId} không tồn tại`);
       }
 
-      if (lockedOrder.paymentStatus === 'PAID') {
-        throw ApiError.conflict(`Đơn hàng ID ${orderId} đã được thanh toán từ trước`);
+      if (lockedOrder.tableId !== existingOrder.tableId) throw ApiError.conflict('Đơn đã chuyển bàn, vui lòng tải lại');
+      if (lockedOrder.status === 'CANCELLED' || lockedOrder.paymentStatus !== 'UNPAID') {
+        throw ApiError.conflict('Đơn không ở trạng thái có thể thu tiền tại POS');
       }
 
       if (lockedOrder.reservationId && lockedOrder.createdByUserId === null && !lockedOrder.payLaterAuthorized) {
@@ -910,9 +925,7 @@ export class OrdersService {
         data: {
           paymentStatus: 'PAID',
           paymentMethod: input.paymentMethod as PaymentMethod,
-          paidAt: now,
-          status: 'COMPLETED',
-          completedAt: new Date()
+          paidAt: now
         },
         include: { items: { include: { menuItem: { select: { name: true } } } } }
       });
@@ -920,35 +933,7 @@ export class OrdersService {
       // Tu dong tru kho nguyen lieu theo cong thuc dinh luong BOM (Atomic Transaction)
       const inventoryChange = await InventoryService.deductInventoryForOrder(tx, order.id, order.items);
 
-      let nextTableState: { tableId: number; tableNumber: number; status: 'AVAILABLE' | 'OCCUPIED'; currentOrderId: number | null } | null = null;
-      if (order.tableId) {
-        const remainingOrder = await tx.order.findFirst({
-          where: {
-            tableId: order.tableId,
-            paymentStatus: 'UNPAID',
-            status: { not: 'CANCELLED' }
-          },
-          orderBy: { createdAt: 'desc' },
-          select: { id: true }
-        });
-        const status = remainingOrder ? 'OCCUPIED' as const : 'AVAILABLE' as const;
-        const currentOrderId = remainingOrder?.id ?? null;
-        await tx.diningTable.update({
-          where: { id: order.tableId },
-          data: {
-            status,
-            currentOrderId
-          }
-        });
-        if (lockedOrder.table) {
-          nextTableState = {
-            tableId: lockedOrder.table.id,
-            tableNumber: lockedOrder.table.tableNumber,
-            status,
-            currentOrderId
-          };
-        }
-      }
+      const nextTableState = order.tableId ? await syncOrderTable(tx, order.tableId) : null;
 
       const commission = await EmployeeCommissionRecognitionService.recognizePaidOrder(tx, order.id, order.paidAt!, { id: actorId, name: actorName });
       return { order, tableState: nextTableState, inventoryChange, voucher, commissionChanged: commission.changed };
@@ -963,13 +948,9 @@ export class OrdersService {
     if (voucher) emitToAll('cashbook:changed', cashbookChangedEvent(voucher));
 
     // Phat su kien WebSocket realtime
-    emitToAll('order:statusChanged', {
-      orderId: updatedOrder.id,
-      code: updatedOrder.code,
-      status: 'COMPLETED',
-      tableId: updatedOrder.tableId,
-      tableNumber: tableState?.tableNumber,
-      completedAt: updatedOrder.completedAt?.toISOString()
+    emitToAll('order:paymentChanged', {
+      orderId: updatedOrder.id, status: updatedOrder.status, paymentStatus: updatedOrder.paymentStatus,
+      paidAt: updatedOrder.paidAt?.toISOString(), updatedAt: updatedOrder.updatedAt.toISOString(),
     });
 
     if (tableState) {
@@ -987,15 +968,13 @@ export class OrdersService {
    * Lay danh sach don hang cho man hinh bep KDS hoac quan ly
    */
   static async getOrders(filter?: { status?: string[] }) {
-    const where: any = { OR: [
-      { createdByUserId: { not: null } },
-      { payLaterAuthorized: true },
-      { reservationId: null },
-      { paymentStatus: 'PAID' }
-    ] };
-    if (filter?.status && filter.status.length > 0) {
-      where.status = { in: filter.status };
-    }
+    const requested = filter?.status ?? [];
+    const statuses = requested.filter((value): value is OrderStatus =>
+      Object.values(OrderStatus).includes(value as OrderStatus));
+    if (statuses.length !== requested.length) throw ApiError.badRequest('Bộ lọc trạng thái đơn không hợp lệ');
+    const where: Prisma.OrderWhereInput = {
+      AND: [kitchenVisibleOrders, ...(statuses.length ? [{ status: { in: statuses } }] : [])],
+    };
 
     const orders = await prisma.order.findMany({
       where,
@@ -1041,7 +1020,10 @@ export class OrdersService {
    * PENDING -> PREPARING -> READY -> COMPLETED
    */
   static async updateOrderStatus(orderId: number, nextStatus: 'PREPARING' | 'READY' | 'COMPLETED', userId?: number) {
-    const updatedOrder = await prisma.$transaction(async tx => {
+    const initial = await prisma.order.findUnique({ where: { id: orderId }, select: { tableId: true } });
+    if (!initial) throw ApiError.notFound('Không tìm thấy đơn hàng');
+    const { updatedOrder, tableState } = await prisma.$transaction(async tx => {
+      if (initial.tableId) await tx.$queryRaw`SELECT id FROM DiningTable WHERE id = ${initial.tableId} FOR UPDATE`;
       await tx.$queryRaw`SELECT id FROM \`Order\` WHERE id = ${orderId} FOR UPDATE`;
       const order = await tx.order.findUnique({
         where: { id: orderId },
@@ -1054,6 +1036,9 @@ export class OrdersService {
       if (!order) {
         throw ApiError.notFound(`Đơn hàng ID ${orderId} không tồn tại`);
       }
+
+      if (order.tableId !== initial.tableId) throw ApiError.conflict('Đơn đã chuyển bàn, vui lòng tải lại');
+      if (!isKitchenReady(order)) throw ApiError.orderStateInvalid('Đơn chưa đủ điều kiện vào bếp');
 
       // FSM State transitions: PENDING -> PREPARING -> READY -> COMPLETED
       const validTransitions: Record<string, string[]> = {
@@ -1087,7 +1072,7 @@ export class OrdersService {
       }
 
       await claimInitialOrderReceiver(tx, orderId, userId);
-      return tx.order.update({
+      const updatedOrder = await tx.order.update({
         where: { id: orderId },
         data,
         include: {
@@ -1095,6 +1080,8 @@ export class OrdersService {
           table: { select: { id: true, tableNumber: true } }
         }
       });
+      const tableState = nextStatus === 'COMPLETED' && order.tableId ? await syncOrderTable(tx, order.tableId) : null;
+      return { updatedOrder, tableState };
     });
 
     const orderDto = formatOrderDto(updatedOrder);
@@ -1115,6 +1102,7 @@ export class OrdersService {
     emitToRoom('restaurant:kds', 'order:statusChanged', socketPayload);
     emitToAll('order:statusChanged', socketPayload);
 
+    if (tableState) emitToAll('table:statusChanged', tableState);
     return orderDto;
   }
 
@@ -1163,8 +1151,8 @@ export class OrdersService {
       if (lockedOrder.status === 'COMPLETED') {
         throw ApiError.orderStateInvalid('Không thể hủy đơn hàng đã hoàn tất phục vụ');
       }
-      if (lockedOrder.paymentStatus === 'PAID') {
-        throw ApiError.orderStateInvalid('Không thể hủy đơn hàng đã thanh toán');
+      if (lockedOrder.paymentStatus !== 'UNPAID') {
+        throw ApiError.orderStateInvalid('Chỉ hủy đơn chưa thanh toán; cần đối soát giao dịch đang chờ trước khi hủy');
       }
 
       const restoredStock = hasReservedMenuStock(lockedOrder)
@@ -1187,38 +1175,7 @@ export class OrdersService {
         }
       });
 
-      let nextTableState: any = null;
-      if (lockedOrder.tableId) {
-        const remainingOrder = await tx.order.findFirst({
-          where: {
-            tableId: lockedOrder.tableId,
-            paymentStatus: 'UNPAID',
-            status: { not: 'CANCELLED' },
-            id: { not: orderId }
-          },
-          select: { id: true }
-        });
-
-        const status = remainingOrder ? 'OCCUPIED' : 'AVAILABLE';
-        const currentOrderId = remainingOrder?.id ?? null;
-
-        await tx.diningTable.update({
-          where: { id: lockedOrder.tableId },
-          data: {
-            status,
-            currentOrderId
-          }
-        });
-
-        if (updatedOrder.table) {
-          nextTableState = {
-            tableId: updatedOrder.table.id,
-            tableNumber: updatedOrder.table.tableNumber,
-            status,
-            currentOrderId
-          };
-        }
-      }
+      const nextTableState = lockedOrder.tableId ? await syncOrderTable(tx, lockedOrder.tableId) : null;
 
       if (existingOrder.voucherId) {
         await tx.$executeRaw`
@@ -1292,7 +1249,7 @@ export class OrdersService {
     const expiredOrders = await prisma.order.findMany({
       where: {
         status: 'PENDING',
-        paymentStatus: { not: 'PAID' },
+        paymentStatus: 'UNPAID',
         createdAt: { lte: cutoffDate }
       },
       include: {
@@ -1326,7 +1283,7 @@ export class OrdersService {
             include: { items: { include: { menuItem: { select: { sku: true, name: true } } } }, table: true }
           });
 
-          if (!lockedOrder || lockedOrder.status !== 'PENDING' || lockedOrder.paymentStatus === 'PAID') {
+          if (!lockedOrder || lockedOrder.status !== 'PENDING' || lockedOrder.paymentStatus !== 'UNPAID') {
             return null;
           }
 
@@ -1349,38 +1306,7 @@ export class OrdersService {
             }
           });
 
-          let nextTableState: any = null;
-          if (lockedOrder.tableId) {
-            const remainingOrder = await tx.order.findFirst({
-              where: {
-                tableId: lockedOrder.tableId,
-                paymentStatus: 'UNPAID',
-                status: { not: 'CANCELLED' },
-                id: { not: lockedOrder.id }
-              },
-              select: { id: true }
-            });
-
-            const status = remainingOrder ? 'OCCUPIED' : 'AVAILABLE';
-            const currentOrderId = remainingOrder?.id ?? null;
-
-            await tx.diningTable.update({
-              where: { id: lockedOrder.tableId },
-              data: {
-                status,
-                currentOrderId
-              }
-            });
-
-            if (updatedOrder.table) {
-              nextTableState = {
-                tableId: updatedOrder.table.id,
-                tableNumber: updatedOrder.table.tableNumber,
-                status,
-                currentOrderId
-              };
-            }
-          }
+          const nextTableState = lockedOrder.tableId ? await syncOrderTable(tx, lockedOrder.tableId) : null;
 
           await recordOrderVoidCancellations(tx, lockedOrder, {
             reason: defaultReason,

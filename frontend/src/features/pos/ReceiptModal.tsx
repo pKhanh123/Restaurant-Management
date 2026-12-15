@@ -1,3 +1,4 @@
+import { orderWorkflowLabel } from '../../lib/orderWorkflow';
 import React, { useState } from 'react';
 import { Alert, Modal, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Printer, X } from 'lucide-react-native';
@@ -99,7 +100,7 @@ export const ReceiptModal: React.FC<Props> = ({ visible, order, onClose }) => {
                 </View>
                 <View style={styles.metaRow}>
                   <Text style={[styles.metaLabel, { color: theme.textSecondary }]}>Trạng thái</Text>
-                  <StatusBadge tone={paymentStatus.tone} label={paymentStatus.label} />
+                  <StatusBadge tone={paymentStatus.tone} label={orderWorkflowLabel(order.status, order.paymentStatus)} />
                 </View>
                 {order.voidReason && (
                   <View style={[styles.voidReason, { backgroundColor: theme.surfaceSunken, borderColor: theme.borderSubtle }]}>

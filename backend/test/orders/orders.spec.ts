@@ -299,7 +299,7 @@ describe('Dine-In Orders & Tables API (Task 9 - Smart Dine-In)', () => {
     expect(res2.body.data.order.id).toBe(orderId1);
   });
 
-  it('POST /api/orders/:id/pay xu ly thanh toan don hang va tu dong reset ban ve AVAILABLE', async () => {
+  it('POST /api/orders/:id/pay thu tien nhung giu ban khi bep chua phuc vu', async () => {
     const table = await prismaTest.diningTable.findFirst({ where: { tableNumber: 4 } });
     const activeOrder = await prismaTest.order.findFirst({
       where: { tableId: table!.id, paymentStatus: 'UNPAID' }
@@ -317,10 +317,12 @@ describe('Dine-In Orders & Tables API (Task 9 - Smart Dine-In)', () => {
     expect(res.body.data.order.paymentStatus).toBe('PAID');
     expect(res.body.data.order.paymentMethod).toBe('CASH');
 
-    // Kiem tra Table 4 da duoc reset ve AVAILABLE
+    // Settlement does not complete fulfillment; the paid pending order still occupies the table.
     const tableAfterPay = await prismaTest.diningTable.findUnique({ where: { id: table!.id } });
-    expect(tableAfterPay?.status).toBe('AVAILABLE');
-    expect(tableAfterPay?.currentOrderId).toBeNull();
+    expect(tableAfterPay?.status).toBe('OCCUPIED');
+    expect(tableAfterPay?.currentOrderId).toBe(activeOrder!.id);
+    expect(res.body.data.order.status).toBe('PENDING');
+    expect(res.body.data.order.completedAt).toBeNull();
   });
 
   it('POST /api/orders/:id/pay tra ve 409 CONFLICT neu don hang da duoc thanh toan roi (double-pay protection)', async () => {

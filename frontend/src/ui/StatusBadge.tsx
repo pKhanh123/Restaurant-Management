@@ -9,13 +9,15 @@ export interface StatusBadgeProps {
   tone: StatusTone;
   label: string;
   icon?: LucideIcon;
+  testID?: string;
 }
 
-export const StatusBadge: React.FC<StatusBadgeProps> = ({ tone, label, icon }) => {
+export const StatusBadge: React.FC<StatusBadgeProps> = ({ tone, label, icon, testID }) => {
   const colors = statusTone[tone];
 
   return (
     <View
+      testID={testID}
       accessibilityRole="text"
       accessibilityLabel={`${colors.label}: ${label}`}
       style={[styles.badge, { backgroundColor: colors.background, borderColor: colors.border }]}

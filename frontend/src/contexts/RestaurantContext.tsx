@@ -125,6 +125,7 @@ interface RestaurantContextType {
 
   // Real-time Updates
   latestOrderStatusChanged?: SocketOrderStatusChangedPayload | null;
+  latestOrderPaymentChanged?: OrderPaymentEvent | null;
   inventoryRevision: number;
   tablesRevision: number;
   customersRevision: number;
@@ -168,6 +169,8 @@ interface RestaurantContextType {
   downloadPriceListExport: () => Promise<{ success: boolean; blob?: Blob; error?: string }>;
 }
 
+type OrderPaymentEvent = { orderId: number; paymentStatus: OrderDto['paymentStatus']; paidAt?: string | null; payLaterAuthorized?: boolean; status?: OrderDto['status']; updatedAt?: string };
+
 const RestaurantContext = createContext<RestaurantContextType | undefined>(undefined);
 
 export const RestaurantProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
@@ -195,6 +198,7 @@ export const RestaurantProvider: React.FC<{ children: ReactNode }> = ({ children
   const orderIdempotency = useRef(new IdempotencyKeyStore());
 
   // Real-time Order Updates
+  const [latestOrderPaymentChanged, setLatestOrderPaymentChanged] = useState<OrderPaymentEvent | null>(null);
   const [latestOrderStatusChanged, setLatestOrderStatusChanged] = useState<SocketOrderStatusChangedPayload | null>(null);
 
   // KDS State (Bếp thời gian thực)
@@ -644,7 +648,22 @@ export const RestaurantProvider: React.FC<{ children: ReactNode }> = ({ children
     socket.on('customers:changed', () => setCustomersRevision(revision => revision + 1));
     socket.on('employees:changed', () => setEmployeesRevision(revision => revision + 1));
     socket.on('reservations:changed', () => setReservationsRevision(revision => revision + 1));
-    socket.on('order:paymentChanged', () => setOrderPaymentsRevision(revision => revision + 1));
+    socket.on('order:paymentChanged', (event: OrderPaymentEvent) => {
+      setOrderPaymentsRevision(revision => revision + 1);
+      if (!event?.orderId || !event.paymentStatus) return;
+      setLatestOrderPaymentChanged(event);
+      const mergePayment = (order: OrderDto) => order.id === event.orderId ? {
+        ...order, paymentStatus: event.paymentStatus,
+        paidAt: event.paidAt === undefined ? order.paidAt : event.paidAt,
+        payLaterAuthorized: event.payLaterAuthorized ?? order.payLaterAuthorized
+      } : order;
+      setActiveTableOrder(order => order ? mergePayment(order) : order);
+      if (user?.role === 'ADMIN' || user?.role === 'KITCHEN') {
+        setKdsOrders(orders => orders.map(mergePayment));
+        void fetchKDSOrders();
+      }
+      if (user?.role === 'ADMIN' || user?.role === 'CASHIER') void fetchTables();
+    });
     socket.on('cashbook:changed', () => setCashbookRevision(revision => revision + 1));
 
     // Table Status Changed
@@ -981,7 +1000,7 @@ export const RestaurantProvider: React.FC<{ children: ReactNode }> = ({ children
       }
 
       const order = (json as ApiResponse<{ order: OrderDto }>).data.order;
-      setActiveTableOrder((current) => current?.id === order.id ? null : current);
+      setActiveTableOrder((current) => current?.id === order.id ? (order.status === 'COMPLETED' && order.paymentStatus === 'PAID' ? null : order) : current);
       await fetchTables();
 
       return { success: true, order };
@@ -1336,6 +1355,7 @@ export const RestaurantProvider: React.FC<{ children: ReactNode }> = ({ children
         transferTable,
         voidOrder,
         latestOrderStatusChanged,
+        latestOrderPaymentChanged,
         inventoryRevision,
         tablesRevision,
         customersRevision,

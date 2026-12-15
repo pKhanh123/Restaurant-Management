@@ -1,3 +1,4 @@
+import { orderPaymentLabel } from '../../lib/orderWorkflow';
 import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
@@ -124,6 +125,7 @@ const OrderTicket: React.FC<TicketProps> = ({ order, now, updating, onTransition
         >
           <View style={styles.ticketIdentity}>
             <Text style={[styles.orderCode, { color: theme.textPrimary }]}>{order.code}</Text>
+            <Text testID="kds-order-payment-status" style={{ color: theme.textSecondary }}>{orderPaymentLabel(order.paymentStatus)}</Text>
             <View style={styles.serviceRow}>
               <AppIcon icon={order.orderType === 'DINE_IN' ? Utensils : ShoppingBag} color={theme.textSecondary} size={16} />
               <Text style={[styles.serviceText, { color: theme.textSecondary }]}>{serviceLabel}</Text>

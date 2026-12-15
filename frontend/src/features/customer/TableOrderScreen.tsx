@@ -20,6 +20,7 @@ import { useTheme } from '../../contexts/ThemeContext';
 import { useToast } from '../../contexts/ToastContext';
 import { elevation, radii, spacing, statusColors, typography } from '../../theme';
 import { AppIcon, BrandMark, Button, InlineAlert, StatusBadge, Surface } from '../../ui';
+import { orderWorkflowLabel } from '../../lib/orderWorkflow';
 import type { StatusTone } from '../../ui';
 import { MenuCategoryPills } from '../pos/MenuCategoryPills';
 import { MenuItemCard } from '../pos/MenuItemCard';
@@ -81,6 +82,7 @@ export const TableOrderScreen: React.FC<Props> = ({ tableNumber = 4, qrCodeToken
     fetchTables,
     activeTableOrder,
     latestOrderStatusChanged,
+    latestOrderPaymentChanged,
     orderPaymentsRevision
   } = useRestaurant();
 
@@ -255,6 +257,15 @@ export const TableOrderScreen: React.FC<Props> = ({ tableNumber = 4, qrCodeToken
   }, [table?.orders, selectedOrderId, notifyStatusTransition]);
 
   useEffect(() => {
+    if (!latestOrderPaymentChanged) return;
+    setCurrentOrder(current => current?.id === latestOrderPaymentChanged.orderId ? {
+      ...current, paymentStatus: latestOrderPaymentChanged.paymentStatus,
+      paidAt: latestOrderPaymentChanged.paidAt === undefined ? current.paidAt : latestOrderPaymentChanged.paidAt,
+      payLaterAuthorized: latestOrderPaymentChanged.payLaterAuthorized ?? current.payLaterAuthorized
+    } : current);
+  }, [latestOrderPaymentChanged]);
+
+  useEffect(() => {
     if (orderPaymentsRevision > 0) void fetchTables();
   }, [orderPaymentsRevision, fetchTables]);
 
@@ -276,6 +287,7 @@ export const TableOrderScreen: React.FC<Props> = ({ tableNumber = 4, qrCodeToken
       setCurrentOrder((prev) => {
         const base = prev || liveOrder || table?.orders?.find((o) => o.id === latestOrderStatusChanged.orderId);
         if (base) {
+          if (base.id !== latestOrderStatusChanged.orderId) return prev;
           return {
             ...base,
             status: latestOrderStatusChanged.status,
@@ -487,7 +499,7 @@ export const TableOrderScreen: React.FC<Props> = ({ tableNumber = 4, qrCodeToken
                   : `Mã đơn ${liveOrder.code}`}
               </Text>
             </View>
-            <StatusBadge {...orderStatusConfig(liveOrder.status)} />
+            <StatusBadge {...orderStatusConfig(liveOrder.status)} label={orderWorkflowLabel(liveOrder.status, liveOrder.paymentStatus)} />
           </View>
 
           {/* Thanh chon dot don hang khi co nhieu dot goi mon */}
@@ -560,7 +572,7 @@ export const TableOrderScreen: React.FC<Props> = ({ tableNumber = 4, qrCodeToken
                   {allTableOrders.map((order, idx) => {
                     const isSelected = order.id === liveOrder?.id;
                     const batchNumber = allTableOrders.length - idx;
-                    const statusCfg = orderStatusConfig(order.status);
+
                     return (
                       <Pressable
                         key={order.id}
@@ -603,7 +615,7 @@ export const TableOrderScreen: React.FC<Props> = ({ tableNumber = 4, qrCodeToken
                               }
                             ]}
                           >
-                            {statusCfg.label}
+                            {orderWorkflowLabel(order.status, order.paymentStatus)}
                           </Text>
                         </View>
                       </Pressable>
@@ -737,7 +749,7 @@ export const TableOrderScreen: React.FC<Props> = ({ tableNumber = 4, qrCodeToken
                             <Text style={[styles.batchOrderTitle, { color: isCurrentBatch ? theme.primary : theme.textPrimary }]}>
                               Đợt {batchNumber} · Mã #{batchOrder.code} {isCurrentBatch ? '(Đang xem)' : ''}
                             </Text>
-                            <StatusBadge {...orderStatusConfig(batchOrder.status)} />
+                            <StatusBadge {...orderStatusConfig(batchOrder.status)} label={orderWorkflowLabel(batchOrder.status, batchOrder.paymentStatus)} />
                           </View>
                           <Text style={[styles.batchOrderTime, { color: theme.textSecondary }]}>
                             Đặt lúc {new Date(batchOrder.createdAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}
@@ -815,7 +827,7 @@ export const TableOrderScreen: React.FC<Props> = ({ tableNumber = 4, qrCodeToken
                       Đặt lúc {new Date(liveOrder.createdAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}
                     </Text>
                   </View>
-                  <StatusBadge {...orderStatusConfig(liveOrder.status)} />
+                  <StatusBadge {...orderStatusConfig(liveOrder.status)} label={orderWorkflowLabel(liveOrder.status, liveOrder.paymentStatus)} />
                 </View>
 
                 <View style={styles.singleOrderDivider} />

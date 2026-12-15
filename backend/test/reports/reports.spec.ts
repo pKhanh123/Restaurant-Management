@@ -228,6 +228,14 @@ describe('Daily Reports & Analytics API (Task 13 - Module M7)', () => {
         }
       });
 
+      // An order from the previous service day, paid today and still waiting for the kitchen.
+      await prismaTest.order.create({ data: {
+        code: 'DAILY-PAID-PENDING', orderType: 'TAKE_AWAY', status: 'PENDING',
+        totalAmount: 50000, vatAmount: 4000, finalAmount: 54000,
+        paymentStatus: 'PAID', paymentMethod: 'CASH',
+        createdAt: new Date('2026-08-14T23:58:00+07:00'), paidAt: new Date('2026-08-15T00:02:00+07:00')
+      } });
+
       // Order 6: 2026-08-16 00:00:05 VN (Next day) -> Should NOT be in 2026-08-15
       await prismaTest.order.create({
         data: {
@@ -239,12 +247,13 @@ describe('Daily Reports & Analytics API (Task 13 - Module M7)', () => {
           finalAmount: 324000,
           paymentStatus: 'PAID',
           createdAt: new Date('2026-08-16T00:00:05+07:00'),
+          paidAt: new Date('2026-08-16T00:09:00+07:00'),
           completedAt: new Date('2026-08-16T00:10:00+07:00')
         }
       });
     });
 
-    it('correctly filters orders in Asia/Ho_Chi_Minh and excludes cancelled/pending from revenue and SOS', async () => {
+    it('separates payment day from order creation and service in Asia/Ho_Chi_Minh', async () => {
       const res = await request(app)
         .get(`/api/reports/daily?date=${reportDate}`)
         .set('Authorization', `Bearer ${adminToken}`);
@@ -260,16 +269,16 @@ describe('Daily Reports & Analytics API (Task 13 - Module M7)', () => {
       // Cancelled orders: Order 4 = 1 order
       expect(report.cancelledOrders).toBe(1);
 
-      // Revenue: 108000 + 216000 = 324000 VND (finalAmount of completed orders)
-      expect(report.totalRevenue).toBe(324000);
+      // Paid invoice values: 108000 + 216000 + 54000 = 378000 VND.
+      expect(report.totalRevenue).toBe(378000);
 
-      // Average Order Value: 324000 / 2 = 162000 VND
-      expect(report.averageOrderValue).toBe(162000);
+      // Paid Invoice Average: 378000 / 3 = 126000 VND
+      expect(report.averageOrderValue).toBe(126000);
 
       // Average Prep Time: (180 + 240) / 2 = 210 seconds
       expect(report.averagePrepTimeSec).toBe(210);
 
-      // Top Sellers (from completed orders only):
+      // Top Sellers (items on paid invoices):
       // Burger: 2 (order 2) + 3 (order 3) = 5 sold, revenue 250000
       // Drink: 2 (order 3) = 2 sold, revenue 50000
       expect(report.topSellers).toHaveLength(2);
@@ -278,9 +287,9 @@ describe('Daily Reports & Analytics API (Task 13 - Module M7)', () => {
       expect(report.topSellers[1].quantitySold).toBe(2);
       expect(report.topSellers[1].revenue).toBe(50000);
 
-      // Payment Breakdown: Order 2 (CASH 108000) + Order 3 (BANK_TRANSFER 216000)
+      // Payment Breakdown: Order 2 and the waiting order (CASH 162000), Order 3 (BANK_TRANSFER 216000).
       expect(report.paymentBreakdown).toEqual({
-        cash: { count: 1, total: 108000 },
+        cash: { count: 2, total: 162000 },
         bankTransfer: { count: 1, total: 216000 },
         other: { count: 0, total: 0 }
       });

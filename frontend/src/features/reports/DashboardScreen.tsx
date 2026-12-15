@@ -129,8 +129,11 @@ export const DashboardScreen: React.FC = () => {
 
   const sosTag = getSOSTag(report?.averagePrepTimeSec || 0);
 
-  // Completed sample orders from KDS store to preview receipt
-  const completedOrders = kdsOrders.filter((o) => o.status === 'COMPLETED');
+  // This is only a preview of receipts currently available to the screen, not the day's ledger.
+  const paidReceiptPreview = kdsOrders
+    .filter((o) => o.paymentStatus === 'PAID' && o.status !== 'CANCELLED'
+      && o.paidAt && formatVietnamDate(new Date(o.paidAt)) === currentDateStr)
+    .sort((a, b) => Date.parse(b.paidAt ?? '') - Date.parse(a.paidAt ?? ''));
   const completedCount = report?.completedOrders || 0;
   const cancelledCount = report?.cancelledOrders || 0;
   const pendingCount = Math.max(0, (report?.totalOrders || 0) - completedCount - cancelledCount);
@@ -224,7 +227,7 @@ export const DashboardScreen: React.FC = () => {
       <View style={[styles.reportHeader, { backgroundColor: theme.surfaceBase, borderBottomColor: theme.borderSubtle }]}>
         <ScreenHeader
           title="Hiệu quả bán hàng"
-          description="Số liệu theo ngày, tính trên các đơn đã hoàn tất."
+          description="Giá trị hóa đơn theo ngày thanh toán; vận hành theo ngày tạo đơn."
           leading={<AppIcon icon={TrendingUp} color={theme.primary} size={22} />}
         />
 
@@ -338,7 +341,7 @@ export const DashboardScreen: React.FC = () => {
 
         {/* 4 STANDARDIZED KPI METRIC CARDS */}
         <View style={[styles.kpiGrid, isMobile && styles.kpiGridMobile]}>
-          {/* KPI 1: Doanh thu thuần */}
+          {/* KPI 1: Giá trị hóa đơn đã thanh toán */}
           <View testID="kpi-revenue" style={[styles.kpiCardWrapper, !isMobile && { flex: 1 }]}>
             <Surface
               level="raised"
@@ -352,7 +355,7 @@ export const DashboardScreen: React.FC = () => {
             >
               <View style={styles.metricHeaderRow}>
                 <Text style={[styles.metricTitle, { color: theme.textSecondary }]}>
-                  Doanh thu thuần
+                  Giá trị hóa đơn đã thanh toán
                 </Text>
                 <View style={[styles.iconCircle, { backgroundColor: `${theme.primary}18` }]}>
                   <AppIcon icon={TrendingUp} color={theme.primary} size={18} />
@@ -403,7 +406,7 @@ export const DashboardScreen: React.FC = () => {
                 {report ? report.averageOrderValue.toLocaleString('vi-VN') : 0} đ
               </Text>
               <Text style={[styles.metricSubtext, { color: theme.textSecondary }]}>
-                Tính trên mỗi đơn hoàn tất
+                Tính trên mỗi hóa đơn đã thanh toán
               </Text>
             </Surface>
           </View>
@@ -439,7 +442,7 @@ export const DashboardScreen: React.FC = () => {
                     Kết quả đơn hàng
                   </Text>
                   <Text style={[styles.sectionSubtitle, { color: theme.textSecondary }]}>
-                    Tỷ trọng hoàn tất, đang làm và hủy trong ngày.
+                    Trạng thái phục vụ của các đơn tạo trong ngày.
                   </Text>
                 </View>
                 {totalOrdersCount > 0 && (
@@ -625,7 +628,7 @@ export const DashboardScreen: React.FC = () => {
               ) : (
                 <EmptyState
                   title="Chưa có dữ liệu thanh toán"
-                  description="Doanh thu tiền mặt và chuyển khoản sẽ hiển thị khi có đơn hoàn tất."
+                  description="Phân bổ giá trị hóa đơn đã thanh toán, không phải số tiền thực thu."
                 />
               )}
             </Surface>
@@ -635,15 +638,15 @@ export const DashboardScreen: React.FC = () => {
               <View style={styles.sectionHeaderRow}>
                 <View>
                   <Text accessibilityRole="header" style={[styles.sectionTitle, { color: theme.textPrimary }]}>
-                    Lợi nhuận gộp & Giá vốn (BOM)
+                    Chênh lệch ước tính & Giá vốn (BOM)
                   </Text>
                   <Text style={[styles.sectionSubtitle, { color: theme.textSecondary }]}>
-                    Bóc tách chi phí nguyên liệu tiêu hao và tiền lời thực tế trong ngày.
+                    So sánh giá trị hóa đơn đã thanh toán với giá vốn ghi nhận trong ngày; đây không phải lợi nhuận kế toán.
                   </Text>
                 </View>
                 <View style={[styles.rateBadge, { backgroundColor: '#10B98118' }]}>
                   <Text style={[styles.rateBadgeText, { color: '#10B981' }]}>
-                    {report?.profitSummary ? `${report.profitSummary.grossMargin}% biên lời` : '--'}
+                    {report?.profitSummary ? `${report.profitSummary.grossMargin}% chênh lệch` : '--'}
                   </Text>
                 </View>
               </View>
@@ -681,7 +684,7 @@ export const DashboardScreen: React.FC = () => {
                   </View>
                 </View>
 
-                {/* Hộp Lợi nhuận gộp thực tế */}
+                {/* Hộp Chênh lệch ước tính */}
                 <View
                   style={[
                     styles.paymentBox,
@@ -699,7 +702,7 @@ export const DashboardScreen: React.FC = () => {
                         <AppIcon icon={TrendingUp} color="#10B981" size={15} />
                       </View>
                       <Text style={[styles.paymentBoxTitle, { color: theme.textPrimary }]}>
-                        Tiền lời gộp (Gross Profit)
+                        Chênh lệch ước tính
                       </Text>
                     </View>
                   </View>
@@ -708,7 +711,7 @@ export const DashboardScreen: React.FC = () => {
                   </Text>
                   <View style={styles.paymentMetaRow}>
                     <Text style={[styles.paymentMetaText, { color: theme.textSecondary }]}>
-                      Doanh thu thuần trừ giá vốn
+                      Giá trị hóa đơn đã thanh toán trừ giá vốn trong ngày
                     </Text>
                   </View>
                 </View>
@@ -720,23 +723,23 @@ export const DashboardScreen: React.FC = () => {
               <View style={styles.sectionHeaderRow}>
                 <View>
                   <Text accessibilityRole="header" style={[styles.sectionTitle, { color: theme.textPrimary }]}>
-                    Đối soát hóa đơn
+                    Xem nhanh hóa đơn
                   </Text>
                   <Text style={[styles.sectionSubtitle, { color: theme.textSecondary }]}>
-                    Xem bản ghi hóa đơn các đơn hoàn tất trong phiên.
+                    Hiện các hóa đơn đã thanh toán ngày đã chọn có sẵn trong phiên. Xem Báo cáo cuối ngày để có danh sách đầy đủ.
                   </Text>
                 </View>
                 <AppIcon icon={ReceiptText} color={theme.textSecondary} size={20} />
               </View>
 
-              {completedOrders.length > 0 ? (
+              {paidReceiptPreview.length > 0 ? (
                 <View style={styles.receiptCompactList}>
-                  {completedOrders.slice(0, 5).map((order, index) => (
+                  {paidReceiptPreview.slice(0, 5).map((order, index) => (
                     <View
                       key={order.id}
                       style={[
                         styles.orderSnapshotRow,
-                        index < Math.min(completedOrders.length, 5) - 1 && {
+                        index < Math.min(paidReceiptPreview.length, 5) - 1 && {
                           borderBottomColor: theme.borderSubtle,
                           borderBottomWidth: 1
                         }
@@ -769,8 +772,8 @@ export const DashboardScreen: React.FC = () => {
                 </View>
               ) : (
                 <EmptyState
-                  title="Chưa có hóa đơn trong ca"
-                  description="Hóa đơn đã hoàn tất sẽ hiển thị tại đây để đối soát."
+                  title="Không có hóa đơn để xem nhanh"
+                  description="Danh sách đầy đủ nằm trong Báo cáo cuối ngày."
                 />
               )}
             </Surface>
@@ -785,7 +788,7 @@ export const DashboardScreen: React.FC = () => {
                     Top 5 món bán chạy
                   </Text>
                   <Text style={[styles.sectionSubtitle, { color: theme.textSecondary }]}>
-                    Xếp hạng theo số phần bán ra trong các đơn hoàn tất.
+                    Xếp hạng theo số phần trên các hóa đơn đã thanh toán.
                   </Text>
                 </View>
                 <AppIcon icon={Award} color={brandColors.primary} size={22} />
@@ -936,7 +939,7 @@ export const DashboardScreen: React.FC = () => {
               ) : (
                 <EmptyState
                   title="Chưa có xếp hạng"
-                  description="Món bán chạy sẽ xuất hiện khi có đơn hoàn tất trong ngày."
+                  description="Món bán chạy sẽ xuất hiện khi có hóa đơn đã thanh toán trong ngày."
                 />
               )}
             </Surface>

@@ -23,10 +23,10 @@ export class ReportsService {
 
     const orders = await prisma.order.findMany({
       where: {
-        createdAt: {
-          gte: startOfDay,
-          lte: endOfDay
-        }
+        OR: [
+          { createdAt: { gte: startOfDay, lte: endOfDay } },
+          { paymentStatus: 'PAID', status: { not: 'CANCELLED' }, paidAt: { gte: startOfDay, lte: endOfDay } }
+        ]
       },
       include: {
         items: {
@@ -37,16 +37,20 @@ export class ReportsService {
       }
     });
 
-    const totalOrders = orders.length;
-    const completedOrdersList = orders.filter((o) => o.status === 'COMPLETED');
-    const cancelledOrdersList = orders.filter((o) => o.status === 'CANCELLED');
+    // Keep operational counts in the created-day cohort, independently of invoice payment.
+    const createdOrders = orders.filter((o) => o.createdAt >= startOfDay && o.createdAt <= endOfDay);
+    const paidOrders = orders.filter((o) => o.paymentStatus === 'PAID' && o.status !== 'CANCELLED'
+      && o.paidAt !== null && o.paidAt >= startOfDay && o.paidAt <= endOfDay);
+    const totalOrders = createdOrders.length;
+    const completedOrdersList = createdOrders.filter((o) => o.status === 'COMPLETED');
+    const cancelledOrdersList = createdOrders.filter((o) => o.status === 'CANCELLED');
 
     const completedOrders = completedOrdersList.length;
     const cancelledOrders = cancelledOrdersList.length;
 
-    // Doanh thu chi tinh tren don COMPLETED
-    const totalRevenue = completedOrdersList.reduce((sum, o) => sum + o.finalAmount, 0);
-    const averageOrderValue = completedOrders > 0 ? Math.round(totalRevenue / completedOrders) : 0;
+    // Face value of paid invoices, not net cashflow or refunds.
+    const totalRevenue = paidOrders.reduce((sum, o) => sum + o.finalAmount, 0);
+    const averageOrderValue = paidOrders.length > 0 ? Math.round(totalRevenue / paidOrders.length) : 0;
 
     // Tinh thoi gian chuan bi trung binh (Speed of Service - SOS) theo giay
     const prepTimes: number[] = [];
@@ -63,9 +67,9 @@ export class ReportsService {
     const averagePrepTimeSec =
       prepTimes.length > 0 ? Math.round(prepTimes.reduce((a, b) => a + b, 0) / prepTimes.length) : 0;
 
-    // Tinh Top 5 mon ban chay tu cac don COMPLETED
+    // Top dishes on paid invoices.
     const itemMap = new Map<number, { menuItemId: number; name: string; quantitySold: number; revenue: number }>();
-    for (const order of completedOrdersList) {
+    for (const order of paidOrders) {
       for (const item of order.items) {
         const existing = itemMap.get(item.menuItemId);
         if (existing) {
@@ -86,7 +90,7 @@ export class ReportsService {
       .sort((a, b) => b.quantitySold - a.quantitySold || b.revenue - a.revenue)
       .slice(0, 5);
 
-    // Tinh phan bo doanh thu theo phuong thuc thanh toan tu cac don COMPLETED
+    // Breakdown of paid invoice values by order-level payment method.
     let cashTotal = 0;
     let cashCount = 0;
     let bankTransferTotal = 0;
@@ -94,7 +98,7 @@ export class ReportsService {
     let otherTotal = 0;
     let otherCount = 0;
 
-    for (const order of completedOrdersList) {
+    for (const order of paidOrders) {
       if (order.paymentMethod === 'CASH') {
         cashCount += 1;
         cashTotal += order.finalAmount;

@@ -1,3 +1,4 @@
+import { activeTableOrders } from '../orders/order-workflow';
 import { prisma } from '../../config/prisma';
 import { ApiError } from '../../lib/api-error';
 import { emitToAll, emitToRoom } from '../../lib/socket';
@@ -10,19 +11,20 @@ function managementDto(table: any) {
   return { ...table, displayName: table.displayName || `Bàn ${table.tableNumber}`, seatCount: table.capacity, area: table.area ?? null };
 }
 
-function deriveTableState<T extends { status: string; orders: Array<{ id: number }> }>(table: T) {
+function deriveTableState<T extends { status: string; orders: Array<{ id: number }>; _count?: { reservations: number } }>(table: T) {
   const currentOrder = table.orders[0];
   let status = table.status;
   if (currentOrder) {
     status = 'OCCUPIED';
-  } else if (table.status === 'OCCUPIED') {
+  } else if (table.status === 'OCCUPIED' && !table._count?.reservations) {
     status = 'AVAILABLE';
   } else if (table.status === 'NEED_CLEANING') {
     status = 'DIRTY';
   }
 
+  const { _count: _reservationCount, ...publicTable } = table;
   return {
-    ...table,
+    ...publicTable,
     status,
     currentOrderId: currentOrder?.id ?? null
   };
@@ -91,11 +93,9 @@ export class TablesService {
       where: { isActive: true },
       orderBy: { tableNumber: 'asc' },
       include: {
+        _count: { select: { reservations: { where: { status: 'CHECKED_IN' } } } },
         orders: {
-          where: {
-            paymentStatus: 'UNPAID',
-            status: { not: 'CANCELLED' }
-          },
+          where: activeTableOrders,
           orderBy: { createdAt: 'desc' },
           include: {
             items: true
@@ -111,11 +111,9 @@ export class TablesService {
     const table = await prisma.diningTable.findUnique({
       where: { id },
       include: {
+        _count: { select: { reservations: { where: { status: 'CHECKED_IN' } } } },
         orders: {
-          where: {
-            paymentStatus: 'UNPAID',
-            status: { not: 'CANCELLED' }
-          },
+          where: activeTableOrders,
           orderBy: { createdAt: 'desc' },
           include: {
             items: true
@@ -151,6 +149,7 @@ export class TablesService {
         ]
       },
       include: {
+        _count: { select: { reservations: { where: { status: 'CHECKED_IN' } } } },
         orders: {
           where: {
             paymentStatus: 'UNPAID',
@@ -177,6 +176,7 @@ export class TablesService {
     const table = await prisma.diningTable.findUnique({
       where: { tableNumber, isActive: true },
       include: {
+        _count: { select: { reservations: { where: { status: 'CHECKED_IN' } } } },
         orders: {
           where: {
             paymentStatus: 'UNPAID',
@@ -214,45 +214,19 @@ export class TablesService {
   }
 
   static async updateTableStatus(id: number, inputStatus: 'AVAILABLE' | 'DIRTY' | 'NEED_CLEANING') {
-    const existingTable = await prisma.diningTable.findUnique({
-      where: { id },
-      include: {
-        orders: {
-          where: {
-            paymentStatus: 'UNPAID',
-            status: { not: 'CANCELLED' }
-          }
-        }
+    const updatedTable = await prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT id FROM DiningTable WHERE id = ${id} FOR UPDATE`;
+      const table = await tx.diningTable.findUnique({ where: { id } });
+      if (!table) throw ApiError.notFound('Không tìm thấy bàn');
+      const active = await tx.order.findFirst({ where: { tableId: id, ...activeTableOrders }, select: { id: true } });
+      if (active) {
+        throw ApiError.orderStateInvalid('Không đổi trạng thái bàn khi còn đơn đang hoạt động');
       }
-    });
-
-    if (!existingTable) {
-      throw ApiError.notFound(`Bàn ăn ID ${id} không tồn tại`);
-    }
-
-    if (inputStatus === 'AVAILABLE') {
-      if (existingTable.orders.length > 0) {
-        throw ApiError.orderStateInvalid('Không thể chuyển bàn về AVAILABLE khi vẫn còn đơn hàng chưa thanh toán');
-      }
-    }
-
-    const dbStatus = inputStatus === 'NEED_CLEANING' || inputStatus === 'DIRTY' ? 'DIRTY' : 'AVAILABLE';
-
-    const updatedTable = await prisma.diningTable.update({
-      where: { id },
-      data: {
-        status: dbStatus,
-        currentOrderId: null
-      },
-      include: {
-        orders: {
-          where: {
-            paymentStatus: 'UNPAID',
-            status: { not: 'CANCELLED' }
-          },
-          include: { items: true }
-        }
-      }
+      return tx.diningTable.update({
+        where: { id },
+        data: { status: inputStatus === 'AVAILABLE' ? 'AVAILABLE' : 'DIRTY', currentOrderId: null },
+        include: { orders: { where: activeTableOrders, include: { items: true } } },
+      });
     });
 
     const derived = deriveTableState(updatedTable);
@@ -283,11 +257,9 @@ export class TablesService {
       const fromTable = await tx.diningTable.findUnique({
         where: { id: fromTableId },
         include: {
+          _count: { select: { reservations: { where: { status: 'CHECKED_IN' } } } },
           orders: {
-            where: {
-              paymentStatus: 'UNPAID',
-              status: { notIn: ['COMPLETED', 'CANCELLED'] }
-            }
+            where: activeTableOrders
           }
         }
       });
@@ -303,11 +275,9 @@ export class TablesService {
       const toTable = await tx.diningTable.findUnique({
         where: { id: toTableId },
         include: {
+          _count: { select: { reservations: { where: { status: 'CHECKED_IN' } } } },
           orders: {
-            where: {
-              paymentStatus: 'UNPAID',
-              status: { notIn: ['COMPLETED', 'CANCELLED'] }
-            }
+            where: activeTableOrders
           }
         }
       });
@@ -322,6 +292,13 @@ export class TablesService {
 
       if (toTable.orders.length > 0 || toTable.status === 'OCCUPIED') {
         throw ApiError.conflict(`Bàn đích (Bàn ${toTable.tableNumber}) đang có khách phục vụ, không thể chuyển sang`);
+      }
+
+      const checkedIn = await tx.reservation.findFirst({
+        where: { tableId: { in: [fromTableId, toTableId] }, status: 'CHECKED_IN' }, select: { id: true },
+      });
+      if (checkedIn || fromTable.orders.some(order => order.reservationId !== null)) {
+        throw ApiError.conflict('Không chuyển đơn đang gắn với lượt đặt bàn');
       }
 
       const activeOrderIds = fromTable.orders.map((o) => o.id);
@@ -341,11 +318,9 @@ export class TablesService {
           currentOrderId: null
         },
         include: {
+          _count: { select: { reservations: { where: { status: 'CHECKED_IN' } } } },
           orders: {
-            where: {
-              paymentStatus: 'UNPAID',
-              status: { notIn: ['COMPLETED', 'CANCELLED'] }
-            },
+            where: activeTableOrders,
             include: { items: true }
           }
         }
@@ -358,11 +333,9 @@ export class TablesService {
           currentOrderId: primaryOrderId
         },
         include: {
+          _count: { select: { reservations: { where: { status: 'CHECKED_IN' } } } },
           orders: {
-            where: {
-              paymentStatus: 'UNPAID',
-              status: { notIn: ['COMPLETED', 'CANCELLED'] }
-            },
+            where: activeTableOrders,
             include: { items: true }
           }
         }

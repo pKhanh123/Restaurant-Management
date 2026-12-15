@@ -10,6 +10,9 @@ Cập nhật bảng này khi bắt đầu/kết thúc việc nhiều bước. Ch
 | Trích xuất bán ròng cho dự báo | in_progress | Giới hạn truy vấn theo ngày Việt Nam, món và mốc tính; 14/14 unit test dự báo đạt. MySQL test riêng đã đối chiếu ranh giới ngày, đơn hủy và thời điểm trả; vẫn cần chốt nghiệp vụ hủy món một phần. Xem plan dự báo. |
 | Dự báo 7 ngày chỉ đọc cho Admin | complete | Demo 7 món × 7 ngày, cùng thứ tuần trước; Playwright desktop/mobile 2/2 trên MySQL mô phỏng với quyền SELECT. POS/KDS bị từ chối; tồn kho và phiếu nhập không đổi. |
 | Chặn dữ liệu hủy một phần chưa đối soát | complete | Forecast không đoán từ quantity khi có ITEM_CANCEL; 23/23 test gồm một ca MySQL báo cáo thật trên fixture. Chưa có thao tác hủy một phần trên POS. |
+| Tách tiến độ phục vụ khỏi thanh toán | complete (local) | Thu ngân/POS, QR, KDS, bàn và báo cáo cuối ngày dùng đúng tiêu chí; 2/2 Playwright, 343/343 frontend, 18/18 hồi quy backend cuối. Chưa tích hợp với nhánh hủy một phần món hoặc khóa tài khoản. Xem [.planning](.planning/2026-12-15-order-workflow-fsm.md). |
+
+
 
 ## Quy trình cho nhiệm vụ mới
 

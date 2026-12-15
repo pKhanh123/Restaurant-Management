@@ -36,6 +36,12 @@ export class OrdersController {
   static async createOrder(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const input = createOrderSchema.parse(req.body);
+      if (req.user && !['CASHIER', 'ADMIN'].includes(req.user.role)) {
+        throw ApiError.forbidden('Chỉ thu ngân hoặc quản trị viên được tạo đơn POS');
+      }
+      if (!req.user && input.orderType !== 'DINE_IN') {
+        throw ApiError.forbidden('Khách chỉ được tạo đơn tại bàn qua mã QR');
+      }
       const createdByUserId = req.user?.id;
       if (input.payLaterOverride && (!req.user || !['CASHIER', 'ADMIN'].includes(req.user.role))) {
         throw ApiError.forbidden('Chỉ thu ngân hoặc quản trị viên được cho phép order trả sau');
