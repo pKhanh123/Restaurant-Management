@@ -9,13 +9,15 @@ interface Props {
   selectedCategoryId: number | null;
   onSelectCategory: (id: number | null) => void;
   totalItemCount: number;
+  compact?: boolean;
 }
 
 export const MenuCategoryPills: React.FC<Props> = ({
   categories,
   selectedCategoryId,
   onSelectCategory,
-  totalItemCount
+  totalItemCount,
+  compact = false
 }) => {
   const { theme } = useTheme();
 
@@ -24,22 +26,23 @@ export const MenuCategoryPills: React.FC<Props> = ({
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[styles.scrollContent, compact && styles.compactScrollContent]}
       >
         <Pressable
           accessibilityRole="tab"
           accessibilityState={{ selected: selectedCategoryId === null }}
           style={({ pressed }) => [
             styles.pill,
-            { backgroundColor: pressed ? theme.surfaceSunken : theme.surfaceBase, borderColor: theme.borderSubtle },
-            selectedCategoryId === null && { backgroundColor: theme.interactivePrimary, borderColor: theme.interactivePrimary }
+            compact && styles.compactPill,
+            { backgroundColor: pressed ? theme.surfaceSunken : theme.surfaceBase, borderColor: compact ? 'transparent' : theme.borderSubtle },
+            selectedCategoryId === null && { backgroundColor: compact ? theme.surfaceBase : theme.interactivePrimary, borderColor: compact ? 'transparent' : theme.interactivePrimary, borderBottomColor: theme.interactivePrimary }
           ]}
           onPress={() => onSelectCategory(null)}
         >
           <Text
             style={[
               styles.pillText,
-              { color: selectedCategoryId === null ? theme.textInverse : theme.textPrimary },
+              { color: selectedCategoryId === null ? (compact ? theme.primary : theme.textInverse) : theme.textPrimary },
               selectedCategoryId === null && styles.pillTextActive
             ]}
           >
@@ -58,15 +61,16 @@ export const MenuCategoryPills: React.FC<Props> = ({
               accessibilityState={{ selected: isActive }}
               style={({ pressed }) => [
                 styles.pill,
-                { backgroundColor: pressed ? theme.surfaceSunken : theme.surfaceBase, borderColor: theme.borderSubtle },
-                isActive && { backgroundColor: theme.interactivePrimary, borderColor: theme.interactivePrimary }
+            compact && styles.compactPill,
+                { backgroundColor: pressed ? theme.surfaceSunken : theme.surfaceBase, borderColor: compact ? 'transparent' : theme.borderSubtle },
+                isActive && { backgroundColor: compact ? theme.surfaceBase : theme.interactivePrimary, borderColor: compact ? 'transparent' : theme.interactivePrimary, borderBottomColor: theme.interactivePrimary }
               ]}
               onPress={() => onSelectCategory(cat.id)}
             >
               <Text
                 style={[
                   styles.pillText,
-                  { color: isActive ? theme.textInverse : theme.textPrimary },
+                  { color: isActive ? (compact ? theme.primary : theme.textInverse) : theme.textPrimary },
                   isActive && styles.pillTextActive
                 ]}
               >
@@ -89,6 +93,7 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.sm,
     gap: spacing.sm
   },
+  compactScrollContent: { gap: spacing.md, paddingVertical: 0 },
   pill: {
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.sm,
@@ -98,6 +103,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     minHeight: spacing.touchTargetMobile
   },
+  compactPill: { borderBottomWidth: 2, borderRadius: 0, paddingHorizontal: spacing.xs },
   pillText: {
     fontFamily: typography.families.bodySemibold,
     fontSize: typography.sizes.sm

@@ -21,7 +21,7 @@ test(isIntegrationTitle(), async ({ browser, request, baseURL }, testInfo) => {
   test.skip(!isIntegration && process.env.PLAYWRIGHT_PARTIAL_CANCEL_TEST !== '1', 'Requires a seeded isolated test server');
   test.setTimeout(60_000);
   const dbUrl = new URL(process.env.DATABASE_URL!);
-  if (dbUrl.protocol !== 'mysql:' || dbUrl.hostname !== '127.0.0.1' || dbUrl.pathname !== (isIntegration ? '/crispy_bite_dot_integration_browser_test' : '/crispy_bite_dot_e2e_test')) {
+  if (dbUrl.protocol !== 'mysql:' || dbUrl.hostname !== '127.0.0.1' || dbUrl.pathname !== (process.env.PLAYWRIGHT_UI_A_TEST === '1' ? '/crispy_bite_dot_ui_a_browser_test' : isIntegration ? '/crispy_bite_dot_integration_browser_test' : '/crispy_bite_dot_e2e_test')) {
     throw new Error('Refusing to create fixtures outside the dedicated local E2E schema');
   }
   const db = new PrismaClient({ datasources: { db: { url: dbUrl.href } } });

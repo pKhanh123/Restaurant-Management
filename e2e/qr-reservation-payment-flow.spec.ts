@@ -6,7 +6,7 @@ function assertTestDatabase() {
   const development = process.env.DATABASE_URL;
   const testUrl = process.env.TEST_DATABASE_URL;
   const parsed = testUrl ? new URL(testUrl) : null;
-  const expected = process.env.PLAYWRIGHT_INTEGRATION_TEST === '1'
+  const expected = process.env.PLAYWRIGHT_UI_A_TEST === '1' ? '/crispy_bite_dot_ui_a_browser_test' : process.env.PLAYWRIGHT_INTEGRATION_TEST === '1'
     ? '/crispy_bite_dot_integration_browser_test' : '/crispy_bite_test';
   if (!development || !testUrl || development !== testUrl || parsed?.pathname !== expected ||
       (expected !== '/crispy_bite_test' && parsed.hostname !== '127.0.0.1')) {

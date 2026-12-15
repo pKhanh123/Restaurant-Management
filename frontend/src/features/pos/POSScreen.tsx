@@ -17,6 +17,7 @@ import {
   FileText,
   Minus,
   Plus,
+  Search,
   ShoppingBag,
   ShoppingCart,
   Trash2,
@@ -34,7 +35,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { CartItem, useRestaurant } from '../../contexts/RestaurantContext';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useToast } from '../../contexts/ToastContext';
-import { elevation, radii, spacing, typography } from '../../theme';
+import { radii, spacing, typography } from '../../theme';
 import { AppIcon, Button, EmptyState, InlineAlert, ScreenHeader, Surface } from '../../ui';
 import { MenuCategoryPills } from './MenuCategoryPills';
 import { MenuItemCard } from './MenuItemCard';
@@ -42,6 +43,7 @@ import { ModifierModal } from './ModifierModal';
 import { ReceiptModal } from './ReceiptModal';
 import { deliveryOrderTotal, validateDeliveryDraft } from '../orders/deliveryPartnerViewModel';
 import { CommissionAssigneePicker } from './CommissionAssigneePicker';
+import { matchesPosMenuQuery, posWorkspaceLayout } from './posWorkspaceLayout';
 
 const formatVND = (amount: number) =>
   new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(amount);
@@ -60,6 +62,8 @@ interface CartPanelProps {
   onUpdateQuantity: (index: number, quantity: number) => void;
   assignees: CommissionAssigneeDto[];
   onUpdateAssignee: (index: number, employeeId: number | null) => void;
+  width?: number;
+  backToCatalog?: () => void;
 }
 
 const CartPanel: React.FC<CartPanelProps> = ({
@@ -75,7 +79,9 @@ const CartPanel: React.FC<CartPanelProps> = ({
   onRemove,
   onUpdateQuantity,
   assignees,
-  onUpdateAssignee
+  onUpdateAssignee,
+  width,
+  backToCatalog
 }) => {
   const { theme } = useTheme();
   const [voucherInput, setVoucherInput] = useState('');
@@ -99,7 +105,8 @@ const CartPanel: React.FC<CartPanelProps> = ({
   };
 
   return (
-    <Surface level="base" style={[styles.cartPanel, { borderLeftColor: theme.borderSubtle }]}>
+    <Surface level="base" style={[styles.cartPanel, width ? { width, borderLeftColor: theme.borderSubtle, backgroundColor: theme.surfaceCanvas } : styles.cartPanelMobile]}>
+      {backToCatalog && <View style={styles.cartBack}><Button testID="pos-return-to-menu" variant="quiet" label="Về thực đơn" onPress={backToCatalog} /></View>}
       <View testID="pos-cart-summary" style={[styles.cartHeader, { borderBottomColor: theme.borderSubtle }]}>
         <View style={styles.cartHeadingCopy}>
           <View style={styles.cartHeadingRow}>
@@ -196,6 +203,7 @@ const CartPanel: React.FC<CartPanelProps> = ({
                   color: theme.textPrimary
                 }
               ]}
+              accessibilityLabel="Mã voucher"
               placeholder="Mã voucher (VD: CRISPY10)"
               placeholderTextColor={theme.textSecondary}
               value={voucherInput}
@@ -241,7 +249,7 @@ const CartPanel: React.FC<CartPanelProps> = ({
         </View>
         <View style={styles.grandTotalRow}>
           <Text style={[styles.grandTotalLabel, { color: theme.textPrimary }]}>Tổng thanh toán</Text>
-          <Text testID="pos-cart-total" style={[styles.grandTotalValue, { color: theme.primary }]}>
+          <Text testID="pos-cart-total" accessibilityLiveRegion="polite" style={[styles.grandTotalValue, { color: theme.primary }]}>
             {formatVND(appliedVoucher ? appliedVoucher.finalAmount : cartTotal)}
           </Text>
         </View>
@@ -256,8 +264,10 @@ export const POSScreen: React.FC = () => {
   const { token } = useAuth();
   const { showToast } = useToast();
   const { width } = useWindowDimensions();
-  const isSplitLayout = width >= 900;
-  const menuColumns = width >= 1400 ? 3 : width >= 600 ? 2 : 1;
+  const [workspaceWidth, setWorkspaceWidth] = useState<number | null>(null);
+  const { split: isSplitLayout, menuColumns, cartWidth } = posWorkspaceLayout(workspaceWidth ?? width);
+  const [menuQuery, setMenuQuery] = useState('');
+  const [showMobileCart, setShowMobileCart] = useState(false);
   const {
     categories,
     allMenuItems,
@@ -408,24 +418,41 @@ export const POSScreen: React.FC = () => {
     setSubmitError(null);
   };
 
+  const isMobileBasket = !isSplitLayout && showMobileCart;
+  const visibleItems = filteredMenuItems.filter(item => matchesPosMenuQuery(item.name, menuQuery));
+  const quantities = new Map<number, number>();
+  for (const line of cart) quantities.set(line.menuItem.id, (quantities.get(line.menuItem.id) ?? 0) + line.quantity);
+
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: theme.surfaceCanvas }]}>
-      <View style={styles.workspace}>
-        <View style={styles.catalogPane}>
+      <View style={styles.workspace} onLayout={event => setWorkspaceWidth(event.nativeEvent.layout.width)}>
+        {!isMobileBasket && <View testID="pos-catalog-pane" style={[styles.catalogPane, { backgroundColor: theme.surfaceBase }]}>
           <View style={styles.catalogHeader}>
             <ScreenHeader
               title="Thực đơn"
-              description={`${allMenuItems.length} món sẵn sàng phục vụ`}
-              actions={!isSplitLayout ? (
-                <View style={[styles.mobileCartStatus, { backgroundColor: theme.surfaceBase, borderColor: theme.borderSubtle }]}>
-                  <Text style={[styles.mobileCartStatusTitle, { color: theme.textPrimary }]}>Giỏ hàng</Text>
-                  <Text style={[styles.mobileCartStatusCount, { color: theme.textSecondary }]}>{cartItemCount}</Text>
-                </View>
-              ) : undefined}
+              description="Chọn món để thêm vào đơn"
             />
+            <View style={[styles.menuSearch, { borderColor: theme.borderSubtle, backgroundColor: theme.surfaceCanvas }]}>
+              <AppIcon icon={Search} size={18} color={theme.textSecondary} />
+              <TextInput
+                testID="pos-menu-search"
+                accessibilityLabel="Tìm món theo tên"
+                placeholder="Tìm món theo tên"
+                placeholderTextColor={theme.textSecondary}
+                value={menuQuery}
+                onChangeText={setMenuQuery}
+                style={[styles.menuSearchInput, { color: theme.textPrimary }]}
+                returnKeyType="search"
+              />
+              {menuQuery.length > 0 && (
+                <Pressable accessibilityRole="button" accessibilityLabel="Xóa từ khóa tìm món" onPress={() => setMenuQuery('')} style={styles.iconAction}>
+                  <AppIcon icon={X} size={18} color={theme.textSecondary} />
+                </Pressable>
+              )}
+            </View>
           </View>
 
-          <MenuCategoryPills categories={categories} selectedCategoryId={selectedCategoryId} onSelectCategory={selectCategory} totalItemCount={allMenuItems.length} />
+          <MenuCategoryPills compact categories={categories} selectedCategoryId={selectedCategoryId} onSelectCategory={selectCategory} totalItemCount={allMenuItems.length} />
 
           {isLoadingMenu ? (
             <View style={styles.centerContainer}>
@@ -437,23 +464,26 @@ export const POSScreen: React.FC = () => {
               <InlineAlert title="Không thể tải thực đơn" message={menuError} />
               <Button variant="secondary" label="Thử lại" onPress={() => void fetchMenu()} />
             </View>
-          ) : filteredMenuItems.length === 0 ? (
-            <EmptyState title="Không có món phù hợp" description="Chọn danh mục khác để xem các món đang phục vụ." />
+          ) : visibleItems.length === 0 ? (
+            <EmptyState title="Không có món phù hợp" description={menuQuery.trim() ? 'Thử từ khóa khác hoặc chọn danh mục khác.' : 'Chọn danh mục khác để xem món.'} />
           ) : (
             <FlatList
               key={menuColumns}
-              data={filteredMenuItems}
+              data={visibleItems}
               keyExtractor={(item) => item.id.toString()}
               numColumns={menuColumns}
-              contentContainerStyle={[styles.listContent, !isSplitLayout && cartItemCount > 0 && styles.listContentWithCart]}
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={styles.listContent}
               columnWrapperStyle={menuColumns > 1 ? styles.menuRow : undefined}
-              renderItem={({ item }) => <MenuItemCard item={item} onPress={handleCardPress} />}
+              renderItem={({ item }) => <MenuItemCard item={item} variant="compact" selectedQuantity={quantities.get(item.id)} onPress={handleCardPress} />}
             />
           )}
-        </View>
+        </View>}
 
-        {isSplitLayout && (
+        {(isSplitLayout || isMobileBasket) && (
           <CartPanel
+            width={isSplitLayout ? cartWidth : undefined}
+            backToCatalog={isMobileBasket ? () => setShowMobileCart(false) : undefined}
             cart={cart}
             cartItemCount={cartItemCount}
             cartSubtotal={cartSubtotal}
@@ -474,18 +504,18 @@ export const POSScreen: React.FC = () => {
         )}
       </View>
 
-      {!isSplitLayout && cartItemCount > 0 && (
-        <Surface level="raised" style={[styles.mobileCartSummary, elevation.floatingAction]}>
+      {!isSplitLayout && !isMobileBasket && (
+        <Surface level="base" style={[styles.mobileCartSummary, { borderTopColor: theme.borderSubtle }]}>
           <View testID="pos-cart-summary" style={styles.mobileCartSummaryCopy}>
             <Text style={[styles.mobileCartLabel, { color: theme.textPrimary }]}>Giỏ hàng · {cartItemCount} món</Text>
-            <Text testID="pos-cart-total" style={[styles.mobileCartTotal, { color: theme.primary }]}>
+            <Text testID="pos-cart-total" accessibilityLiveRegion="polite" style={[styles.mobileCartTotal, { color: theme.textPrimary }]}>
               {formatVND(appliedVoucher ? appliedVoucher.finalAmount : cartTotal)}
             </Text>
           </View>
-          <Button testID="btn-open-checkout" variant="primary" label="Xác nhận" onPress={handleOpenConfirmModal} />
+          <Button testID="pos-open-mobile-cart" variant={cartItemCount > 0 ? 'primary' : 'secondary'} label="Xem giỏ" onPress={() => setShowMobileCart(true)} />
+          {cartItemCount > 0 && <Button testID="btn-open-checkout" variant="secondary" label="Xác nhận" onPress={handleOpenConfirmModal} />}
         </Surface>
       )}
-
       <Modal visible={isConfirmModalOpen} transparent animationType="slide" onRequestClose={handleCloseConfirmModal}>
         <View style={[styles.modalBackdrop, isSplitLayout && styles.modalBackdropCentered, { backgroundColor: theme.overlay }]}>
           <Surface level="raised" style={[styles.checkoutModal, isSplitLayout && styles.checkoutModalWide]}>
@@ -638,15 +668,15 @@ const styles = StyleSheet.create({
   workspace: { flex: 1, flexDirection: 'row' },
   catalogPane: { flex: 1, minWidth: 0 },
   catalogHeader: { paddingBottom: spacing.md, paddingHorizontal: spacing.lg, paddingTop: spacing.lg },
-  mobileCartStatus: { alignItems: 'center', borderRadius: radii.md, borderWidth: 1, flexDirection: 'row', gap: spacing.sm, minHeight: 44, paddingHorizontal: spacing.md },
-  mobileCartStatusTitle: { fontFamily: typography.families.bodySemibold, fontSize: typography.sizes.sm },
-  mobileCartStatusCount: { fontFamily: typography.families.operationalBold, fontSize: typography.sizes.lg },
   centerContainer: { alignItems: 'center', flex: 1, gap: spacing.md, justifyContent: 'center', padding: spacing.xl },
   loadingText: { fontFamily: typography.families.body, fontSize: typography.sizes.sm },
   listContent: { paddingHorizontal: spacing.lg, paddingTop: spacing.sm, paddingBottom: spacing.xl },
-  listContentWithCart: { paddingBottom: 112 },
+  menuSearch: { alignItems: 'center', borderRadius: radii.sm, borderWidth: 1, flexDirection: 'row', gap: spacing.sm, marginHorizontal: spacing.lg, minHeight: 44, paddingLeft: spacing.md },
+  menuSearchInput: { flex: 1, fontFamily: typography.families.body, minHeight: 44, minWidth: 0, paddingRight: spacing.sm },
   menuRow: { gap: spacing.md },
-  cartPanel: { borderLeftWidth: 1, borderRadius: 0, width: 360 },
+  cartPanel: { borderLeftWidth: 1, borderRadius: 0, minWidth: 0 },
+  cartPanelMobile: { borderLeftWidth: 0, flex: 1 },
+  cartBack: { alignItems: 'flex-start', paddingHorizontal: spacing.sm, paddingTop: spacing.xs },
   cartHeader: { alignItems: 'center', borderBottomWidth: 1, flexDirection: 'row', justifyContent: 'space-between', minHeight: 76, padding: spacing.lg },
   cartHeadingCopy: { gap: 2 },
   cartHeadingRow: { alignItems: 'center', flexDirection: 'row', gap: spacing.sm },
@@ -672,7 +702,7 @@ const styles = StyleSheet.create({
   grandTotalRow: { alignItems: 'baseline', flexDirection: 'row', justifyContent: 'space-between', marginBottom: spacing.xs },
   grandTotalLabel: { fontFamily: typography.families.bodySemibold, fontSize: typography.sizes.md },
   grandTotalValue: { fontFamily: typography.families.operationalBold, fontSize: typography.sizes.xxl, fontVariant: [...typography.numeric.fontVariant] },
-  mobileCartSummary: { alignItems: 'center', bottom: spacing.md, flexDirection: 'row', gap: spacing.md, left: spacing.md, padding: spacing.sm, position: 'absolute', right: spacing.md },
+  mobileCartSummary: { alignItems: 'center', borderRadius: 0, borderTopWidth: 1, flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, padding: spacing.sm },
   mobileCartSummaryCopy: { flex: 1, paddingLeft: spacing.xs },
   mobileCartLabel: { fontFamily: typography.families.bodySemibold, fontSize: typography.sizes.sm },
   mobileCartTotal: { fontFamily: typography.families.operationalBold, fontSize: typography.sizes.lg, fontVariant: [...typography.numeric.fontVariant] },

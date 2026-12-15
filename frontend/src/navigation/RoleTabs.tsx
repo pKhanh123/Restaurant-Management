@@ -74,6 +74,11 @@ const tabsByRole = {
 
 export const getTabsForRole = (role: Role): TabItem[] => tabsByRole[role];
 
+const operationBar = {
+  surface: '#292521', divider: '#544A41', text: '#FFF9F1',
+  muted: '#E2D8CD', marker: '#FF937D', pressed: '#433A33'
+} as const;
+
 const roleLabels = {
   CASHIER: 'Thu ngân',
   KITCHEN: 'Bếp',
@@ -86,13 +91,14 @@ interface NavigationItemsProps {
   onSelect: (tab: TabKey) => void;
   vertical?: boolean;
   scrollable?: boolean;
+  command?: boolean;
 }
 
-const NavigationItems: React.FC<NavigationItemsProps> = ({ tabs, activeTab, onSelect, vertical = false, scrollable = false }) => {
+const NavigationItems: React.FC<NavigationItemsProps> = ({ tabs, activeTab, onSelect, vertical = false, scrollable = false, command = false }) => {
   const { theme } = useTheme();
 
   return (
-    <View style={vertical ? styles.verticalNav : styles.horizontalNav}>
+    <View accessibilityRole="tablist" style={command ? styles.commandNav : vertical ? styles.verticalNav : styles.horizontalNav}>
       {tabs.map((tab) => {
         const active = tab.key === activeTab;
         return (
@@ -104,14 +110,15 @@ const NavigationItems: React.FC<NavigationItemsProps> = ({ tabs, activeTab, onSe
             accessibilityLabel={tab.label}
             onPress={() => onSelect(tab.key)}
             style={({ pressed }) => [
-              vertical ? styles.railItem : styles.tabItem,
+              command ? styles.commandTab : vertical ? styles.railItem : styles.tabItem,
               scrollable && styles.scrollableTabItem,
-              { backgroundColor: active ? theme.interactiveSecondary : pressed ? theme.interactiveQuiet : 'transparent', borderColor: 'transparent' },
-              active && { borderColor: theme.primary }
+              command
+                ? { backgroundColor: pressed ? operationBar.pressed : 'transparent', borderColor: active ? operationBar.marker : 'transparent' }
+                : { backgroundColor: active ? theme.interactiveSecondary : pressed ? theme.interactiveQuiet : 'transparent', borderColor: active ? theme.primary : 'transparent' }
             ]}
           >
-            <AppIcon icon={tab.icon} color={active ? theme.primary : theme.textSecondary} size={20} />
-            <Text style={[styles.navLabel, { color: active ? theme.textPrimary : theme.textSecondary }]} numberOfLines={1}>{tab.label}</Text>
+            {!command && <AppIcon icon={tab.icon} color={active ? theme.primary : theme.textSecondary} size={20} />}
+            <Text style={[styles.navLabel, { color: command ? (active ? operationBar.text : operationBar.muted) : active ? theme.textPrimary : theme.textSecondary }]} numberOfLines={1}>{tab.label}</Text>
           </Pressable>
         );
       })}
@@ -137,36 +144,54 @@ export const RoleTabs: React.FC = () => {
   const selected = tabs.find((tab) => tab.key === activeTab) || tabs[0];
   const ActiveComponent = selected.component;
   const roleLabel = roleLabels[user?.role || 'ADMIN'];
+  const isOperations = user?.role === 'CASHIER' || user?.role === 'KITCHEN';
+  const inlineCashierTabs = isDesktop && user?.role === 'CASHIER';
+  const barText = isOperations ? operationBar.text : theme.textPrimary;
+  const barDivider = isOperations ? operationBar.divider : theme.borderSubtle;
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: theme.surfaceCanvas }]}>
-      <View style={[styles.commandBar, { backgroundColor: theme.surfaceBase, borderBottomColor: theme.borderSubtle }]}>
+      <View testID={isOperations ? 'operation-command-bar' : undefined}
+        style={[styles.commandBar, isOperations && styles.operationBar, { backgroundColor: isOperations ? operationBar.surface : theme.surfaceBase, borderBottomColor: barDivider }]}>
         <View style={styles.identity}>
-          <BrandMark compact={isMobile} size={isMobile ? 'small' : 'medium'} />
-          {!isMobile && <View style={[styles.separator, { backgroundColor: theme.borderSubtle }]} />}
-          <View style={styles.userCopy}>
-            <StatusBadge tone={user?.role === 'KITCHEN' ? 'warning' : user?.role === 'ADMIN' ? 'info' : 'neutral'} label={roleLabel} />
-            {!isMobile && <Text style={[styles.userName, { color: theme.textSecondary }]} numberOfLines={1}>{user?.name}</Text>}
-          </View>
+          {isOperations ? (
+            <View style={styles.operationBrand}>
+              <View style={[styles.brandStroke, { backgroundColor: operationBar.marker }]} />
+              <Text style={[styles.brandText, { color: barText }]} numberOfLines={1}>CRISPY BITE</Text>
+              {!inlineCashierTabs && !isMobile &&
+                <Text style={[styles.roleText, { color: operationBar.muted }]} numberOfLines={1}>{roleLabel}</Text>}
+            </View>
+          ) : (
+            <>
+              <BrandMark compact={isMobile} size={isMobile ? 'small' : 'medium'} />
+              {!isMobile && <View style={[styles.separator, { backgroundColor: theme.borderSubtle }]} />}
+              <View style={styles.userCopy}>
+                <StatusBadge tone="info" label={roleLabel} />
+                {!isMobile && <Text style={[styles.userName, { color: theme.textSecondary }]} numberOfLines={1}>{user?.name}</Text>}
+              </View>
+            </>
+          )}
         </View>
+        {inlineCashierTabs && <NavigationItems tabs={tabs} activeTab={selected.key} onSelect={setActiveTab} command />}
+        {!isMobile && inlineCashierTabs && <Text style={[styles.roleText, { color: operationBar.muted }]}>{roleLabel}</Text>}
         <View style={styles.actions}>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={isDark ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'}
             onPress={toggleTheme}
-            style={({ pressed }) => [styles.iconButton, { backgroundColor: pressed ? theme.surfaceSunken : theme.interactiveQuiet, borderColor: theme.borderSubtle }]}
+            style={({ pressed }) => [styles.iconButton, { backgroundColor: isOperations ? (pressed ? operationBar.pressed : 'transparent') : pressed ? theme.surfaceSunken : theme.interactiveQuiet, borderColor: barDivider }]}
           >
-            <AppIcon icon={isDark ? Sun : Moon} color={theme.textPrimary} size={18} />
+            <AppIcon icon={isDark ? Sun : Moon} color={barText} size={18} />
           </Pressable>
           <Pressable
             testID="btn-logout"
             accessibilityRole="button"
             accessibilityLabel="Đăng xuất"
             onPress={logout}
-            style={({ pressed }) => [styles.logoutButton, { backgroundColor: pressed ? theme.surfaceSunken : 'transparent', borderColor: theme.borderSubtle }]}
+            style={({ pressed }) => [styles.logoutButton, { backgroundColor: pressed ? (isOperations ? operationBar.pressed : theme.surfaceSunken) : 'transparent', borderColor: barDivider }]}
           >
-            <AppIcon icon={LogOut} color={theme.danger} size={18} />
-            {!isMobile && <Text style={[styles.logoutLabel, { color: theme.danger }]}>Đăng xuất</Text>}
+            <AppIcon icon={LogOut} color={isOperations ? barText : theme.danger} size={18} />
+            {!isMobile && <Text style={[styles.logoutLabel, { color: isOperations ? barText : theme.danger }]}>Đăng xuất</Text>}
           </Pressable>
         </View>
       </View>
@@ -178,7 +203,7 @@ export const RoleTabs: React.FC = () => {
       )}
 
       <View style={styles.workspace}>
-        {isDesktop && tabs.length > 1 && (
+        {isDesktop && !inlineCashierTabs && tabs.length > 1 && (
           <View style={[styles.rail, { backgroundColor: theme.surfaceBase, borderRightColor: theme.borderSubtle }]}>
             <Text style={[styles.railHeading, { color: theme.textSecondary }]}>Khu vực làm việc</Text>
             <NavigationItems tabs={tabs} activeTab={selected.key} onSelect={setActiveTab} vertical />
@@ -207,6 +232,13 @@ export const RoleTabs: React.FC = () => {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   commandBar: { alignItems: 'center', borderBottomWidth: 1, flexDirection: 'row', justifyContent: 'space-between', minHeight: 64, paddingHorizontal: spacing.lg, paddingVertical: spacing.sm },
+  operationBar: { minHeight: 56, paddingVertical: 0, gap: spacing.md },
+  operationBrand: { flexDirection: 'row', alignItems: 'center', minWidth: 0, gap: spacing.sm },
+  brandStroke: { width: 4, height: 20 },
+  brandText: { fontFamily: typography.families.bodyBold, fontSize: typography.sizes.md, flexShrink: 1 },
+  roleText: { fontFamily: typography.families.bodyMedium, fontSize: typography.sizes.sm },
+  commandNav: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  commandTab: { minHeight: 52, paddingHorizontal: spacing.sm, alignItems: 'center', justifyContent: 'center', borderBottomWidth: 2 },
   identity: { alignItems: 'center', flex: 1, flexDirection: 'row', gap: spacing.md, minWidth: 0 },
   separator: { height: 32, width: 1 },
   userCopy: { alignItems: 'center', flexDirection: 'row', gap: spacing.sm, minWidth: 0 },
