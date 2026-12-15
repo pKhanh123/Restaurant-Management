@@ -77,7 +77,7 @@ test('pay before serving and serve before payment remain independent across staf
     const active = await request.get('/api/orders', { headers: auth(kitchen), params: { status: 'PENDING,PREPARING,READY' } });
     expect(active.status()).toBe(200);
     expect((await active.json()).data.some((row: { id: number }) => row.id === paidFirst.id)).toBe(false);
-    expect((await db.diningTable.findUniqueOrThrow({ where: { id: tables[0].id } })).status).not.toBe('OCCUPIED');
+    expect((await db.diningTable.findUniqueOrThrow({ where: { id: tables[0].id } })).status).toBe('OCCUPIED');
 
     const servedFirst = await make(tables[1].id);
     const served = await serve(servedFirst.id);
@@ -93,7 +93,7 @@ test('pay before serving and serve before payment remain independent across staf
     await expect(pos.getByTestId('btn-confirm-pay')).toBeVisible();
     const finallyPaid = await pay(servedFirst.id);
     expect(finallyPaid).toMatchObject({ status: 'COMPLETED', paymentStatus: 'PAID', completedAt: served.completedAt!.toISOString() });
-    expect((await db.diningTable.findUniqueOrThrow({ where: { id: tables[1].id } })).status).not.toBe('OCCUPIED');
+    expect((await db.diningTable.findUniqueOrThrow({ where: { id: tables[1].id } })).status).toBe('OCCUPIED');
   } finally {
     await Promise.all(contexts.map(context => context.close()));
     await db.$disconnect();

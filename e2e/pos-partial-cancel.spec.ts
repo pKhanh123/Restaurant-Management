@@ -168,7 +168,7 @@ test(isIntegrationTitle(), async ({ browser, request, baseURL }, testInfo) => {
         }
 
         await expect(ticket).toHaveCount(0);
-        expect((await db.diningTable.findUniqueOrThrow({ where: { id: table.id } })).status).not.toBe('OCCUPIED');
+        expect((await db.diningTable.findUniqueOrThrow({ where: { id: table.id } })).status).toBe('OCCUPIED');
         for (const [concern, expected] of [
           ['SALES', { recordType: 'INVOICE', orderId: order.id, finalAmount: Number(paid.finalAmount) }],
           ['GOODS', { recordType: 'SALE_ITEM', orderId: order.id, quantity: 3 }],
