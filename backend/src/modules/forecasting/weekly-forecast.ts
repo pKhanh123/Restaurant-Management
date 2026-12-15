@@ -1,6 +1,6 @@
 import { PrismaClient } from '@prisma/client';
 import { currentBusinessDate, resolveBusinessWindow } from '../reports/end-of-day/end-of-day.time';
-import { buildDailyDemandPanel, type CompletedSale } from './sales-panel';
+import { buildDailyDemandPanel, hasUnreconciledItemCancellation, unresolvedItemCancellationSelect, type CompletedSale } from './sales-panel';
 
 const MARKER = 'SYNTHETIC_FORECAST_DEMO_v1';
 const HISTORY_THROUGH = '2026-11-30';
@@ -46,6 +46,7 @@ export function buildWeeklyDemoForecast(menus: Dish[], orders: Order[], now: Dat
   const menuBySku = new Map(menus.map(menu => [menu.sku, menu]));
   const dishes = MENU_SKUS.flatMap(sku => { const menu = menuBySku.get(sku); return menu ? [menu] : []; });
   const observed = new Map<string, Map<number, number>>();
+  let hasUnreconciledCancellation = false;
   for (const [index, day] of history.entries()) {
     if (calendar[day] === 'closed') {
       forecast.historyDayStatus[index] = 'closed';
@@ -74,6 +75,10 @@ export function buildWeeklyDemoForecast(menus: Dish[], orders: Order[], now: Dat
     const values = new Map<number, number>();
     for (const dish of verified) {
       const lines = sales.flatMap(sale => sale.items).filter(item => item.menuItemId === dish.id);
+      if (lines.some(hasUnreconciledItemCancellation)) {
+        hasUnreconciledCancellation = true;
+        continue;
+      }
       const quantities = lines.flatMap(line => [line.quantity, ...line.returnLines.map(entry => entry.quantity)]);
       const upperBound = quantities.reduce((total, quantity) => total + quantity, 0);
       if (!quantities.every(quantity => Number.isSafeInteger(quantity) && quantity > 0) ||
@@ -93,6 +98,8 @@ export function buildWeeklyDemoForecast(menus: Dish[], orders: Order[], now: Dat
   if (dishes.length === MENU_SKUS.length && forecast.items.every(item => item.values.every(value => value !== null))) {
     forecast.status = 'ready';
     delete forecast.message;
+  } else if (hasUnreconciledCancellation) {
+    forecast.message = 'Chưa đối soát được hủy một phần món. Các ô bị ảnh hưởng để trống, không tính là bán 0.';
   }
   return forecast;
 }
@@ -111,7 +118,7 @@ export async function readWeeklyDemoForecast(now = new Date(), client = getDemoC
     client.order.findMany({
       where: { status: 'COMPLETED', notes: MARKER, code: { startsWith: 'SYN-' },
         completedAt: { gte: resolveBusinessWindow(history[0]).from, lte: cutoff } },
-      select: { code: true, completedAt: true, items: { select: { menuItemId: true, quantity: true, returnLines: {
+      select: { code: true, completedAt: true, items: { select: { menuItemId: true, quantity: true, cancellations: unresolvedItemCancellationSelect, returnLines: {
         where: { orderReturn: { status: 'COMPLETED', completedAt: { lte: cutoff }, note: MARKER,
           returnCode: { startsWith: 'SYN-RETURN-' } } },
         select: { quantity: true, orderReturn: { select: { status: true, completedAt: true } } },

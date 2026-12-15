@@ -8,9 +8,28 @@ export type CompletedSale = {
   items: Array<{
     menuItemId: number;
     quantity: number;
+    /** Presence only: the current writer does not define how ITEM_CANCEL updates quantity. */
+    cancellations?: ReadonlyArray<{ id: number }>;
     returnLines: Array<{ quantity: number; orderReturn: { status: string; completedAt: Date | null } }>;
   }>;
 };
+
+export const unresolvedItemCancellationSelect = {
+  where: { source: 'ITEM_CANCEL' },
+  take: 1,
+  select: { id: true },
+} as const;
+
+export function hasUnreconciledItemCancellation(item: CompletedSale['items'][number]): boolean {
+  return Boolean(item.cancellations?.length);
+}
+
+export class UnreconciledItemCancellationError extends Error {
+  constructor(public readonly date: string, public readonly menuItemId: number) {
+    super(`Cannot reconcile partial item cancellation for menu item ${menuItemId} on ${date}`);
+    this.name = 'UnreconciledItemCancellationError';
+  }
+}
 
 /** Dates must be independently verified as open/observed. No missing date is silently treated as zero sales. */
 export function buildDailyDemandPanel(
@@ -31,6 +50,8 @@ export function buildDailyDemandPanel(
     if (!days.includes(date)) throw new Error(`Sale on unverified date ${date}`);
     for (const item of sale.items) {
       if (!itemIds.has(item.menuItemId)) continue;
+      // Even a later event cannot be ignored: a mutable persisted quantity may already reflect it.
+      if (hasUnreconciledItemCancellation(item)) throw new UnreconciledItemCancellationError(date, item.menuItemId);
       const returned = item.returnLines
         .filter(line => line.orderReturn.status === 'COMPLETED' && line.orderReturn.completedAt && line.orderReturn.completedAt <= asOf)
         .reduce((sum, line) => sum + line.quantity, 0);
@@ -55,13 +76,13 @@ export async function loadDailyDemandPanel(
   const { from } = resolveBusinessWindow(dates[0]);
   const { to } = resolveBusinessWindow(dates[dates.length - 1]);
   // ORDER_VOID audit rows describe whole-order voids excluded by status; do not subtract them again.
-  // Use persisted line quantities; completed sales returns are the separate quantity adjustment.
+  // Validated sale lines use persisted quantity, with completed returns as the separate adjustment.
   const sales = await client.order.findMany({
     where: { status: 'COMPLETED', completedAt: { gte: from, lt: to, lte: asOf } },
     select: {
       completedAt: true,
       items: { where: { menuItemId: { in: menuItemIds } }, select: {
-        menuItemId: true, quantity: true,
+        menuItemId: true, quantity: true, cancellations: unresolvedItemCancellationSelect,
         returnLines: {
           where: { orderReturn: { status: 'COMPLETED', completedAt: { lte: asOf } } },
           select: { quantity: true, orderReturn: { select: { status: true, completedAt: true } } },

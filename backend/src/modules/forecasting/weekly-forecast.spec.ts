@@ -63,6 +63,18 @@ describe('weekly synthetic forecast', () => {
     expect(forecast.items[1].values[0]).toBe(1);
   });
 
+  it('withholds only the affected day and dish when a partial cancellation is not reconciled', () => {
+    const orders = fixtureOrders();
+    const affected = orders[0].items[0];
+    orders[0].items[0] = Object.assign(affected, { cancellations: [{ id: 10 }] });
+    const result = buildWeeklyDemoForecast(dishes, orders, now);
+    expect(result.status).toBe('insufficient-data');
+    expect(result.message).toMatch(/hủy một phần/i);
+    expect(result.items[0].values.slice(0, 2)).toEqual([null, 0]);
+    expect(result.items[1].values[0]).toBe(1);
+    expect(result.historyDayStatus[0]).toBe('observed-open');
+  });
+
   it('only calls findMany on synthetic, bounded selections, never writes to inventory or orders', async () => {
     const findMenus = vi.fn().mockResolvedValue(dishes);
     const findOrders = vi.fn().mockResolvedValue(fixtureOrders());

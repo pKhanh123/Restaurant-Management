@@ -21,6 +21,14 @@ describe('daily demand snapshots', () => {
     expect(buildDailyDemandPanel([sale], days, [7], new Date('2026-11-05T00:00:00Z'))[0].quantity).toBe(3);
   });
 
+  it.each([5, 3])('does not interpret ambiguous stored quantity %i when a partial cancel exists', quantity => {
+    const candidate = structuredClone(sale);
+    candidate.items[0].quantity = quantity;
+    candidate.items[0].cancellations = [{ id: 101 }];
+    expect(() => buildDailyDemandPanel([candidate], ['2026-11-02'], [7], new Date('2026-11-05T00:00:00Z')))
+      .toThrow('Cannot reconcile partial item cancellation');
+  });
+
   it('rejects sales on unverified days inside the selected calendar', () => {
     expect(() => buildDailyDemandPanel([sale], ['2026-11-01', '2026-11-03'], [7], new Date('2026-11-05T00:00:00Z'))).toThrow('unverified date');
   });
@@ -44,9 +52,12 @@ describe('read-only daily demand extraction', () => {
       select: expect.objectContaining({
         items: expect.objectContaining({
           where: { menuItemId: { in: [7] } },
-          select: expect.objectContaining({ returnLines: expect.objectContaining({
-            where: { orderReturn: { status: 'COMPLETED', completedAt: { lte: asOf } } },
-          }) }),
+          select: expect.objectContaining({
+            cancellations: { where: { source: 'ITEM_CANCEL' }, take: 1, select: { id: true } },
+            returnLines: expect.objectContaining({
+              where: { orderReturn: { status: 'COMPLETED', completedAt: { lte: asOf } } },
+            }),
+          }),
         }),
       }),
     }));

@@ -9,6 +9,7 @@ Cập nhật bảng này khi bắt đầu/kết thúc việc nhiều bước. Ch
 | Dự báo 7 ngày và gợi ý nhập | in_progress | Dev Container đã tạo DB `crispy_bite_forecast_demo` riêng: 3.344 đơn `SYN-` hoàn tất, 21 hủy, 14 trả, 224 ngày/7 món. Script một lệnh chạy ML WAPE test 0,424502 so với baseline 4 tuần 0,439264, xuất 49 dự báo và 7 gợi ý nguyên liệu mô phỏng; chạy lại không nhân đôi đơn. `crispy_bite_dev` vẫn 0 đơn. Mendeley ngoài repo là đánh giá phương pháp riêng. Đã có API/UI demo chỉ đọc; chưa đánh giá bằng doanh số thật. |
 | Trích xuất bán ròng cho dự báo | in_progress | Giới hạn truy vấn theo ngày Việt Nam, món và mốc tính; 14/14 unit test dự báo đạt. MySQL test riêng đã đối chiếu ranh giới ngày, đơn hủy và thời điểm trả; vẫn cần chốt nghiệp vụ hủy món một phần. Xem plan dự báo. |
 | Dự báo 7 ngày chỉ đọc cho Admin | complete | Demo 7 món × 7 ngày, cùng thứ tuần trước; Playwright desktop/mobile 2/2 trên MySQL mô phỏng với quyền SELECT. POS/KDS bị từ chối; tồn kho và phiếu nhập không đổi. |
+| Chặn dữ liệu hủy một phần chưa đối soát | complete | Forecast không đoán từ quantity khi có ITEM_CANCEL; 23/23 test gồm một ca MySQL báo cáo thật trên fixture. Chưa có thao tác hủy một phần trên POS. |
 
 ## Quy trình cho nhiệm vụ mới
 
