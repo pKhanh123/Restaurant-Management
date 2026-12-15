@@ -59,8 +59,10 @@ export const employeeUpdateSchema = z.object(employeeProfileFields).partial().re
 
 export const employeeStatusSchema = z.object({
   status: z.enum(['WORKING', 'RESIGNED']),
-  endDate: dateOnly.nullable().optional()
-});
+  endDate: dateOnly.nullable().optional(),
+  effectiveDate: dateOnly.nullable().optional(),
+}).refine(data => data.effectiveDate === undefined || (data.endDate === undefined && data.status === 'RESIGNED'),
+  'Chỉ gửi một trong hai ngày làm việc cuối hoặc ngày nghỉ có hiệu lực.');
 
 export const departmentCreateSchema = z.object({ name: z.string().trim().min(2).max(120), isActive: z.boolean().optional() });
 export const departmentUpdateSchema = z.object({ name: z.string().trim().min(2).max(120).optional(), isActive: z.boolean().optional() })

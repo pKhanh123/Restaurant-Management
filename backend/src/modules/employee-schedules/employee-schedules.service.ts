@@ -210,7 +210,7 @@ async function createScheduleDraftsInTransaction(
   for (const draft of drafts) {
     const employee = employeesById.get(draft.employeeId);
     if (!employee) throw ApiError.notFound('Không tìm thấy hồ sơ nhân viên', 'EMPLOYEE_NOT_FOUND', draftErrorDetails(draft));
-    if (employee.status !== 'WORKING') {
+    if (employee.status !== 'WORKING' && !employee.endDate) {
       throw ApiError.conflict('Nhân viên không còn làm việc', 'EMPLOYEE_NOT_WORKING', draftErrorDetails(draft, { employeeCode: employee.code }));
     }
     const shift = shiftsById.get(draft.shiftId);
@@ -644,7 +644,7 @@ export class EmployeeSchedulesService {
         select: { id: true, code: true, status: true, startDate: true, endDate: true }
       });
       if (!employee) throw ApiError.notFound('Không tìm thấy hồ sơ nhân viên', 'EMPLOYEE_NOT_FOUND', { employeeId: String(rule.employeeId) });
-      if (employee.status !== 'WORKING') {
+      if (employee.status !== 'WORKING' && !employee.endDate) {
         throw ApiError.conflict('Nhân viên không còn làm việc', 'EMPLOYEE_NOT_WORKING', { employeeCode: employee.code, workDate: input.workDate });
       }
       if (employee.startDate && dateFromIso(input.workDate) < employee.startDate) {

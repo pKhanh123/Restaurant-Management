@@ -234,7 +234,13 @@ export class EmployeesService {
         await lockEmployeeRows(tx, [id]);
         const current = await tx.employee.findUnique({ where: { id }, select: { id: true, code: true, status: true, startDate: true, endDate: true } });
         if (!current) throw ApiError.notFound('Không tìm thấy hồ sơ nhân viên');
-        const endDate = input.status === 'RESIGNED' ? (input.endDate ? toDate(input.endDate) : current.endDate ?? todayInBusinessTimezone()) : null;
+        // New callers supply the first day off. Legacy endDate callers still use the last day worked.
+        const effectiveDate = input.effectiveDate === undefined
+          ? null : input.effectiveDate ? toDate(input.effectiveDate) : todayInBusinessTimezone();
+        const endDate = input.status === 'RESIGNED'
+          ? effectiveDate ? new Date(effectiveDate.getTime() - 86_400_000)
+            : input.endDate ? toDate(input.endDate) : current.endDate ?? todayInBusinessTimezone()
+          : null;
         if (endDate && current.startDate && endDate < current.startDate) throw ApiError.badRequest('Ngày nghỉ việc không được trước ngày bắt đầu làm việc');
 
         let scheduleChanged = false;
@@ -281,7 +287,7 @@ export class EmployeesService {
         await tx.employee.update({ where: { id }, data: { status: input.status, endDate } });
         await AuditService.logInTransaction(tx, {
           action: 'EMPLOYEE_STATUS_CHANGED', targetType: 'Employee', targetId: id, actorId, actorName,
-          metadata: { status: input.status, changedFields: ['status', 'endDate'] }
+          metadata: { status: input.status, effectiveDate: endDate ? new Date(endDate.getTime() + 86_400_000).toISOString().slice(0, 10) : null, changedFields: ['status', 'endDate'] }
         });
         return { scheduleChanged, changedFrom: endDate?.toISOString().slice(0, 10) ?? null };
       });

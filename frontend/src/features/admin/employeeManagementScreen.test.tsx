@@ -310,10 +310,10 @@ describe('employee management screen', () => {
     await act(async () => { screen.root.findByProps({ testID: 'employee-row-7' }).props.onPress(); await Promise.resolve(); });
     await act(async () => { screen.root.findByProps({ testID: 'employee-section-work' }).props.onPress(); });
     await act(async () => { screen.root.findByProps({ testID: 'employee-status-toggle' }).props.onPress(); });
-    expect(JSON.stringify(screen.toJSON())).toContain('Để trống ngày nghỉ việc để dùng ngày hôm nay');
+    expect(JSON.stringify(screen.toJSON())).toContain('Ngày hiệu lực là ngày đầu tiên không mở ca mới');
     await act(async () => { screen.root.findByProps({ testID: 'employee-status-end-date' }).props.onChangeText('2026-09-28'); });
     await act(async () => { screen.root.findByProps({ testID: 'employee-status-confirm' }).props.onPress(); await Promise.resolve(); });
-    expect(updateEmployeeStatusApi).toHaveBeenLastCalledWith('admin-token', 7, { status: 'RESIGNED', endDate: '2026-09-28' });
+    expect(updateEmployeeStatusApi).toHaveBeenLastCalledWith('admin-token', 7, { status: 'RESIGNED', effectiveDate: '2026-09-28' });
 
     await act(async () => { screen.root.findByProps({ testID: 'employee-row-7' }).props.onPress(); await Promise.resolve(); });
     await act(async () => { screen.root.findByProps({ testID: 'employee-section-work' }).props.onPress(); });

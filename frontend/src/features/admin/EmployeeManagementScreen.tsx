@@ -138,7 +138,7 @@ export const EmployeeManagementScreen: React.FC = () => {
 
   const changeEmployeeStatus = async (status: EmployeeStatus, endDate?: string) => {
     if (!editing) return;
-    await updateEmployeeStatusApi(token, editing.id, { status, ...(status === 'RESIGNED' && endDate ? { endDate } : {}) });
+    await updateEmployeeStatusApi(token, editing.id, { status, ...(status === 'RESIGNED' ? { effectiveDate: endDate ?? null } : {}) });
     setFormOpen(false); setEditing(null); setRevision(value => value + 1);
   };
 

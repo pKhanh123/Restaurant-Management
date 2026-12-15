@@ -210,7 +210,7 @@ export class EmployeeAttendancePunchService {
 
     const currentEmployee = await tx.employee.findFirst({
       where: { id: employeeId, attendanceCode: input.attendanceCode },
-      select: { id: true, name: true, status: true }
+      select: { id: true, name: true, status: true, startDate: true, endDate: true }
     });
     if (!currentEmployee) throw credentialInvalid();
 
@@ -223,7 +223,13 @@ export class EmployeeAttendancePunchService {
       }
       return { response: readStoredResponse(existing.response), replayed: true };
     }
-    if (currentEmployee.status !== 'WORKING') throw credentialInvalid();
+    // Employee.endDate is an inclusive last working day, not the first day off.
+    const isEligibleOn = (workDate: string) =>
+      (!currentEmployee.startDate || workDate >= toIsoDate(currentEmployee.startDate)) &&
+      (!currentEmployee.endDate || workDate <= toIsoDate(currentEmployee.endDate)) &&
+      (currentEmployee.status === 'WORKING' || Boolean(currentEmployee.endDate));
+    const workDate = businessDateAt(now);
+    if (!isEligibleOn(workDate) && (input.action === 'CHECK_IN' || !currentEmployee.endDate)) throw credentialInvalid();
 
     const openSessions = await tx.employeeAttendanceSession.findMany({
       where: { employeeId, checkOutAt: null },
@@ -238,6 +244,7 @@ export class EmployeeAttendancePunchService {
       if (openSessions.length === 0) throw ApiError.conflict('Không có phiên chấm công đang mở.', 'NO_OPEN_ATTENDANCE_SESSION');
       if (openSessions.length > 1) throw ApiError.conflict('Có nhiều phiên chấm công đang mở; cần Admin xử lý.', 'MULTIPLE_OPEN_ATTENDANCE_SESSIONS');
       const openSession = openSessions[0];
+      if (!isEligibleOn(businessDateAt(openSession.checkInAt))) throw credentialInvalid();
       if (openSession.branchId !== kioskRecord.branchId) {
         throw ApiError.conflict('Phiên chấm công đang mở thuộc chi nhánh khác.', 'ATTENDANCE_BRANCH_MISMATCH');
       }
@@ -266,7 +273,6 @@ export class EmployeeAttendancePunchService {
       throw ApiError.conflict('Bạn đang có phiên chưa chấm tan ca. Vui lòng liên hệ Admin.', 'ATTENDANCE_SESSION_ALREADY_OPEN');
     }
 
-    const workDate = businessDateAt(now);
     const attendancePolicy = await getEffectiveAttendancePolicy(tx, kioskRecord.branchId, workDate);
     if (!attendancePolicy) {
       throw ApiError.internal('Chi nhánh chưa có chính sách chấm công hiệu lực.');

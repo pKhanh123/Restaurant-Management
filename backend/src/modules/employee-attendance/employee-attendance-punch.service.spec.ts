@@ -81,6 +81,33 @@ describe('transactional kiosk attendance punches', () => {
     expect(tx.attendanceKioskIdempotency.create).not.toHaveBeenCalled();
   });
 
+  it('allows the last working day up through Vietnamese midnight but blocks a new session on the first day off', async () => {
+    const { client, tx } = buildClient();
+    tx.employee.findFirst.mockResolvedValue({ ...employee, status: 'RESIGNED', endDate: new Date('2026-09-29T00:00:00.000Z') });
+    tx.attendanceKioskSession.findUnique.mockResolvedValue({ id: kiosk.id, branchId: kiosk.branchId, expiresAt: new Date('2026-10-01T00:00:00Z'), revokedAt: null });
+    let instant = new Date('2026-09-29T16:59:59.999Z');
+    const service = new EmployeeAttendancePunchService(client, () => instant);
+    const punch = (key: string) => service.punch({ attendanceCode: 'secret-code', action: 'CHECK_IN', idempotencyKey: key, outsideScheduleConfirmation: true }, kiosk);
+    await expect(punch('last-workday-001')).resolves.toMatchObject({ action: 'CHECK_IN', state: 'OPEN' });
+    instant = new Date('2026-09-29T17:00:00.000Z');
+    await expect(punch('first-day-off-001')).rejects.toMatchObject({ code: 'ATTENDANCE_CREDENTIAL_INVALID' });
+    tx.employee.findFirst.mockResolvedValue({ ...employee, status: 'RESIGNED', endDate: new Date('2026-09-30T00:00:00.000Z') });
+    await expect(punch('resignation-amended-001')).resolves.toMatchObject({ action: 'CHECK_IN', state: 'OPEN' });
+  });
+
+  it('allows closing a shift started on the last working day after midnight', async () => {
+    const { client, tx } = buildClient();
+    tx.employee.findFirst.mockResolvedValue({ ...employee, status: 'RESIGNED', endDate: new Date('2026-09-29T00:00:00.000Z') });
+    tx.attendanceKioskSession.findUnique.mockResolvedValue({ id: kiosk.id, branchId: kiosk.branchId, expiresAt: new Date('2026-10-01T00:00:00Z'), revokedAt: null });
+    tx.employeeAttendanceSession.findMany.mockResolvedValue([{
+      id: 88, branchId: kiosk.branchId, checkInAt: new Date('2026-09-29T15:00:00Z'),
+      checkOutAt: null, scheduleLinkStatus: 'SCHEDULED', plannedShiftName: 'Ca đêm'
+    }]);
+    const service = new EmployeeAttendancePunchService(client, () => new Date('2026-09-29T22:00:00Z'));
+    await expect(service.punch({ attendanceCode: 'secret-code', action: 'CHECK_OUT', idempotencyKey: 'overnight-out-001' }, kiosk)).resolves.toMatchObject({ action: 'CHECK_OUT', state: 'COMPLETED' });
+    expect(tx.employeeAttendanceSession.updateMany).toHaveBeenCalledOnce();
+  });
+
   it('stores actual server time and kiosk branch with an immutable planned snapshot, then emits after commit', async () => {
     let committed = false;
     const shiftRule = {

@@ -77,7 +77,7 @@ export const fetchEmployeesApi = (token: string | null, filter: EmployeeFilter =
 export const fetchEmployeeApi = (token: string | null, id: number) => request<EmployeeDetailDto>(token, String(id));
 export const createEmployeeApi = (token: string | null, input: EmployeeInput) => request<EmployeeDetailDto>(token, '', 'POST', input);
 export const updateEmployeeApi = (token: string | null, id: number, input: EmployeeUpdateInput) => request<EmployeeDetailDto>(token, String(id), 'PATCH', input);
-export const updateEmployeeStatusApi = (token: string | null, id: number, input: { status: EmployeeStatus; endDate?: string | null }) => request<EmployeeDetailDto>(token, `${id}/status`, 'PATCH', input);
+export const updateEmployeeStatusApi = (token: string | null, id: number, input: { status: EmployeeStatus; endDate?: string | null; effectiveDate?: string | null }) => request<EmployeeDetailDto>(token, `${id}/status`, 'PATCH', input);
 export const appendEmployeeCompensationApi = (token: string | null, id: number, input: EmployeeCompensationInput) => request<EmployeeCompensationDto>(token, `${id}/compensations`, 'POST', input);
 export const fetchEmployeeDepartmentsApi = (token: string | null) => request<EmployeeReferenceDto[]>(token, 'departments');
 export const saveEmployeeDepartmentApi = (token: string | null, id: number | null, input: { name?: string; isActive?: boolean }) => request<EmployeeReferenceDto>(token, `departments${id === null ? '' : `/${id}`}`, id === null ? 'POST' : 'PATCH', input);

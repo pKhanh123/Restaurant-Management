@@ -98,6 +98,14 @@ describe('employee schedule resignation integration', () => {
     });
   });
 
+  it('stores the last working day one day before an explicitly supplied effective date', async () => {
+    const effectiveDate = addDays(today, 3);
+    const response = await request(app).patch(`/api/employees/${employeeId}/status`).set(auth()).send({ status: 'RESIGNED', effectiveDate });
+    expect(response.status).toBe(200);
+    expect(response.body.data).toMatchObject({ status: 'RESIGNED', endDate: addDays(today, 2) + 'T00:00:00.000Z' });
+    expect((await prismaTest.employeeScheduleRule.findUniqueOrThrow({ where: { id: futureOnceRuleId } })).cancelledAt).toBeNull();
+  });
+
   it('does not reactivate cancelled future rules on rehire', async () => {
     await request(app).patch(`/api/employees/${employeeId}/status`).set(auth()).send({ status: 'RESIGNED', endDate: today });
     const cancelledBeforeRehire = await prismaTest.employeeScheduleRule.findUniqueOrThrow({ where: { id: futureOnceRuleId } });
