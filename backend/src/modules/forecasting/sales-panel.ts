@@ -6,22 +6,31 @@ import type { DailyDemand } from './backtest';
 export type CompletedSale = {
   completedAt: Date;
   items: Array<{
+    id?: number;
+    orderId?: number;
     menuItemId: number;
     quantity: number;
-    /** Presence only: the current writer does not define how ITEM_CANCEL updates quantity. */
-    cancellations?: ReadonlyArray<{ id: number }>;
+    cancellations?: ReadonlyArray<{ id: number; sourceKey?: string; cancelledAt?: Date; orderStatusSnapshot?: string }>;
     returnLines: Array<{ quantity: number; orderReturn: { status: string; completedAt: Date | null } }>;
   }>;
 };
 
-export const unresolvedItemCancellationSelect = {
+export const itemCancellationProvenanceSelect = {
   where: { source: 'ITEM_CANCEL' },
-  take: 1,
-  select: { id: true },
+  select: { id: true, sourceKey: true, cancelledAt: true, orderStatusSnapshot: true },
 } as const;
 
-export function hasUnreconciledItemCancellation(item: CompletedSale['items'][number]): boolean {
-  return Boolean(item.cancellations?.length);
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function hasUnreconciledItemCancellation(item: CompletedSale['items'][number], completedAt: Date): boolean {
+  return Boolean(item.cancellations?.some(event => {
+    // The V1 producer commits the remaining OrderItem.quantity and audit row atomically, only while pending.
+    const prefix = `ITEM_CANCEL_V1:${item.orderId}:${item.id}:`;
+    return item.orderId === undefined || item.id === undefined ||
+      event.orderStatusSnapshot !== 'PENDING' ||
+      !event.cancelledAt || !Number.isFinite(event.cancelledAt.getTime()) || event.cancelledAt > completedAt ||
+      !event.sourceKey?.startsWith(prefix) || !UUID.test(event.sourceKey.slice(prefix.length));
+  }));
 }
 
 export class UnreconciledItemCancellationError extends Error {
@@ -51,7 +60,7 @@ export function buildDailyDemandPanel(
     for (const item of sale.items) {
       if (!itemIds.has(item.menuItemId)) continue;
       // Even a later event cannot be ignored: a mutable persisted quantity may already reflect it.
-      if (hasUnreconciledItemCancellation(item)) throw new UnreconciledItemCancellationError(date, item.menuItemId);
+      if (hasUnreconciledItemCancellation(item, sale.completedAt)) throw new UnreconciledItemCancellationError(date, item.menuItemId);
       const returned = item.returnLines
         .filter(line => line.orderReturn.status === 'COMPLETED' && line.orderReturn.completedAt && line.orderReturn.completedAt <= asOf)
         .reduce((sum, line) => sum + line.quantity, 0);
@@ -82,7 +91,7 @@ export async function loadDailyDemandPanel(
     select: {
       completedAt: true,
       items: { where: { menuItemId: { in: menuItemIds } }, select: {
-        menuItemId: true, quantity: true, cancellations: unresolvedItemCancellationSelect,
+        id: true, orderId: true, menuItemId: true, quantity: true, cancellations: itemCancellationProvenanceSelect,
         returnLines: {
           where: { orderReturn: { status: 'COMPLETED', completedAt: { lte: asOf } } },
           select: { quantity: true, orderReturn: { select: { status: true, completedAt: true } } },

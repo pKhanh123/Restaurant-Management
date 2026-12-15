@@ -25,3 +25,9 @@ Cập nhật bảng này khi bắt đầu/kết thúc việc nhiều bước. Ch
 - Dev Container đã rebuild với cache npm/Chromium và chạy đủ `postCreateCommand`; cần mạng ổn định cho lần tải đầu trên máy mới. PR CI đã xanh trên `db2b77b`; chờ review và merge theo quy trình.
 - README đã có lệnh tái lập baseline Mendeley và demo Docker đơn `SYN-` → ML → gợi ý nhập. Chuẩn bị API/UI và kịch bản demo có ảnh/video sau khi đặc tả dữ liệu vận hành.
 - Tiếp tục các phase trong plan dự báo; không coi kết quả synthetic là hiệu năng thực tế.
+
+## POS hủy một phần món, 15/12/2026
+- Thu ngân/Admin hủy bớt nhưng để lại ít nhất một phần trên dòng của đơn POS thường, PENDING + UNPAID, trước khi bếp bắt đầu, chỉ khi xác minh chưa giữ tồn kho; đơn có khoản thanh toán, tồn hoặc giá điều chỉnh chưa hỗ trợ.
+- Số lượng còn bán, tiền dòng/đơn và bản ghi audit ITEM_CANCEL_V1 cùng giao dịch; retry cùng yêu cầu không trừ lần hai. KDS nhận ticket mới qua room nhân viên và báo cáo Hủy món đọc đúng lượng hủy. Forecast dùng số lượng còn lại cho V1 đã xác minh, không trừ lại audit; log cũ chưa đối soát vẫn bị chặn.
+- Backend 33/33, frontend 5/5, build/typecheck web đạt. Playwright desktop/mobile 2/2 trên DB E2E riêng: POS hủy 2/5, KDS cập nhật 3, báo cáo ghi 2, không tạo chuyển động tồn kho; khách QR không nhận sự kiện riêng của nhân viên.
+- Chỉ local. Không push, merge hoặc triển khai.

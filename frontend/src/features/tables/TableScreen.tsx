@@ -30,7 +30,7 @@ import {
   X
 } from 'lucide-react-native';
 import type { LucideIcon } from 'lucide-react-native';
-import { DiningTableDto, OrderStatus, PaymentMethod, TableStatus } from '../../api/contracts';
+import { DiningTableDto, OrderDto, OrderStatus, PaymentMethod, TableStatus } from '../../api/contracts';
 import { useAuth } from '../../contexts/AuthContext';
 import { useRestaurant } from '../../contexts/RestaurantContext';
 import { CashbookAccountChoice } from '../cashbook/CashbookAccountChoice';
@@ -41,6 +41,7 @@ import { AppIcon, Button, EmptyState, InlineAlert, ScreenHeader, StatusBadge, Su
 import type { StatusTone } from '../../ui';
 import { TableManagementScreen } from './TableManagementScreen';
 import { canCollectOrderPayment, isOrderClosed, orderWorkflowLabel } from '../../lib/orderWorkflow';
+import { PartialCancellationForm } from './PartialCancellationForm';
 
 type TableFilter = 'ALL' | 'AVAILABLE' | 'OCCUPIED' | 'CLEANING';
 
@@ -92,7 +93,7 @@ export const TableScreen: React.FC = () => {
   const { user, token } = useAuth();
   const { showToast } = useToast();
   const { width } = useWindowDimensions();
-  const { tables, isLoadingTables, fetchTables, payOrder, updateTableStatus, transferTable, voidOrder } = useRestaurant();
+  const { categories, tables, isLoadingTables, fetchTables, payOrder, updateTableStatus, transferTable, voidOrder } = useRestaurant();
 
   const [filter, setFilter] = useState<TableFilter>('ALL');
   const [workspaceMode, setWorkspaceMode] = useState<'OPERATIONS' | 'MANAGEMENT'>('OPERATIONS');
@@ -102,6 +103,8 @@ export const TableScreen: React.FC = () => {
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('CASH');
   const [financialAccountId, setFinancialAccountId] = useState<number | null>(null);
   const [isProcessingPay, setIsProcessingPay] = useState(false);
+  const [partialTarget, setPartialTarget] = useState<{ orderId: number; itemId: number } | null>(null);
+  const [partialSuccess, setPartialSuccess] = useState(false);
   const [paySuccessMsg, setPaySuccessMsg] = useState<string | null>(null);
   const [isVoidModalOpen, setIsVoidModalOpen] = useState(false);
   const [voidReason, setVoidReason] = useState('');
@@ -148,9 +151,38 @@ export const TableScreen: React.FC = () => {
   const activeOrder =
     selectedTable?.orders?.find((order) => order.id === selectedOrderId) ||
     selectedTable?.orders?.[0];
+  const menuTracking = useMemo(() => new Map((categories ?? []).flatMap(category =>
+    (category.menuItems ?? []).map(menu => [menu.id, menu.trackStock] as const)
+  )), [categories]);
+  const staffMayCancel = (user?.role === 'ADMIN' || user?.role === 'CASHIER') &&
+    activeOrder?.status === 'PENDING' && activeOrder.paymentStatus === 'UNPAID' &&
+    (activeOrder.orderType === 'DINE_IN' || activeOrder.orderType === 'TAKE_AWAY') &&
+    Boolean(activeOrder.createdByUserId) && !activeOrder.reservationId && !activeOrder.payLaterAuthorized &&
+    !activeOrder.voucherId && !activeOrder.voucherCode && !activeOrder.discountAmount &&
+    !activeOrder.deliveryFee && !activeOrder.deliveryFeePaid && !activeOrder.preparingAt && !activeOrder.paidAt;
   useEffect(() => {
-    setSelectedTable(previous => previous ? (tables.find(table => table.id === previous.id) ?? previous) : previous);
+    setSelectedTable(previous => {
+      if (!previous) return previous;
+      const refreshed = tables.find(table => table.id === previous.id);
+      if (!refreshed) return previous;
+      return { ...refreshed, orders: refreshed.orders?.map(order => {
+        const local = previous.orders?.find(candidate => candidate.id === order.id);
+        return local && local.updatedAt > order.updatedAt ? local : order;
+      }) };
+    });
   }, [tables]);
+
+  const handlePartialCancellation = (updated: OrderDto) => {
+    setSelectedTable(previous => previous ? {
+      ...previous,
+      orders: previous.orders?.map(order => order.id === updated.id && order.updatedAt <= updated.updatedAt
+        ? { ...order, ...updated } : order)
+    } : previous);
+    setPartialTarget(null);
+    setPartialSuccess(true);
+    void fetchTables();
+  };
+
   const canPay = activeOrder ? canCollectOrderPayment(user?.role, activeOrder.status, activeOrder.paymentStatus) : false;
   const isSelectedTableDirty =
     selectedTable?.status === 'DIRTY' || selectedTable?.status === 'NEED_CLEANING';
@@ -158,6 +190,7 @@ export const TableScreen: React.FC = () => {
   const cardWidth = width >= 1200 ? '23.5%' : width >= 768 ? '31.8%' : '48%';
 
   const handleTablePress = (table: DiningTableDto) => {
+    setPartialTarget(null); setPartialSuccess(false);
     setSelectedTable(table);
     setSelectedOrderId(table.orders?.[0]?.id ?? null);
     setIsDetailModalOpen(true);
@@ -617,6 +650,7 @@ export const TableScreen: React.FC = () => {
                                 accessibilityRole="button"
                                 accessibilityState={{ selected }}
                                 onPress={() => {
+                                  setPartialTarget(null); setPartialSuccess(false);
                                   setSelectedOrderId(order.id);
                                   setPaySuccessMsg(null);
                                 }}
@@ -660,6 +694,7 @@ export const TableScreen: React.FC = () => {
                   <View style={styles.detailSection}>
                     <Text style={[styles.sectionTitle, { color: theme.textPrimary }]}>Món đã gọi</Text>
                     <View style={[styles.sectionPanel, { borderColor: theme.borderSubtle }]}>
+                      {partialSuccess && <Text testID="partial-cancel-success" accessibilityLiveRegion="polite" style={{ color: theme.textPrimary, padding: spacing.sm }}>Đã hủy bớt món và cập nhật đơn.</Text>}
                       {activeOrder.items?.map((item, index) => (
                         <View
                           key={item.id || String(item.menuItemId) + '-' + index}
@@ -674,8 +709,16 @@ export const TableScreen: React.FC = () => {
                             )}
                           </View>
                           <Text style={[styles.itemAmount, { color: theme.textPrimary }]}>{formatVND(item.subtotal)}</Text>
+                          {staffMayCancel && token && item.quantity > 1 && menuTracking.get(item.menuItemId) === false && !partialTarget &&
+                            <Button variant="secondary" label="Hủy bớt" testID={'partial-cancel-item-' + item.id}
+                              onPress={() => { setPartialSuccess(false); setPartialTarget({ orderId: activeOrder.id, itemId: item.id }); }} />}
                         </View>
                       ))}
+                      {token && partialTarget?.orderId === activeOrder.id && activeOrder.items?.find(item => item.id === partialTarget.itemId) && (
+                        <PartialCancellationForm key={activeOrder.id + ':' + partialTarget.itemId} token={token} orderId={activeOrder.id}
+                          item={activeOrder.items.find(item => item.id === partialTarget.itemId)!}
+                          onCancelled={handlePartialCancellation} onConflict={() => void fetchTables()} onClose={() => setPartialTarget(null)} />
+                      )}
                     </View>
                   </View>
 

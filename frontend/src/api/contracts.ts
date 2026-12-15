@@ -400,6 +400,8 @@ export interface OrderItemDto {
 }
 
 export interface OrderDto {
+  createdByUserId?: number | null;
+  reservationId?: number | null;
   id: number;
   code: string;
   receivedByEmployeeId: number | null;

@@ -760,6 +760,17 @@ export const RestaurantProvider: React.FC<{ children: ReactNode }> = ({ children
     });
 
     // Table Transferred (Chuyển bàn giữa 2 bàn)
+    socket.on('order:itemsChanged', (payload: { order?: OrderDto }) => {
+      const updatedOrder = payload?.order;
+      if (!updatedOrder) return;
+      if (user?.role === 'KITCHEN' || user?.role === 'ADMIN') {
+        setKdsOrders(previous => previous.map(order => order.id === updatedOrder.id && order.updatedAt <= updatedOrder.updatedAt
+          ? { ...order, ...updatedOrder } : order));
+        void fetchKDSOrders();
+      }
+      if (user?.role === 'CASHIER' || user?.role === 'ADMIN') void fetchTables();
+    });
+
     socket.on('order:tableTransferred', () => {
       if (user?.role === 'KITCHEN' || user?.role === 'ADMIN') {
         fetchKDSOrders();

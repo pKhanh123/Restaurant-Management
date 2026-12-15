@@ -1,3 +1,5 @@
+import { z } from 'zod';
+import { OrdersService } from './orders.service';
 import { Router } from 'express';
 import { OrdersController } from './orders.controller';
 import { authenticate, optionalAuthenticate } from '../../middlewares/authenticate';
@@ -52,6 +54,25 @@ ordersRouter.patch('/:id/status', authenticate, authorize('KITCHEN', 'ADMIN'), O
 
 // POST /api/orders/:id/pay (Thanh toan don hang: Chi CASHIER va ADMIN duoc thu tien)
 ordersRouter.post('/:id/pay', authenticate, authorize('CASHIER', 'ADMIN'), OrdersController.payOrder);
+
+const partialCancellationParams = z.object({
+  id: z.coerce.number().int().positive().max(2147483647),
+  itemId: z.coerce.number().int().positive().max(2147483647),
+});
+const partialCancellationInput = z.object({
+  quantity: z.number().int().positive().max(2147483647),
+  reason: z.string().trim().min(1).max(1000),
+  requestId: z.string().uuid(),
+}).strict();
+ordersRouter.post('/:id/items/:itemId/cancel', authenticate, authorize('CASHIER', 'ADMIN'), async (req, res, next) => {
+  try {
+    const { id, itemId } = partialCancellationParams.parse(req.params);
+    const input = partialCancellationInput.parse(req.body);
+    res.json({ data: await OrdersService.cancelOrderItem(id, itemId, input, req.user!.id) });
+  } catch (error) {
+    next(error);
+  }
+});
 
 // PATCH /api/orders/:id/void (Huy don hang kiem toan: Chi ADMIN)
 ordersRouter.patch('/:id/void', authenticate, authorize('ADMIN'), OrdersController.voidOrder);

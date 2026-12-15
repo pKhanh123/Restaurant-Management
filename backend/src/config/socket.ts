@@ -9,6 +9,10 @@ export interface AuthenticatedUser {
   role: string;
 }
 
+function isStaff(user: AuthenticatedUser | null): boolean {
+  return Boolean(user && ['CASHIER', 'KITCHEN', 'ADMIN'].includes(user.role));
+}
+
 export function setupSocketServer(io: SocketIOServer) {
   // 1. Handshake authentication middleware
   io.use((socket: Socket, next) => {
@@ -51,6 +55,7 @@ export function setupSocketServer(io: SocketIOServer) {
     socket.join('restaurant:main');
 
     const user: AuthenticatedUser | null = socket.data.user;
+    if (isStaff(user)) socket.join('restaurant:staff');
 
     // Chi KITCHEN va ADMIN duoc tu dong gia nhap phong restaurant:kds
     if (user && (user.role === 'KITCHEN' || user.role === 'ADMIN')) {
@@ -59,6 +64,12 @@ export function setupSocketServer(io: SocketIOServer) {
 
     // Xu ly gia nhap room chu dong
     socket.on('join:room', (roomName: string) => {
+      if (typeof roomName !== 'string') return;
+      if (roomName === 'restaurant:staff') {
+        if (isStaff(socket.data.user ?? null)) socket.join(roomName);
+        else socket.emit('error', { code: 'FORBIDDEN', message: 'Staff room requires authentication' });
+        return;
+      }
       if (roomName === 'restaurant:kds') {
         if (socket.data.user?.role === 'KITCHEN' || socket.data.user?.role === 'ADMIN') {
           socket.join(roomName);

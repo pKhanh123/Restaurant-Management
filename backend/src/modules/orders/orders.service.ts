@@ -1106,6 +1106,88 @@ export class OrdersService {
     return orderDto;
   }
 
+  static async cancelOrderItem(orderId: number, itemId: number,
+    input: { quantity: number; reason: string; requestId: string }, actorId: number) {
+    const sourceKey = `ITEM_CANCEL_V1:${orderId}:${itemId}:${input.requestId.toLowerCase()}`;
+    const include = {
+      items: { include: { menuItem: { select: { id: true, name: true, sku: true } } } },
+      table: { select: { id: true, tableNumber: true } },
+      deliveryPartner: { select: { id: true, code: true, name: true } },
+      createdByUser: { select: { role: true } },
+      _count: { select: { inventoryTransactions: true, paymentTransactions: true, returns: true } }
+    } as const;
+    const result = await prisma.$transaction(async tx => {
+      // The KDS, payment and whole-order cancellation transitions use the same row lock.
+      await tx.$queryRaw`SELECT id FROM \`Order\` WHERE id = ${orderId} FOR UPDATE`;
+      const order = await tx.order.findUnique({ where: { id: orderId }, include });
+      if (!order) throw ApiError.notFound('Không tìm thấy đơn hàng');
+      const item = order.items.find(line => line.id === itemId);
+      if (!item) throw ApiError.notFound('Không tìm thấy dòng món trong đơn hàng');
+      const replay = await tx.orderItemCancellation.findUnique({ where: { sourceKey } });
+      if (replay) {
+        if (replay.source !== 'ITEM_CANCEL' || replay.cancelledByUserId !== actorId ||
+          replay.quantity !== input.quantity || replay.reason !== input.reason) {
+          throw ApiError.conflict('Mã yêu cầu hủy đã được dùng với nội dung khác', 'IDEMPOTENCY_KEY_REUSED');
+        }
+        return { order, changed: false };
+      }
+      if (order.status !== 'PENDING' || order.paymentStatus !== 'UNPAID' ||
+        order.preparingAt || order.readyAt || order.completedAt || order.cancelledAt || order.paidAt || order.voidedAt) {
+        throw ApiError.orderStateInvalid('Chỉ hủy bớt món khi đơn chưa thanh toán và bếp chưa bắt đầu');
+      }
+      const isOrdinaryPos = order.createdByUserId !== null && order.idempotencyScope === `user:${order.createdByUserId}` &&
+        (order.createdByUser?.role === 'CASHIER' || order.createdByUser?.role === 'ADMIN') &&
+        (order.orderType === 'DINE_IN' || order.orderType === 'TAKE_AWAY') &&
+        !order.reservationId && !order.payLaterAuthorized && !order.paymentMethod && !order.voucherId && !order.voucherCode &&
+        !order.discountAmount && !order.deliveryPartnerId && !order.deliveryFee && !order.deliveryFeePaid &&
+        !order._count.inventoryTransactions && !order._count.paymentTransactions && !order._count.returns;
+      if (!isOrdinaryPos) throw ApiError.conflict('Đơn này không thuộc phạm vi hủy một phần tại POS');
+      if (!Number.isSafeInteger(input.quantity) || input.quantity < 1 || input.quantity >= item.quantity) {
+        throw ApiError.badRequest('Số phần hủy phải nhỏ hơn số phần còn lại của món');
+      }
+
+      // A tracked item may have reserved MenuItem stock at creation. No reversal is safe in this slice.
+      // A later menu edit (including a tracking toggle) also invalidates the historical stock assumption.
+      const [menu] = await tx.$queryRaw<Array<{ trackStock: boolean | number; updatedAt: Date }>>
+        `SELECT trackStock, updatedAt FROM MenuItem WHERE id = ${item.menuItemId} FOR UPDATE`;
+      if (!menu || Boolean(menu.trackStock) || !(menu.updatedAt < order.createdAt)) {
+        throw ApiError.conflict('Không xác minh được món chưa giữ tồn kho; chưa hỗ trợ hủy một phần');
+      }
+
+      const intMoney = (value: number) => Number.isSafeInteger(value) && value >= 0 && value <= 2147483647;
+      const lineTotal = order.items.reduce((sum, line) => sum + line.subtotal, 0);
+      const cancelledAmount = item.unitPrice * input.quantity;
+      const remaining = item.quantity - input.quantity;
+      const remainingSubtotal = remaining * item.unitPrice;
+      const totalAmount = order.totalAmount - cancelledAmount;
+      const vatAmount = Math.round(totalAmount * 0.08);
+      const finalAmount = totalAmount + vatAmount;
+      if (order.items.some(line => !intMoney(line.subtotal) || !intMoney(line.unitPrice) ||
+        !Number.isSafeInteger(line.quantity) || line.quantity < 1 || line.subtotal !== line.unitPrice * line.quantity) ||
+        ![lineTotal, cancelledAmount, remainingSubtotal, totalAmount, vatAmount, finalAmount].every(intMoney) ||
+        lineTotal !== order.totalAmount || order.vatAmount !== Math.round(lineTotal * 0.08) ||
+        order.finalAmount !== lineTotal + order.vatAmount) {
+        throw ApiError.conflict('Giá đơn có điều chỉnh chưa hỗ trợ hủy một phần');
+      }
+      await tx.orderItem.update({ where: { id: itemId }, data: { quantity: remaining, subtotal: remainingSubtotal } });
+      await tx.orderItemCancellation.create({ data: {
+        orderId, orderItemId: itemId, menuItemId: item.menuItemId,
+        menuItemSku: item.menuItem.sku, menuItemName: item.menuItem.name,
+        quantity: input.quantity, unitPrice: item.unitPrice, lineAmount: cancelledAmount,
+        reason: input.reason, cancelledAt: new Date(), cancelledByUserId: actorId,
+        orderStatusSnapshot: 'PENDING', preparationStateSnapshot: 'NOT_STARTED',
+        inventoryEffect: 'NONE', source: 'ITEM_CANCEL', sourceKey,
+      } });
+      const updated = await tx.order.update({
+        where: { id: orderId }, data: { totalAmount, vatAmount, finalAmount }, include,
+      });
+      return { order: updated, changed: true };
+    });
+    const order = formatOrderDto(result.order);
+    if (result.changed) emitToRoom('restaurant:staff', 'order:itemsChanged', { order });
+    return order;
+  }
+
   static async voidOrder(orderId: number, input: VoidOrderInput, voidedByUserId?: number, actorName?: string) {
     const existingOrder = await prisma.order.findUnique({
       where: { id: orderId },

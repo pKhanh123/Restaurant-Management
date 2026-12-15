@@ -29,6 +29,32 @@ describe('daily demand snapshots', () => {
       .toThrow('Cannot reconcile partial item cancellation');
   });
 
+  it('uses the remaining quantity once for a proven V1 cancel, then applies completed returns', () => {
+    const candidate = structuredClone(sale);
+    Object.assign(candidate.items[0], {
+      id: 12, orderId: 34, quantity: 3, cancellations: [{
+        id: 101, sourceKey: 'ITEM_CANCEL_V1:34:12:16afbe2a-3810-43fc-a81b-b305e135db6e',
+        cancelledAt: new Date('2026-11-01T17:30:00Z'), orderStatusSnapshot: 'PENDING',
+      }],
+    });
+    const input = [candidate], days = ['2026-11-02'], ids = [7], cutoff = new Date('2026-11-05T00:00:00Z');
+    expect(buildDailyDemandPanel(input, days, ids, cutoff)[0].quantity).toBe(1);
+    candidate.items[0].cancellations = [...candidate.items[0].cancellations!, { id: 102 }];
+    expect(() => buildDailyDemandPanel(input, days, ids, cutoff)).toThrow('Cannot reconcile');
+  });
+
+  it('rejects a V1-shaped event dated after the order completed', () => {
+    const candidate = structuredClone(sale);
+    Object.assign(candidate.items[0], {
+      id: 12, orderId: 34, cancellations: [{
+        id: 101, sourceKey: 'ITEM_CANCEL_V1:34:12:16afbe2a-3810-43fc-a81b-b305e135db6e',
+        cancelledAt: new Date('2026-11-03T00:00:00Z'), orderStatusSnapshot: 'PENDING',
+      }],
+    });
+    expect(() => buildDailyDemandPanel([candidate], ['2026-11-02'], [7], new Date('2026-11-05T00:00:00Z')))
+      .toThrow('Cannot reconcile');
+  });
+
   it('rejects sales on unverified days inside the selected calendar', () => {
     expect(() => buildDailyDemandPanel([sale], ['2026-11-01', '2026-11-03'], [7], new Date('2026-11-05T00:00:00Z'))).toThrow('unverified date');
   });
@@ -53,7 +79,7 @@ describe('read-only daily demand extraction', () => {
         items: expect.objectContaining({
           where: { menuItemId: { in: [7] } },
           select: expect.objectContaining({
-            cancellations: { where: { source: 'ITEM_CANCEL' }, take: 1, select: { id: true } },
+            cancellations: { where: { source: 'ITEM_CANCEL' }, select: { id: true, sourceKey: true, cancelledAt: true, orderStatusSnapshot: true } },
             returnLines: expect.objectContaining({
               where: { orderReturn: { status: 'COMPLETED', completedAt: { lte: asOf } } },
             }),

@@ -1,6 +1,6 @@
 import { PrismaClient } from '@prisma/client';
 import { currentBusinessDate, resolveBusinessWindow } from '../reports/end-of-day/end-of-day.time';
-import { buildDailyDemandPanel, hasUnreconciledItemCancellation, unresolvedItemCancellationSelect, type CompletedSale } from './sales-panel';
+import { buildDailyDemandPanel, hasUnreconciledItemCancellation, itemCancellationProvenanceSelect, type CompletedSale } from './sales-panel';
 
 const MARKER = 'SYNTHETIC_FORECAST_DEMO_v1';
 const HISTORY_THROUGH = '2026-11-30';
@@ -75,7 +75,7 @@ export function buildWeeklyDemoForecast(menus: Dish[], orders: Order[], now: Dat
     const values = new Map<number, number>();
     for (const dish of verified) {
       const lines = sales.flatMap(sale => sale.items).filter(item => item.menuItemId === dish.id);
-      if (lines.some(hasUnreconciledItemCancellation)) {
+      if (sales.some(sale => sale.items.some(item => item.menuItemId === dish.id && hasUnreconciledItemCancellation(item, sale.completedAt)))) {
         hasUnreconciledCancellation = true;
         continue;
       }
@@ -118,7 +118,7 @@ export async function readWeeklyDemoForecast(now = new Date(), client = getDemoC
     client.order.findMany({
       where: { status: 'COMPLETED', notes: MARKER, code: { startsWith: 'SYN-' },
         completedAt: { gte: resolveBusinessWindow(history[0]).from, lte: cutoff } },
-      select: { code: true, completedAt: true, items: { select: { menuItemId: true, quantity: true, cancellations: unresolvedItemCancellationSelect, returnLines: {
+      select: { code: true, completedAt: true, items: { select: { id: true, orderId: true, menuItemId: true, quantity: true, cancellations: itemCancellationProvenanceSelect, returnLines: {
         where: { orderReturn: { status: 'COMPLETED', completedAt: { lte: cutoff }, note: MARKER,
           returnCode: { startsWith: 'SYN-RETURN-' } } },
         select: { quantity: true, orderReturn: { select: { status: true, completedAt: true } } },
