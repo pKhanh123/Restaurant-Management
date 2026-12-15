@@ -112,6 +112,25 @@ describe('employee schedule import/export API', () => {
     expect(await prismaTest.auditLog.count()).toBe(0);
   });
 
+  it('imports shifts before and on the last working day, but not the first day off', async () => {
+    const employee = employees[1];
+    await prismaTest.employee.update({ where: { id: employee.id }, data: { endDate: day('2026-12-20') } });
+    const eligible = await preview(xlsxFile([
+      [employee.code, 'MORNING', '2026-12-16', 'false', ''],
+      [employee.code, 'MORNING', '2026-12-20', 'false', ''],
+    ]));
+    expect(eligible.status).toBe(200);
+    expect(eligible.body.data).toMatchObject({ canCommit: true, errorRows: [] });
+    expect(eligible.body.data.validRows.map((row: { workDate: string }) => row.workDate)).toEqual(['2026-12-16', '2026-12-20']);
+    const saved = await commit(eligible.body.data.validRows);
+    expect(saved.status).toBe(201);
+    expect(await prismaTest.employeeScheduleRule.count({ where: { employeeId: employee.id } })).toBe(2);
+
+    const offDuty = await preview(xlsxFile([[employee.code, 'MORNING', '2026-12-21', 'false', '']]));
+    expect(offDuty.body.data).toMatchObject({ canCommit: false, validRows: [] });
+    expect(offDuty.body.data.errorRows[0].error).toContain('không nằm trong thời gian làm việc');
+  });
+
   it('returns row-specific diagnostics for unknown/resigned employees, shifts, invalid dates, and recurrence bounds', async () => {
     const response = await preview(csvFile([
       ['NV-MISSING', 'MORNING', '2026-10-05', 'false', ''],

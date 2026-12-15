@@ -62,7 +62,9 @@ export const DashboardScreen: React.FC = () => {
   const { fetchDailyReport, kdsOrders } = useRestaurant();
 
   const [currentDateStr, setCurrentDateStr] = useState<string>(() => formatVietnamDate(new Date()));
-  const [report, setReport] = useState<DailyReportDto | null>(null);
+  const [loadedReport, setReport] = useState<DailyReportDto | null>(null);
+  const activeRequest = React.useRef(0);
+  const report = loadedReport?.date === currentDateStr ? loadedReport : null;
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
@@ -82,13 +84,16 @@ export const DashboardScreen: React.FC = () => {
 
   const loadReport = useCallback(
     async (date: string) => {
+      const requestId = ++activeRequest.current;
       setIsLoading(true);
       setErrorMessage(null);
       const res = await fetchDailyReport(date);
+      if (activeRequest.current !== requestId) return;
       setIsLoading(false);
       if (res.success && res.report) {
         setReport(res.report);
       } else {
+        setReport(null);
         setErrorMessage(res.error || 'Không thể tải dữ liệu báo cáo');
       }
     },
@@ -141,7 +146,9 @@ export const DashboardScreen: React.FC = () => {
   const completionRate =
     totalOrdersCount > 0 ? Math.round((completedCount / totalOrdersCount) * 100) : 0;
 
-  // Payment Breakdown data for Cash & Bank Reconciliation
+  const drawer = !isLoading ? report?.cashDrawer : undefined;
+
+  // Invoice face values only. Never infer cash movements from the final payment method.
   const cashData = report?.paymentBreakdown?.cash || { count: 0, total: 0 };
   const bankData = report?.paymentBreakdown?.bankTransfer || { count: 0, total: 0 };
   const otherPaymentData = report?.paymentBreakdown?.other || { count: 0, total: 0 };
@@ -519,15 +526,52 @@ export const DashboardScreen: React.FC = () => {
               )}
             </Surface>
 
-            {/* 2. PHÂN BỔ THANH TOÁN CHỐT KÉT */}
+            {/* Chỉ giao dịch tiền mặt, độc lập với giá trị hóa đơn bên dưới. */}
+            <Surface level="raised" style={styles.sectionSurface}>
+              <View>
+                <Text accessibilityRole="header" style={[styles.sectionTitle, { color: theme.textPrimary }]}>
+                  Chốt két · Tiền mặt
+                </Text>
+                <Text style={[styles.sectionSubtitle, { color: theme.textSecondary }]}>
+                  Thu chi trong ngày của tất cả quỹ tiền mặt, chưa gồm số dư đầu ngày. Cọc chỉ tính lúc nhận, không tính lại khi trừ vào hóa đơn.
+                </Text>
+              </View>
+              {drawer ? (
+                <View testID="daily-cash-drawer" style={styles.drawerRows}>
+                  {[
+                    { label: 'Thu từ đơn hàng', amount: drawer.orderReceipts },
+                    { label: 'Nhận cọc', amount: drawer.depositReceipts },
+                    { label: 'Thu khác', amount: drawer.totalReceipts - drawer.orderReceipts - drawer.depositReceipts },
+                    { label: 'Tổng thu tiền mặt', amount: drawer.totalReceipts, strong: true },
+                    { label: 'Chi và hoàn tiền', amount: drawer.totalPayments },
+                    { label: 'Thay đổi trong két', amount: drawer.netCashFlow, strong: true }
+                  ].map(({ label, amount, strong }) => (
+                    <View key={label} style={styles.drawerRow}>
+                      <Text style={[styles.drawerLabel, strong && styles.paymentBoxTitle, { color: strong ? theme.textPrimary : theme.textSecondary }]}>
+                        {label}
+                      </Text>
+                      <Text style={[styles.drawerAmount, strong && styles.paymentBoxTitle, { color: theme.textPrimary }]}>
+                        {amount.toLocaleString('vi-VN')} đ
+                      </Text>
+                    </View>
+                  ))}
+                </View>
+              ) : (
+                <Text style={[styles.sectionSubtitle, { color: theme.textSecondary }]}>
+                  {isLoading ? 'Đang tải thu chi tiền mặt…' : 'Chưa có dữ liệu thu chi tiền mặt'}
+                </Text>
+              )}
+            </Surface>
+
+            {/* Phân bổ giá trị hóa đơn theo phương thức thanh toán trên đơn. */}
             <Surface level="raised" style={styles.sectionSurface}>
               <View style={styles.sectionHeaderRow}>
-                <View>
+                <View style={{ flex: 1 }}>
                   <Text accessibilityRole="header" style={[styles.sectionTitle, { color: theme.textPrimary }]}>
-                    Phân bổ thanh toán & Chốt két
+                    Giá trị hóa đơn theo phương thức
                   </Text>
                   <Text style={[styles.sectionSubtitle, { color: theme.textSecondary }]}>
-                    Đối chiếu tiền mặt trong két và tiền chuyển khoản ngân hàng.
+                    Tính cả cọc đã trừ vào hóa đơn. Không dùng số này để kiểm két.
                   </Text>
                 </View>
                 <AppIcon icon={CreditCard} color={brandColors.primary} size={20} />
@@ -568,7 +612,7 @@ export const DashboardScreen: React.FC = () => {
                             <AppIcon icon={ReceiptText} color={brandColors.success} size={15} />
                           </View>
                           <Text style={[styles.paymentBoxTitle, { color: theme.textPrimary }]}>
-                            Tiền mặt (Trong két)
+                            Tiền mặt
                           </Text>
                         </View>
                         <View style={[styles.rateBadge, { backgroundColor: `${brandColors.success}18` }]}>
@@ -582,12 +626,12 @@ export const DashboardScreen: React.FC = () => {
                       </Text>
                       <View style={styles.paymentMetaRow}>
                         <Text style={[styles.paymentMetaText, { color: theme.textSecondary }]}>
-                          {cashData.count} đơn · Cần kiểm đếm két
+                          {cashData.count} hóa đơn
                         </Text>
                       </View>
                     </View>
 
-                    {/* Hộp Chuyển khoản QR */}
+                    {/* Hộp Chuyển khoản */}
                     <View
                       style={[
                         styles.paymentBox,
@@ -605,7 +649,7 @@ export const DashboardScreen: React.FC = () => {
                             <AppIcon icon={QrCode} color="#2563EB" size={15} />
                           </View>
                           <Text style={[styles.paymentBoxTitle, { color: theme.textPrimary }]}>
-                            Chuyển khoản QR
+                            Chuyển khoản
                           </Text>
                         </View>
                         <View style={[styles.rateBadge, { backgroundColor: '#2563EB18' }]}>
@@ -619,11 +663,16 @@ export const DashboardScreen: React.FC = () => {
                       </Text>
                       <View style={styles.paymentMetaRow}>
                         <Text style={[styles.paymentMetaText, { color: theme.textSecondary }]}>
-                          {bankData.count} đơn · Đối soát tài khoản
+                          {bankData.count} hóa đơn
                         </Text>
                       </View>
                     </View>
                   </View>
+                  {otherPaymentData.count > 0 && (
+                    <Text style={[styles.sectionSubtitle, { color: theme.textSecondary }]}>
+                      Phương thức khác: {otherPaymentData.count} hóa đơn · {otherPaymentData.total.toLocaleString('vi-VN')} đ
+                    </Text>
+                  )}
                 </View>
               ) : (
                 <EmptyState
@@ -1365,6 +1414,16 @@ const styles = StyleSheet.create({
   },
 
   /* Payment reconciliation */
+  drawerRows: { gap: spacing.sm },
+  drawerRow: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    columnGap: spacing.sm
+  },
+  drawerLabel: { fontFamily: typography.families.body, fontSize: typography.sizes.xs },
+  drawerAmount: { fontVariant: ['tabular-nums'], fontSize: typography.sizes.xs, textAlign: 'right' },
   paymentReconcileContent: {
     gap: spacing.md
   },

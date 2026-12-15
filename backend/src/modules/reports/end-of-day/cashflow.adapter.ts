@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client';
+import type { BusinessWindow } from './end-of-day.time';
 import type { EndOfDayFilter, EndOfDayFilterOptions, EndOfDayReportQuery, NormalizedConcernResult } from './end-of-day.types';
 import { toCashflowEvent, type CashflowCandidate, type CashflowEvent } from './cashflow.registry';
 export interface CashflowBreakdown {
@@ -165,7 +166,7 @@ function canonicalSource(): Prisma.Sql {
   )`;
 }
 
-function filters(query: EndOfDayReportQuery, omitted?: EndOfDayFilter, includeSuppressed = false): Prisma.Sql {
+function filters(query: BusinessWindow & Partial<EndOfDayReportQuery>, omitted?: EndOfDayFilter, includeSuppressed = false): Prisma.Sql {
   const conditions = [Prisma.sql`occurredAt >= ${query.from}`, Prisma.sql`occurredAt < ${query.to}`];
   if (!includeSuppressed) conditions.push(Prisma.sql`suppressedNonCashReservationVoucher = 0`);
   if (omitted !== 'customerId' && query.customerId != null) conditions.push(Prisma.sql`customerId = ${query.customerId}`);
@@ -191,8 +192,26 @@ const facetColumns = {
   recordTypes: { value: Prisma.sql`sourceType`, label: Prisma.sql`sourceType` }
 };
 
-/** Read-only, seven fixed SQL reads through the supplied consistent transaction; no N+1. */
 export class CashflowReportAdapter {
+  /** One aggregate over the same deduplicated payments, deposits, refunds and posted vouchers as end-of-day. */
+  static async readDailyCash(tx: Prisma.TransactionClient, window: BusinessWindow) {
+    type DrawerRow = Record<'totalReceipts' | 'totalPayments' | 'orderReceipts' | 'depositReceipts', SqlNumber>;
+    const [row] = await tx.$queryRaw<DrawerRow[]>(Prisma.sql`${canonicalSource()}
+      SELECT ${totalsProjection},
+        COALESCE(SUM(CASE WHEN direction = 'RECEIPT' AND sourceType = 'ORDER_PAYMENT' THEN amount ELSE 0 END), 0) AS orderReceipts,
+        COALESCE(SUM(CASE WHEN direction = 'RECEIPT' AND sourceType = 'RESERVATION_DEPOSIT' THEN amount ELSE 0 END), 0) AS depositReceipts
+      FROM events ${filters(window)}
+        AND (paymentMethod = 'CASH' OR (paymentMethod IS NULL
+          AND accountId IN (SELECT id FROM FinancialAccount WHERE type = 'CASH')))`);
+    const totalReceipts = Number(row.totalReceipts);
+    const totalPayments = Number(row.totalPayments);
+    return {
+      orderReceipts: Number(row.orderReceipts), depositReceipts: Number(row.depositReceipts),
+      totalReceipts, totalPayments, netCashFlow: totalReceipts - totalPayments
+    };
+  }
+
+  /** Seven fixed SQL reads through the supplied consistent transaction; no N+1. */
   static async read(tx: Prisma.TransactionClient, query: EndOfDayReportQuery): Promise<NormalizedConcernResult<CashflowEvent, CashflowSummary>> {
     const source = canonicalSource();
     const predicate = filters(query);

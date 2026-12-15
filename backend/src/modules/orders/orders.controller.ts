@@ -6,6 +6,7 @@ import {
   createOrderSchema,
   payOrderSchema,
   rejectOrderPaymentSchema,
+  reservationOrderPaymentQuoteSchema,
   reservationOrderPaymentDeclarationSchema,
   updateOrderStatusSchema,
   voidOrderSchema
@@ -87,6 +88,16 @@ export class OrdersController {
           order: result.order
         }
       });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  static async quoteReservationOrderPayment(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const input = reservationOrderPaymentQuoteSchema.parse(req.body);
+      const result = await OrdersService.quoteReservationOrderPayment(parseInt(req.params.id, 10), input);
+      res.status(200).json({ data: result });
     } catch (error) {
       next(error);
     }

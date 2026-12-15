@@ -27,7 +27,7 @@ import { MenuItemCard } from '../pos/MenuItemCard';
 import { ModifierModal } from '../pos/ModifierModal';
 import { CustomerCartModal } from './CustomerCartModal';
 import { notificationHelper } from '../../lib/notificationHelper';
-import { declareReservationOrderPaymentApi, ReservationOrderPaymentDeclaration } from '../../api/reservations';
+import { declareReservationOrderPaymentApi, quoteReservationOrderPaymentApi, ReservationOrderPayment } from '../../api/reservations';
 
 interface Props {
   tableNumber?: number;
@@ -87,7 +87,10 @@ export const TableOrderScreen: React.FC<Props> = ({ tableNumber = 4, qrCodeToken
   } = useRestaurant();
 
   const [currentOrder, setCurrentOrder] = useState<OrderDto | null>(null);
-  const [paymentDeclaration, setPaymentDeclaration] = useState<ReservationOrderPaymentDeclaration | null>(null);
+  const [paymentQuote, setPaymentQuote] = useState<ReservationOrderPayment | null>(null);
+  const [isPaymentBusy, setIsPaymentBusy] = useState(false);
+  const paymentBusy = useRef(false);
+  const guestRevision = useRef(0);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [orderError, setOrderError] = useState<string | null>(null);
   const [isVietQRModalOpen, setIsVietQRModalOpen] = useState(false);
@@ -107,57 +110,46 @@ export const TableOrderScreen: React.FC<Props> = ({ tableNumber = 4, qrCodeToken
 
   useEffect(() => {
     let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const loadGuestTable = async () => {
-      setGuestTableError(null);
+      const revision = guestRevision.current;
       const headers = reservationAccessToken ? { 'X-Reservation-Token': reservationAccessToken } : undefined;
+      const path = qrCodeToken ? `qr/${encodeURIComponent(qrCodeToken)}` : `by-number/${tableNumber}`;
       try {
-        if (qrCodeToken) {
-          const response = await fetch(`${getApiBaseUrl()}/api/tables/qr/${encodeURIComponent(qrCodeToken)}`, { headers });
-          const json = await response.json();
-          if (!response.ok) {
-            throw new Error(json.error?.message || 'Mã QR bàn không hợp lệ');
-          }
-          if (!cancelled) {
-            setGuestTable(json.data.table);
-            setResolvedQrToken(qrCodeToken);
-          }
-        } else if (tableNumber) {
-          // Tu dong nhan dien va lay token hop le theo so ban tu server
-          const response = await fetch(`${getApiBaseUrl()}/api/tables/by-number/${tableNumber}`, { headers });
-          const json = await response.json();
-          if (!response.ok) {
-            throw new Error(json.error?.message || `Không thể tải thông tin Bàn ${tableNumber}`);
-          }
-          if (!cancelled) {
-            setGuestTable(json.data.table);
-            if (json.data.qrCodeToken) {
-              setResolvedQrToken(json.data.qrCodeToken);
-            }
-          }
+        const response = await fetch(`${getApiBaseUrl()}/api/tables/${path}`, { headers });
+        const json = await response.json();
+        if (!response.ok) throw new Error(json.error?.message || 'Không thể tải thông tin bàn');
+        if (!cancelled && revision === guestRevision.current) {
+          setGuestTableError(null);
+          setGuestTable(json.data.table);
+          setResolvedQrToken(qrCodeToken || json.data.qrCodeToken || null);
         }
       } catch (err: any) {
-        if (!cancelled) {
-          setGuestTableError(err.message || 'Không thể tải thông tin bàn');
-        }
+        if (!cancelled) setGuestTableError(err.message || 'Không thể tải thông tin bàn');
+      } finally {
+        // Guest status must be fetched with the reservation token, not the staff table list.
+        if (!cancelled && reservationAccessToken) timer = setTimeout(loadGuestTable, 4500);
       }
     };
     void loadGuestTable();
     return () => {
       cancelled = true;
+      clearTimeout(timer);
     };
   }, [qrCodeToken, tableNumber, reservationAccessToken]);
 
   const effectiveQrToken = qrCodeToken || resolvedQrToken;
-  const table = guestTable || tables.find((t) => t.tableNumber === tableNumber) || (tables.length > 0 ? tables[0] : null);
+  const table = guestTable || (!reservationAccessToken ? tables.find(t => t.tableNumber === tableNumber) || tables[0] : null);
   const tableId = table?.id;
   const displayTableNumber = table?.tableNumber ?? tableNumber;
   const allTableOrders = table?.orders || [];
   const liveOrder =
     (selectedOrderId ? allTableOrders.find((o) => o.id === selectedOrderId) : null) ||
-    currentOrder ||
-    activeTableOrder ||
-    allTableOrders[0] ||
+    (reservationAccessToken ? allTableOrders[0] : currentOrder || activeTableOrder || allTableOrders[0]) ||
     null;
+  const canPrepay = !!reservationAccessToken && liveOrder?.status === 'PENDING' &&
+    liveOrder.paymentStatus === 'UNPAID' && !liveOrder.payLaterAuthorized;
+  const showPaymentAction = !!liveOrder && (!reservationAccessToken || canPrepay);
 
   const totalTableAmount =
     allTableOrders.length > 0
@@ -187,13 +179,11 @@ export const TableOrderScreen: React.FC<Props> = ({ tableNumber = 4, qrCodeToken
   const lastNotifiedStatusKeyRef = useRef<string | null>(null);
   const isFirstMountRef = useRef<boolean>(true);
 
-  // Fallback polling dinh ky nhe nhang (4.5s) de dong bo trang thai khi dien thoai mo khoa man hinh
   useEffect(() => {
-    const interval = setInterval(() => {
-      fetchTables();
-    }, 4500);
+    if (reservationAccessToken) return;
+    const interval = setInterval(() => { void fetchTables(); }, 4500);
     return () => clearInterval(interval);
-  }, [fetchTables]);
+  }, [fetchTables, reservationAccessToken]);
 
   // Ham thong bao chuyen trang thai cho khach (dam bao moi cap orderId + status chi kich hoat 1 lan duy nhat)
   const notifyStatusTransition = useCallback((orderId: number, status: OrderStatus) => {
@@ -271,9 +261,8 @@ export const TableOrderScreen: React.FC<Props> = ({ tableNumber = 4, qrCodeToken
   }, [orderPaymentsRevision, fetchTables]);
 
   useEffect(() => {
-    if (!currentOrder || (!currentOrder.payLaterAuthorized && currentOrder.paymentStatus !== 'PAID')) return;
-    setPaymentDeclaration(null);
-  }, [currentOrder?.payLaterAuthorized, currentOrder?.paymentStatus]);
+    if (!canPrepay || liveOrder?.id !== paymentQuote?.order.id) setPaymentQuote(null);
+  }, [canPrepay, liveOrder?.id, paymentQuote?.order.id]);
 
   // Lang nghe socket cap nhat tien do don hang theo thoi gian thuc cho khach
   useEffect(() => {
@@ -336,6 +325,59 @@ export const TableOrderScreen: React.FC<Props> = ({ tableNumber = 4, qrCodeToken
     }
   };
 
+  const rememberGuestOrder = (order: OrderDto) => {
+    // An older table lookup must not roll back a just-created order or an acknowledged report.
+    guestRevision.current++;
+    setGuestTable(previous => {
+      if (!previous) return previous;
+      const orders = previous.orders || [];
+      const next = orders.some(row => row.id === order.id)
+        ? orders.map(row => row.id === order.id ? order : row)
+        : [order, ...orders];
+      return { ...previous, orders: next };
+    });
+    setCurrentOrder(order);
+    setSelectedOrderId(order.id);
+  };
+
+  const requestPrepayment = async (orderId: number, report?: ReservationOrderPayment) => {
+    if (!reservationAccessToken || paymentBusy.current) return;
+    paymentBusy.current = true;
+    setIsPaymentBusy(true);
+    setOrderError(null);
+    try {
+      const result = report
+        ? await declareReservationOrderPaymentApi(orderId, reservationAccessToken, report.amountDue)
+        : await quoteReservationOrderPaymentApi(orderId, reservationAccessToken);
+      rememberGuestOrder(result.order);
+      if (result.paymentStatus === 'UNPAID' && result.amountDue > 0) {
+        setPaymentQuote(result);
+        return;
+      }
+      setPaymentQuote(null);
+      if (result.paymentStatus === 'PAID') {
+        showToast({
+          type: 'success', title: 'Đặt món thành công!',
+          message: `Tiền cọc đã đủ thanh toán; đơn bàn ${formatTableNumber(displayTableNumber)} đã được gửi xuống bếp.`
+        });
+        if (notificationHelper.getPermissionStatus() === 'default') setIsNotifPromptModalOpen(true);
+      }
+    } catch (failure: any) {
+      setPaymentQuote(null);
+      setOrderError(failure.message || (report
+        ? 'Chưa xác nhận được thông báo. Hãy liên hệ thu ngân, không chuyển khoản lại.'
+        : 'Chưa tải được mã QR. Hãy mở lại từ đơn đã tạo.'));
+    } finally {
+      paymentBusy.current = false;
+      setIsPaymentBusy(false);
+    }
+  };
+
+  const openPayment = () => {
+    if (canPrepay && liveOrder) void requestPrepayment(liveOrder.id);
+    else if (!reservationAccessToken) setIsVietQRModalOpen(true);
+  };
+
   const handleSendToKitchen = async () => {
     if (cart.length === 0) return;
     if (!tableId) {
@@ -344,9 +386,6 @@ export const TableOrderScreen: React.FC<Props> = ({ tableNumber = 4, qrCodeToken
     }
     setIsSubmitting(true);
     setOrderError(null);
-
-    // Xin quyen thong bao trinh duyet khi khach dat mon
-    notificationHelper.requestPermission().catch(() => {});
 
     const tokenToSend = effectiveQrToken || (table as any)?.qrCodeToken || undefined;
     if (!reservationAccessToken) {
@@ -357,38 +396,12 @@ export const TableOrderScreen: React.FC<Props> = ({ tableNumber = 4, qrCodeToken
     setIsSubmitting(false);
 
     if (result.success && result.order) {
-      let order = result.order;
-      let declaration: ReservationOrderPaymentDeclaration;
-      try {
-        declaration = await declareReservationOrderPaymentApi(order.id, reservationAccessToken);
-        setPaymentDeclaration(declaration);
-        order = declaration.order;
-      } catch (failure: any) {
-        setCurrentOrder(order);
-        setOrderError(failure.message || 'Order đã tạo nhưng chưa thể khai báo thanh toán. Vui lòng nhờ thu ngân kiểm tra.');
-        setIsBrowsingMenu(false); setIsCartModalOpen(false); setOrderNotes('');
-        return;
-      }
-      setCurrentOrder(order);
-      setSelectedOrderId(result.order.id);
+      rememberGuestOrder(result.order);
       setIsBrowsingMenu(false);
       setIsCartModalOpen(false);
       setOrderNotes('');
       setAppliedVoucher(null);
-      showToast(declaration.amountDue > 0 ? {
-        type: 'info', title: 'Order đang chờ thanh toán',
-        message: `Chuyển ${formatVND(declaration.amountDue)} và chờ thu ngân xác nhận. Bếp chưa nhận order.`
-      } : {
-        type: 'success', title: 'Đặt món thành công!',
-        message: `Tiền cọc đã đủ thanh toán; order bàn ${formatTableNumber(displayTableNumber)} đã được gửi xuống bếp.`
-      });
-
-      // Sau khi dat mon thanh cong, hoi khach co muon nhan thong bao va rung chuong khong
-      if (notificationHelper.getPermissionStatus() === 'default') {
-        setTimeout(() => {
-          setIsNotifPromptModalOpen(true);
-        }, 500);
-      }
+      await requestPrepayment(result.order.id);
     } else {
       setOrderError(result.error || 'Không thể gửi đơn xuống bếp');
       showToast({
@@ -442,11 +455,12 @@ export const TableOrderScreen: React.FC<Props> = ({ tableNumber = 4, qrCodeToken
           </View>
         </View>
 
-        {liveOrder && (
+        {showPaymentAction && (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={'Thanh toán ' + formatVND(totalTableAmount)}
-            onPress={() => setIsVietQRModalOpen(true)}
+            accessibilityLabel={canPrepay ? 'Mở mã QR thanh toán' : 'Thanh toán ' + formatVND(totalTableAmount)}
+            disabled={isPaymentBusy}
+            onPress={openPayment}
             style={({ pressed }) => [
               styles.headerPayment,
               { backgroundColor: pressed ? theme.interactiveSecondaryPressed : theme.interactiveSecondary }
@@ -454,7 +468,7 @@ export const TableOrderScreen: React.FC<Props> = ({ tableNumber = 4, qrCodeToken
           >
             <AppIcon icon={CreditCard} color={theme.primary} size={18} />
             <Text style={[styles.headerPaymentText, { color: theme.primary }]}>
-              {allTableOrders.length > 1 ? `Thanh toán (${formatVND(totalTableAmount)})` : 'Thanh toán'}
+              {canPrepay ? 'Mở mã QR' : allTableOrders.length > 1 ? `Thanh toán (${formatVND(totalTableAmount)})` : 'Thanh toán'}
             </Text>
           </Pressable>
         )}
@@ -502,6 +516,14 @@ export const TableOrderScreen: React.FC<Props> = ({ tableNumber = 4, qrCodeToken
             </View>
             <StatusBadge {...orderStatusConfig(liveOrder.status)} label={orderWorkflowLabel(liveOrder.status, liveOrder.paymentStatus)} />
           </View>
+
+          {orderError && <InlineAlert title="Thông tin thanh toán" message={orderError} />}
+          {liveOrder.paymentStatus === 'WAITING_CONFIRMATION' && (
+            <InlineAlert tone="info" title="Đã báo chuyển khoản" message="Đang chờ thu ngân đối chiếu. Vui lòng không chuyển khoản lần nữa. Bếp sẽ nhận món sau khi xác nhận." />
+          )}
+          {canPrepay && !orderError && (
+            <InlineAlert tone="info" title="Chưa báo chuyển khoản" message="Mở mã QR của đơn này. Sau khi chuyển tiền, bấm “Tôi đã chuyển khoản” để báo thu ngân." />
+          )}
 
           {/* Thanh chon dot don hang khi co nhieu dot goi mon */}
           {allTableOrders.length > 1 && (
@@ -878,12 +900,15 @@ export const TableOrderScreen: React.FC<Props> = ({ tableNumber = 4, qrCodeToken
 
           <View style={styles.progressActions}>
             <Button variant="secondary" label="Gọi thêm món" icon={Plus} onPress={() => setIsBrowsingMenu(true)} />
-            <Button
-              variant="primary"
-              label={allTableOrders.length > 1 ? `Thanh toán cả bàn (${formatVND(totalTableAmount)})` : 'Thanh toán'}
-              icon={CreditCard}
-              onPress={() => setIsVietQRModalOpen(true)}
-            />
+            {showPaymentAction && (
+              <Button
+                variant="primary"
+                label={canPrepay ? 'Xem mã QR thanh toán' : allTableOrders.length > 1 ? `Thanh toán cả bàn (${formatVND(totalTableAmount)})` : 'Thanh toán'}
+                icon={CreditCard}
+                loading={isPaymentBusy}
+                onPress={openPayment}
+              />
+            )}
           </View>
         </ScrollView>
       ) : (
@@ -1107,15 +1132,22 @@ export const TableOrderScreen: React.FC<Props> = ({ tableNumber = 4, qrCodeToken
         isSubmitting={isSubmitting}
         onClose={() => setIsCartModalOpen(false)}
       />
-      <Modal visible={!!paymentDeclaration && paymentDeclaration.amountDue > 0} transparent animationType="fade" onRequestClose={() => setPaymentDeclaration(null)}>
+      <Modal visible={!!paymentQuote} transparent animationType="fade" onRequestClose={() => { if (!paymentBusy.current) setPaymentQuote(null); }}>
         <View style={[styles.paymentBackdrop, { backgroundColor: theme.overlay }]}>
           <View style={[styles.paymentModal, { backgroundColor: theme.surfaceBase, borderColor: theme.borderSubtle }]}>
-            <Text style={[styles.sectionTitle, { color: theme.textPrimary }]}>Thanh toán order {paymentDeclaration?.order.code}</Text>
-            <Text style={{ color: theme.textSecondary }}>Order chưa được chuyển xuống bếp. Chuyển khoản và nhập đúng nội dung bên dưới; nhân viên sẽ đối chiếu trước khi bếp nhận món.</Text>
-            <Text style={[styles.depositAmount, { color: theme.primary }]}>{formatVND(paymentDeclaration?.amountDue || 0)}</Text>
-            {paymentDeclaration?.paymentInstructions ? <Image source={{ uri: paymentDeclaration.paymentInstructions.qrUrl }} accessibilityLabel="Mã VietQR thanh toán order" style={styles.paymentQr} /> : <Text style={{ color: theme.textSecondary }}>Nhà hàng chưa cấu hình QR nhận tiền. Vui lòng hỏi thu ngân thông tin chuyển khoản.</Text>}
-            <Text selectable style={[styles.transferCode, { backgroundColor: theme.surfaceSunken, color: theme.textPrimary }]}>{paymentDeclaration?.transferContent}</Text>
-            <Button variant="primary" label="Đã hiểu" onPress={() => setPaymentDeclaration(null)} />
+            {paymentQuote && (
+              <ScrollView contentContainerStyle={styles.paymentBody}>
+                <Text style={[styles.sectionTitle, { color: theme.textPrimary }]}>Thanh toán order {paymentQuote.order.code}</Text>
+                <Text style={{ color: theme.textSecondary }}>Đơn chưa gửi xuống bếp. Chỉ báo thu ngân sau khi chuyển đúng số tiền và nội dung bên dưới.</Text>
+                <Text style={[styles.depositAmount, { color: theme.primary }]}>{formatVND(paymentQuote.amountDue)}</Text>
+                {paymentQuote.paymentInstructions
+                  ? <Image source={{ uri: paymentQuote.paymentInstructions.qrUrl }} accessibilityLabel="Mã VietQR thanh toán order" style={styles.paymentQr} />
+                  : <Text style={{ color: theme.textSecondary }}>Nhà hàng chưa cấu hình QR nhận tiền. Vui lòng hỏi thu ngân thông tin chuyển khoản.</Text>}
+                <Text selectable style={[styles.transferCode, { backgroundColor: theme.surfaceSunken, color: theme.textPrimary }]}>{paymentQuote.transferContent}</Text>
+                <Button variant="primary" label="Tôi đã chuyển khoản" loading={isPaymentBusy} onPress={() => void requestPrepayment(paymentQuote.order.id, paymentQuote)} />
+                <Button variant="quiet" label="Đóng" disabled={isPaymentBusy} onPress={() => setPaymentQuote(null)} />
+              </ScrollView>
+            )}
           </View>
         </View>
       </Modal>
@@ -1125,7 +1157,8 @@ export const TableOrderScreen: React.FC<Props> = ({ tableNumber = 4, qrCodeToken
 
 const styles = StyleSheet.create({
   paymentBackdrop: { alignItems: 'center', flex: 1, justifyContent: 'center', padding: spacing.md },
-  paymentModal: { alignItems: 'center', borderRadius: radii.lg, borderWidth: 1, gap: spacing.md, maxWidth: 460, padding: spacing.lg, width: '100%' },
+  paymentModal: { borderRadius: radii.lg, borderWidth: 1, maxHeight: '94%', maxWidth: 460, width: '100%' },
+  paymentBody: { alignItems: 'center', gap: spacing.md, padding: spacing.lg },
   depositAmount: { fontFamily: typography.families.bodyBold, fontSize: typography.sizes.xxl },
   paymentQr: { height: 220, width: 220 },
   transferCode: { borderRadius: radii.sm, fontFamily: typography.families.bodyBold, padding: spacing.md, textAlign: 'center', width: '100%' },

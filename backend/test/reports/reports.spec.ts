@@ -95,6 +95,73 @@ describe('Daily Reports & Analytics API (Task 13 - Module M7)', () => {
     });
   });
 
+  it('counts actual cash on the transaction day without re-counting deposit credit or a linked voucher', async () => {
+    const day = '2026-08-21';
+    const paidAt = new Date(day + 'T00:00:00+07:00');
+    const previous = new Date(paidAt.getTime() - 1);
+    const next = new Date('2026-08-22T00:00:00+07:00');
+    const customer = await prismaTest.customer.create({ data: { code: 'KH-DRAWER', name: 'Khách thử' } });
+    const reservation = await prismaTest.reservation.create({ data: {
+      customerId: customer.id, code: 'RS-DRAWER', accessToken: 'test-drawer', scheduledAt: paidAt,
+      partySize: 2, contactName: 'Khách thử', contactPhone: '01', depositAmount: 200000
+    } });
+    const order = await prismaTest.order.create({ data: {
+      code: 'HD-DRAWER', totalAmount: 500000, vatAmount: 0, finalAmount: 500000,
+      paymentStatus: 'PAID', paymentMethod: 'CASH', paidAt, createdAt: previous
+    } });
+    await prismaTest.reservationDepositTransaction.createMany({ data: [
+      { reservationId: reservation.id, type: 'DEPOSIT', status: 'SUCCESS', amount: 200000, paymentMethod: 'CASH', confirmedAt: previous },
+      { reservationId: reservation.id, type: 'APPLY_TO_BILL', status: 'SUCCESS', amount: 200000, orderId: order.id, confirmedAt: paidAt }
+    ] });
+    const payment = await prismaTest.orderPaymentTransaction.create({ data: {
+      orderId: order.id, status: 'SUCCESS', amount: 300000, paymentMethod: 'CASH', confirmedAt: paidAt
+    } });
+    const account = await prismaTest.financialAccount.findUniqueOrThrow({ where: { code: 'CASH' } });
+    const category = await prismaTest.cashFlowCategory.findUniqueOrThrow({ where: { code: 'CUSTOMER_PAYMENT' } });
+    const voucher = { accountId: account.id, categoryId: category.id, createdByUserId: (await seededUserIds()).cashier };
+    await prismaTest.cashVoucher.create({ data: {
+      ...voucher, code: 'PT-DRAWER', direction: 'RECEIPT', amount: 300000, occurredAt: paidAt,
+      sourceType: 'ORDER_PAYMENT', sourceTransactionId: payment.id, sourceKey: 'ORDER_PAYMENT:' + payment.id
+    } });
+    await prismaTest.orderPaymentTransaction.create({ data: {
+      orderId: order.id, status: 'PENDING', amount: 500000, paymentMethod: 'CASH'
+    } });
+    await prismaTest.orderReturn.create({ data: {
+      orderId: order.id, returnCode: 'TH-DRAWER', status: 'COMPLETED', totalRefundDue: 50000,
+      refundedAmount: 50000, refundMethod: 'CASH', returnedAt: paidAt, completedAt: next
+    } });
+    const getReport = async (date: string) => {
+      const response = await request(app).get('/api/reports/daily?date=' + date)
+        .set('Authorization', 'Bearer ' + adminToken).expect(200);
+      return response.body.data.report;
+    };
+    const today = await getReport(day);
+    expect(today.paymentBreakdown.cash).toEqual({ count: 1, total: 500000 });
+    expect(today.totalRevenue).toBe(500000);
+    expect(today.cashDrawer).toEqual({
+      orderReceipts: 300000, depositReceipts: 0, totalReceipts: 300000, totalPayments: 0, netCashFlow: 300000
+    });
+    expect((await getReport('2026-08-20')).cashDrawer).toMatchObject({
+      orderReceipts: 0, depositReceipts: 200000, totalReceipts: 200000, netCashFlow: 200000
+    });
+    expect((await getReport('2026-08-22')).cashDrawer).toMatchObject({
+      totalReceipts: 0, totalPayments: 50000, netCashFlow: -50000
+    });
+
+    // Same-day cash deposits count once; a bank deposit and an applied credit are not cash.
+    await prismaTest.reservationDepositTransaction.createMany({ data: [
+      { reservationId: reservation.id, type: 'DEPOSIT', status: 'SUCCESS', amount: 70000, paymentMethod: 'CASH', confirmedAt: paidAt },
+      { reservationId: reservation.id, type: 'DEPOSIT', status: 'SUCCESS', amount: 120000, paymentMethod: 'BANK_TRANSFER', confirmedAt: paidAt }
+    ] });
+    await prismaTest.cashVoucher.create({ data: {
+      ...voucher, code: 'PT-OTHER', direction: 'RECEIPT', amount: 10000, occurredAt: paidAt,
+      sourceType: 'MANUAL', sourceKey: 'MANUAL:DRAWER'
+    } });
+    expect((await getReport(day)).cashDrawer).toEqual({
+      orderReceipts: 300000, depositReceipts: 70000, totalReceipts: 380000, totalPayments: 0, netCashFlow: 380000
+    });
+  });
+
   describe('Timezone Asia/Ho_Chi_Minh & Midnight Straddling', () => {
     const reportDate = '2026-08-15';
 

@@ -41,8 +41,12 @@ export const payOrderSchema = z.object({
   financialAccountId: z.number().int().positive().nullable().optional()
 });
 
-export const reservationOrderPaymentDeclarationSchema = z.object({
+export const reservationOrderPaymentQuoteSchema = z.object({
   reservationAccessToken: z.string().trim().min(32).max(96)
+});
+
+export const reservationOrderPaymentDeclarationSchema = reservationOrderPaymentQuoteSchema.extend({
+  expectedAmount: z.number().int().positive().optional()
 });
 
 export const confirmOrderPaymentSchema = z.object({

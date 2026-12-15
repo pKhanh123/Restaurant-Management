@@ -98,6 +98,58 @@ describe('reservation order authorization and prepayment gate', () => {
     expect((await prismaTest.menuItem.findUniqueOrThrow({ where: { id: item.id } })).stockQuantity).toBe(stockBefore);
   });
 
+  it('quotes an unpaid QR order without declaring a transfer or preventing expiry', async () => {
+    const { created, item } = await createGuestOrder();
+    const order = created.body.data.order;
+    const { accessToken } = await prismaTest.reservation.findUniqueOrThrow({ where: { id: order.reservationId } });
+    const path = `/api/orders/${order.id}`;
+    const body = { reservationAccessToken: accessToken };
+    await request(app).post(`${path}/payment-quote`).send({ reservationAccessToken: 'not-a-valid-reservation-token-123456789' }).expect(404);
+    for (let i = 0; i < 2; i++) {
+      const quote = await request(app).post(`${path}/payment-quote`).send(body).expect(200);
+      expect(quote.body.data).toMatchObject({
+        paymentStatus: 'UNPAID', amountDue: order.finalAmount - 300000, transferContent: `THU ${order.code}`,
+        order: { id: order.id, paymentStatus: 'UNPAID' }
+      });
+    }
+    const queue = await request(app).get('/api/orders/payment-confirmations').set('Authorization', `Bearer ${await cashierAuth()}`);
+    expect(queue.body.data).toContainEqual(expect.objectContaining({ id: order.id, paymentStatus: 'UNPAID', paymentDeclaration: null }));
+    expect(await prismaTest.orderPaymentTransaction.count({ where: { orderId: order.id } })).toBe(0);
+    expect(await prismaTest.auditLog.count({ where: { action: 'RESERVATION_ORDER_PAYMENT_DECLARED', targetId: order.id } })).toBe(0);
+    expect(await prismaTest.reservationDepositTransaction.count({ where: { orderId: order.id } })).toBe(0);
+    expect((await prismaTest.menuItem.findUniqueOrThrow({ where: { id: item.id } })).stockQuantity).toBe(item.stockQuantity);
+
+    await prismaTest.order.update({ where: { id: order.id }, data: { createdAt: new Date(Date.now() - 65 * 60 * 1000) } });
+    expect((await OrdersService.autoCancelExpiredOrders(60)).cancelledOrderIds).toContain(order.id);
+    await request(app).post(`${path}/payment-declaration`).send(body).expect(409);
+    expect(await prismaTest.orderPaymentTransaction.count({ where: { orderId: order.id } })).toBe(0);
+  });
+
+  it('records one transfer on concurrent reports and hides the declaration after rejection', async () => {
+    const { created } = await createGuestOrder();
+    const order = created.body.data.order;
+    const { accessToken } = await prismaTest.reservation.findUniqueOrThrow({ where: { id: order.reservationId } });
+    const path = `/api/orders/${order.id}`;
+    const body = { reservationAccessToken: accessToken };
+    const expectedAmount = order.finalAmount - 300000;
+    await request(app).post(`${path}/payment-declaration`).send({ ...body, expectedAmount: expectedAmount + 1 }).expect(409);
+    expect(await prismaTest.orderPaymentTransaction.count({ where: { orderId: order.id } })).toBe(0);
+    const report = () => request(app).post(`${path}/payment-declaration`).send({ ...body, expectedAmount }).expect(200);
+    await Promise.all([report(), report()]);
+    const repeat = await request(app).post(`${path}/payment-quote`).send(body).expect(200);
+    expect(repeat.body.data).toMatchObject({ paymentStatus: 'WAITING_CONFIRMATION', amountDue: expectedAmount, paymentInstructions: null });
+    expect(await prismaTest.orderPaymentTransaction.count({ where: { orderId: order.id, status: 'PENDING' } })).toBe(1);
+    expect(await prismaTest.auditLog.count({ where: { action: 'RESERVATION_ORDER_PAYMENT_DECLARED', targetId: order.id } })).toBe(1);
+
+    const auth = `Bearer ${await cashierAuth()}`;
+    await request(app).post(`${path}/payment/reject`).set('Authorization', auth).send({ reason: 'Không có giao dịch' }).expect(200);
+    const queue = await request(app).get('/api/orders/payment-confirmations').set('Authorization', auth);
+    expect(queue.body.data).toContainEqual(expect.objectContaining({ id: order.id, paymentStatus: 'UNPAID', paymentDeclaration: null }));
+    const reopened = await request(app).post(`${path}/payment-quote`).send(body).expect(200);
+    expect(reopened.body.data.paymentStatus).toBe('UNPAID');
+    expect(await prismaTest.orderPaymentTransaction.count({ where: { orderId: order.id, status: 'PENDING' } })).toBe(1);
+  });
+
   it('shows declared reservation prepayments in a cashier-only confirmation queue without exposing guest tokens', async () => {
     const { created } = await createGuestOrder();
     const order = created.body.data.order;
@@ -128,6 +180,10 @@ describe('reservation order authorization and prepayment gate', () => {
     expect(denied.status).toBe(403);
     expect(approved.status).toBe(200);
     expect(approved.body.data).toMatchObject({ paymentStatus: 'UNPAID', payLaterAuthorized: true });
+    const { accessToken } = await prismaTest.reservation.findUniqueOrThrow({ where: { id: order.reservationId } });
+    for (const action of ['payment-quote', 'payment-declaration']) {
+      await request(app).post(`/api/orders/${order.id}/${action}`).send({ reservationAccessToken: accessToken }).expect(409);
+    }
     expect(kitchen.body.data).toContainEqual(expect.objectContaining({ id: order.id }));
     expect((await prismaTest.menuItem.findUniqueOrThrow({ where: { id: item.id } })).stockQuantity).toBe(beforeStock - 3);
     expect(await prismaTest.auditLog.count({ where: { targetType: 'Order', targetId: order.id, action: 'RESERVATION_ORDER_PAY_LATER_AUTHORIZED' } })).toBe(1);
@@ -262,10 +318,12 @@ describe('reservation order authorization and prepayment gate', () => {
     const depositOrderId = createdDepositOrder.body.data.order.id;
 
     const autoPaidRes = await request(app)
-      .post(`/api/orders/${depositOrderId}/payment-declaration`)
+      .post(`/api/orders/${depositOrderId}/payment-quote`)
       .send({ reservationAccessToken: ctx2.reservation.accessToken });
     expect(autoPaidRes.status).toBe(200);
-    expect(autoPaidRes.body.data.paymentStatus).toBe('PAID');
+    expect(autoPaidRes.body.data).toMatchObject({ paymentStatus: 'PAID', amountDue: 0, paymentInstructions: null });
+    expect(await prismaTest.orderPaymentTransaction.count({ where: { orderId: depositOrderId } })).toBe(0);
+    expect(await prismaTest.reservationDepositTransaction.count({ where: { orderId: depositOrderId, type: 'APPLY_TO_BILL' } })).toBe(1);
     expect((await prismaTest.menuItem.findUniqueOrThrow({ where: { id: cheapItem.id } })).stockQuantity).toBe(6);
 
     for (const bom of cheapBoms) {

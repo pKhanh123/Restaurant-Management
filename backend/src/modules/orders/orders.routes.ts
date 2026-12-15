@@ -43,6 +43,7 @@ ordersRouter.get('/payment-confirmations', authenticate, authorize('CASHIER', 'A
 ordersRouter.get('/', authenticate, authorize('KITCHEN', 'ADMIN'), OrdersController.getOrders);
 
 // POST /api/orders (Tao don hang: Khach tai ban qua QR hoac Nhan vien POS)
+ordersRouter.post('/:id/payment-quote', OrdersController.quoteReservationOrderPayment);
 ordersRouter.post('/:id/payment-declaration', OrdersController.declareReservationOrderPayment);
 ordersRouter.post('/:id/payment/confirm', authenticate, authorize('CASHIER', 'ADMIN'), OrdersController.confirmReservationOrderPayment);
 ordersRouter.post('/:id/payment/reject', authenticate, authorize('CASHIER', 'ADMIN'), OrdersController.rejectReservationOrderPayment);

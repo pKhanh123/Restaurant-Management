@@ -6,6 +6,7 @@ import { emitToAll } from '../../lib/socket';
 import { emitInventoryChanged } from '../inventory/inventory.events';
 import type { SalesReturnCandidateQuery, SalesReturnCreateInput, SalesReturnQuery } from './sales-return.schemas';
 import type { SalesReturnExportRow } from './sales-return.export';
+import { manualInventoryReview, planSingleLineInventoryReversal, readInventoryDecision, type InventoryReversalDecision } from './sales-return-inventory';
 import { CashbookPostingService, normalizeCashbookPersistenceError, resolveCashbookAccountForPayment } from '../cashbook/cashbook-posting.service';
 import { cashbookChangedEvent } from '../cashbook/cashbook.events';
 import { EmployeeCommissionRecognitionService } from '../employee-commissions/employee-commission.recognition.service';
@@ -24,13 +25,26 @@ function dateFilter(from?: string, to?: string): Prisma.DateTimeFilter | undefin
   return result;
 }
 
-function toDto(row: ReturnRecord) {
+async function readPersistedInventoryDecision(db: Pick<PrismaClient, 'auditLog'>, returnId: number) {
+  const audit = await db.auditLog.findFirst({
+    where: { action: 'ORDER_RETURN_COMPLETED', targetType: 'OrderReturn', targetId: returnId },
+    orderBy: { id: 'desc' },
+    select: { metadata: true }
+  });
+  const metadata = audit?.metadata;
+  return readInventoryDecision(metadata && typeof metadata === 'object' && !Array.isArray(metadata)
+    ? metadata.inventoryReversal
+    : undefined);
+}
+
+function toDto(row: ReturnRecord, inventoryReversal?: InventoryReversalDecision) {
   return {
     id: row.id, returnCode: row.returnCode, orderId: row.orderId, sourceOrderCode: row.order.code, returnedAt: row.returnedAt,
     tableNumber: row.order.table?.tableNumber ?? null, customerName: null, status: row.status,
     totalRefundDue: row.totalRefundDue, refundedAmount: row.refundedAmount, refundMethod: row.refundMethod, note: row.note,
     createdByUserId: row.createdByUserId, createdByName: row.createdByName, completedAt: row.completedAt,
     createdAt: row.createdAt, updatedAt: row.updatedAt,
+    ...(inventoryReversal ? { inventoryReversal } : {}),
     lines: row.lines.map(line => ({ id: line.id, orderItemId: line.orderItemId, menuItemId: line.menuItemId, menuItemSku: line.menuItemSku, menuItemName: line.menuItemName, quantity: line.quantity, unitPrice: line.unitPrice, lineAmount: line.lineAmount }))
   };
 }
@@ -140,10 +154,15 @@ export class SalesReturnService {
       prisma.orderReturn.count({ where }), prisma.orderReturn.findMany({ where, include: returnInclude, orderBy: [{ returnedAt: 'desc' }, { id: 'desc' }], skip: (query.page - 1) * query.pageSize, take: query.pageSize }),
       prisma.orderReturn.aggregate({ where, _sum: { totalRefundDue: true, refundedAmount: true } })
     ]);
-    return { items: rows.map(toDto), pagination: { page: query.page, pageSize: query.pageSize, totalRows, totalPages: Math.max(1, Math.ceil(totalRows / query.pageSize)) }, summary: { totalRefundDue: aggregate._sum.totalRefundDue ?? 0, totalRefunded: aggregate._sum.refundedAmount ?? 0 } };
+    return { items: rows.map(row => toDto(row)), pagination: { page: query.page, pageSize: query.pageSize, totalRows, totalPages: Math.max(1, Math.ceil(totalRows / query.pageSize)) }, summary: { totalRefundDue: aggregate._sum.totalRefundDue ?? 0, totalRefunded: aggregate._sum.refundedAmount ?? 0 } };
   }
 
-  static async detail(id: number) { const prisma = await getPrisma(); const row = await prisma.orderReturn.findUnique({ where: { id }, include: returnInclude }); if (!row) throw ApiError.notFound('Phiếu trả hàng không tồn tại'); return toDto(row); }
+  static async detail(id: number) {
+    const prisma = await getPrisma();
+    const row = await prisma.orderReturn.findUnique({ where: { id }, include: returnInclude });
+    if (!row) throw ApiError.notFound('Phiếu trả hàng không tồn tại');
+    return toDto(row, await readPersistedInventoryDecision(prisma, id));
+  }
 
   static async exportRows(query: SalesReturnQuery): Promise<SalesReturnExportRow[]> { const prisma = await getPrisma(); const where = baseWhere(query); if (query.statuses) where.status = { in: query.statuses }; const rows = await prisma.orderReturn.findMany({ where, include: returnInclude, orderBy: [{ returnedAt: 'desc' }, { id: 'desc' }] }); return rows.map(row => ({ returnCode: row.returnCode, orderCode: row.order.code, returnedAt: row.returnedAt.toISOString(), tableNumber: row.order.table?.tableNumber ?? null, customerName: null, totalRefundDue: row.totalRefundDue, refundedAmount: row.refundedAmount, status: row.status })); }
 
@@ -162,7 +181,10 @@ export class SalesReturnService {
       const replay = await tx.orderReturn.findFirst({ where: { createdByUserId: actor.id, idempotencyKey }, include: returnInclude });
       if (replay) {
         if (replay.requestDigest !== requestDigest) throw ApiError.conflict('Idempotency-Key đã được dùng cho yêu cầu trả hàng khác.', 'SALES_RETURN_IDEMPOTENCY_KEY_REUSED');
-        return { row: replay, ingredientIds: [] as number[], menuChanges: [] as Array<{ menuItemId: number; stockQuantity: number; trackStock: boolean; isAvailable: boolean }>, voucher: null, replayed: true };
+        return {
+          row: replay, ingredientIds: [] as number[], menuChanges: [] as Array<{ menuItemId: number; stockQuantity: number; trackStock: boolean; isAvailable: boolean }>,
+          voucher: null, inventoryReversal: await readPersistedInventoryDecision(tx, replay.id), replayed: true
+        };
       }
       const order = await tx.order.findUnique({ where: { id: input.orderId }, include: { items: { include: { menuItem: true } }, returns: { where: { status: OrderReturnStatus.COMPLETED }, include: { lines: true } }, table: true } });
       if (!order) throw ApiError.notFound('Hóa đơn không tồn tại');
@@ -201,23 +223,57 @@ export class SalesReturnService {
           note: input.note ?? `Hoàn tiền trả hàng ${saved.returnCode}`
         }, { id: actor.id, name: actor.name ?? null, role: actor.role });
       }
-      const bomByIngredient = new Map<number, { quantity: number; costPerUnit: number }>();
-      const boms = await tx.menuItemIngredient.findMany({ where: { menuItemId: { in: [...new Set(lines.map(line => line.menuItemId))] } }, include: { ingredient: true } });
-      for (const line of lines) for (const bom of boms.filter(row => row.menuItemId === line.menuItemId)) { const current = bomByIngredient.get(bom.ingredientId) ?? { quantity: 0, costPerUnit: bom.ingredient.costPerUnit }; current.quantity += bom.quantityRequired * line.quantity; bomByIngredient.set(bom.ingredientId, current); }
-      const ingredientIds = [...bomByIngredient.keys()].sort((a, b) => a - b);
-      if (ingredientIds.length) await tx.$queryRaw(Prisma.sql`SELECT id FROM Ingredient WHERE id IN (${Prisma.join(ingredientIds)}) ORDER BY id FOR UPDATE`);
-      for (const ingredientId of ingredientIds) { const change = bomByIngredient.get(ingredientId)!; const ingredient = await tx.ingredient.findUnique({ where: { id: ingredientId } }); if (!ingredient) continue; const cost = Math.round(change.quantity * ingredient.costPerUnit); await tx.ingredient.update({ where: { id: ingredientId }, data: { currentStock: { increment: change.quantity } } }); await tx.inventoryTransaction.create({ data: { ingredientId, orderReturnId: saved.id, type: 'SALES_RETURN', quantity: change.quantity, costAmount: cost, note: 'Trả hàng bán ' + saved.returnCode, createdByUserId: actor.id } }); }
+      // Original ledger rows carry order-level provenance only. Never infer which
+      // line consumed an ingredient in a multi-line legacy order from today's recipe.
+      let inventoryReversal = manualInventoryReview('UNATTRIBUTED_ORDER');
+      const ingredientIds: number[] = [];
+      if (order.items.length === 1) {
+        const [deductions, priorReversals] = await Promise.all([
+          tx.inventoryTransaction.findMany({
+            where: { orderId: order.id, type: 'AUTO_DEDUCT' },
+            select: { id: true, ingredientId: true, quantity: true, costAmount: true }
+          }),
+          order.returns.length ? tx.inventoryTransaction.findMany({
+            where: { orderReturnId: { in: order.returns.map(row => row.id) }, type: 'SALES_RETURN' },
+            select: { ingredientId: true, quantity: true, costAmount: true }
+          }) : []
+        ]);
+        const item = order.items[0];
+        const plan = planSingleLineInventoryReversal(
+          item.quantity, history.get(item.id)?.quantity ?? 0, lines[0].quantity, deductions, priorReversals
+        );
+        inventoryReversal = plan.decision;
+        // Sorted by ingredient ID in the planner; update only the quantities.
+        for (const adjustment of plan.adjustments) {
+          await tx.ingredient.update({
+            where: { id: adjustment.ingredientId },
+            data: { currentStock: { increment: adjustment.quantity } }
+          });
+          await tx.inventoryTransaction.create({ data: {
+            ...adjustment, orderReturnId: saved.id, type: 'SALES_RETURN',
+            note: 'Trả hàng bán ' + saved.returnCode, createdByUserId: actor.id
+          } });
+          ingredientIds.push(adjustment.ingredientId);
+        }
+      }
       const menuChanges: Array<{ menuItemId: number; stockQuantity: number; trackStock: boolean; isAvailable: boolean }> = [];
       for (const line of lines) { const menu = await tx.menuItem.findUnique({ where: { id: line.menuItemId } }); if (menu?.trackStock) { const updated = await tx.menuItem.update({ where: { id: menu.id }, data: { stockQuantity: { increment: line.quantity } }, select: { id: true, stockQuantity: true, trackStock: true, isAvailable: true } }); menuChanges.push({ menuItemId: updated.id, stockQuantity: updated.stockQuantity, trackStock: updated.trackStock, isAvailable: updated.isAvailable }); } }
-      await tx.auditLog.create({ data: { action: 'ORDER_RETURN_COMPLETED', targetType: 'OrderReturn', targetId: saved.id, actorId: actor.id, actorName: actor.name, metadata: { returnCode: saved.returnCode, orderId: order.id, totalRefundDue, lineCount: lines.length } } });
+      await tx.auditLog.create({ data: {
+        action: 'ORDER_RETURN_COMPLETED', targetType: 'OrderReturn', targetId: saved.id,
+        actorId: actor.id, actorName: actor.name,
+        metadata: { returnCode: saved.returnCode, orderId: order.id, totalRefundDue, lineCount: lines.length, inventoryReversal }
+      } });
       const commission = await EmployeeCommissionRecognitionService.reverseReturn(tx, saved.id, actor);
-      return { row: saved, ingredientIds, menuChanges, voucher, commission, replayed: false };
+      return { row: saved, ingredientIds, menuChanges, voucher, commission, inventoryReversal, replayed: false };
     }, txOptions).catch(async error => {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
         const replay = await prisma.orderReturn.findFirst({ where: { createdByUserId: actor.id, idempotencyKey }, include: returnInclude });
         if (replay) {
           if (replay.requestDigest !== requestDigest) throw ApiError.conflict('Idempotency-Key đã được dùng cho yêu cầu trả hàng khác.', 'SALES_RETURN_IDEMPOTENCY_KEY_REUSED');
-          return { row: replay, ingredientIds: [] as number[], menuChanges: [] as Array<{ menuItemId: number; stockQuantity: number; trackStock: boolean; isAvailable: boolean }>, voucher: null, commission: null, replayed: true };
+          return {
+            row: replay, ingredientIds: [] as number[], menuChanges: [] as Array<{ menuItemId: number; stockQuantity: number; trackStock: boolean; isAvailable: boolean }>,
+            voucher: null, commission: null, inventoryReversal: await readPersistedInventoryDecision(prisma, replay.id), replayed: true
+          };
         }
       }
       return normalizeCashbookPersistenceError(error);
@@ -230,6 +286,6 @@ export class SalesReturnService {
       revision: Date.now(), branchId: 1, reason: 'RETURN_REVERSED', affectedPlanIds: [], affectedEmployeeIds: [],
       affectedOrderItemIds: outcome.commission.orderItemIds, updatedAt: new Date().toISOString()
     });
-    return toDto(outcome.row);
+    return toDto(outcome.row, outcome.inventoryReversal);
   }
 }

@@ -185,7 +185,7 @@ export class EmployeeScheduleTransferService {
       const employee = employeeByCode.get(row.employeeCode);
       const shift = shiftByCode.get(row.shiftCode);
       if (!employee) { errorRows.push({ ...row, error: 'Mã nhân viên không tồn tại' }); continue; }
-      if (employee.status !== 'WORKING') { errorRows.push({ ...row, error: 'Nhân viên không còn làm việc' }); continue; }
+      if (employee.status !== 'WORKING' && !employee.endDate) { errorRows.push({ ...row, error: 'Nhân viên không còn làm việc' }); continue; }
       if (!shift) { errorRows.push({ ...row, error: 'Mã ca làm không tồn tại' }); continue; }
       if (!shift.isActive) { errorRows.push({ ...row, error: 'Ca làm đã ngừng hoạt động' }); continue; }
       if ((employee.startDate && new Date(`${row.workDate}T00:00:00.000Z`) < employee.startDate)

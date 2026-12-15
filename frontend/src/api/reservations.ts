@@ -18,7 +18,7 @@ export type PublicReservationResult = {
   scheduledAt: string; partySize: number; transferContent: string; paymentInstructions: VietQrInstructions;
   tableOrder: { tableNumber: number; qrCodeToken: string } | null;
 };
-export type ReservationOrderPaymentDeclaration = { paymentStatus: string; amountDue: number; transferContent: string; paymentInstructions: VietQrInstructions; order: OrderDto };
+export type ReservationOrderPayment = { paymentStatus: OrderDto['paymentStatus']; amountDue: number; transferContent: string; paymentInstructions: VietQrInstructions; order: OrderDto };
 export type PaymentConfirmationDto = {
   id: number; code: string; status: string; paymentStatus: string; reservationId: number; tableId: number;
   tableNumber: number | null; finalAmount: number; totalAmount: number; vatAmount: number; createdAt: string;
@@ -53,7 +53,10 @@ export const fetchReservationDetailApi = (token: string | null, id: number) => r
 export const createPublicReservationApi = (input: { name: string; phone: string; scheduledAt: string; partySize: number; note?: string }) => request<PublicReservationResult>('reservations', { method: 'POST', body: input });
 export const fetchPublicReservationApi = (accessToken: string) => request<PublicReservationResult>(`reservations/public/${encodeURIComponent(accessToken)}`);
 export const declarePublicReservationPaymentApi = (accessToken: string) => request<PublicReservationResult>(`reservations/public/${encodeURIComponent(accessToken)}/payment-declaration`, { method: 'POST', body: {} });
-export const declareReservationOrderPaymentApi = (orderId: number, accessToken: string) => request<ReservationOrderPaymentDeclaration>(`orders/${orderId}/payment-declaration`, { method: 'POST', body: { reservationAccessToken: accessToken } });
+export const quoteReservationOrderPaymentApi = (orderId: number, accessToken: string) =>
+  request<ReservationOrderPayment>(`orders/${orderId}/payment-quote`, { method: 'POST', body: { reservationAccessToken: accessToken } });
+export const declareReservationOrderPaymentApi = (orderId: number, accessToken: string, expectedAmount: number) =>
+  request<ReservationOrderPayment>(`orders/${orderId}/payment-declaration`, { method: 'POST', body: { reservationAccessToken: accessToken, expectedAmount } });
 export const requestReservationCancellationApi = (accessToken: string, reason: string) => request<PublicReservationResult>(`reservations/public/${encodeURIComponent(accessToken)}/cancellation-request`, { method: 'POST', body: { reason } });
 export const confirmReservationDepositApi = (token: string | null, id: number, amount: number, externalReference: string, financialAccountId?: number | null) => request<ReservationDto>(`reservations/${id}/deposit/confirm`, { token, method: 'POST', body: { amount, paymentMethod: 'BANK_TRANSFER', externalReference, financialAccountId } });
 export const rejectReservationDepositApi = (token: string | null, id: number, reason: string) => request<ReservationDto>(`reservations/${id}/deposit/reject`, { token, method: 'POST', body: { reason } });

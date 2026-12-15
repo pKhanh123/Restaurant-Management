@@ -44,6 +44,9 @@ describe('Sales returns API', () => {
       }, include: { items: true }
     });
     orderId = order.id; orderItemId = order.items[0].id;
+    await prismaTest.inventoryTransaction.create({ data: {
+      orderId, ingredientId, type: 'AUTO_DEDUCT', quantity: -2, costAmount: 40000
+    } });
   });
 
   it('lists eligible paid orders and creates a partial return atomically', async () => {
@@ -60,6 +63,53 @@ describe('Sales returns API', () => {
     expect((await prismaTest.menuItem.findUniqueOrThrow({ where: { id: menuItemId } })).stockQuantity).toBe(4);
     expect(await prismaTest.inventoryTransaction.count({ where: { orderReturnId: created.body.data.id, type: 'SALES_RETURN' } })).toBe(1);
     expect(await prismaTest.auditLog.count({ where: { action: 'ORDER_RETURN_COMPLETED', targetId: created.body.data.id } })).toBe(1);
+  });
+
+  it('restores the original ingredient and cost after the recipe and prices change', async () => {
+    const replacement = await prismaTest.ingredient.create({ data: {
+      sku: 'RETURN-REPLACEMENT', name: 'Nguyên liệu thay thế', unit: 'phần', currentStock: 10, costPerUnit: 8000
+    } });
+    await prismaTest.menuItemIngredient.deleteMany({ where: { menuItemId } });
+    await prismaTest.menuItemIngredient.create({ data: {
+      menuItemId, ingredientId: replacement.id, quantityRequired: 2
+    } });
+    await prismaTest.ingredient.update({ where: { id: ingredientId }, data: { costPerUnit: 35000 } });
+
+    const response = await postReturn({ orderId, lines: [{ orderItemId, quantity: 1 }] }, 'return-original-ledger');
+    expect(response.status).toBe(201);
+    expect(response.body.data).toMatchObject({
+      refundedAmount: 54000, inventoryReversal: { status: 'APPLIED' }
+    });
+    expect(await prismaTest.ingredient.findUniqueOrThrow({ where: { id: ingredientId } }))
+      .toMatchObject({ currentStock: 9, costPerUnit: 35000 });
+    expect((await prismaTest.ingredient.findUniqueOrThrow({ where: { id: replacement.id } })).currentStock).toBe(10);
+    expect(await prismaTest.inventoryTransaction.findMany({
+      where: { orderReturnId: response.body.data.id, type: 'SALES_RETURN' }
+    })).toMatchObject([{ ingredientId, quantity: 1, costAmount: 20000 }]);
+  });
+
+  it('posts the financial refund without guessing raw stock for a multi-line legacy order', async () => {
+    await prismaTest.orderItem.create({ data: { orderId, menuItemId, quantity: 1, unitPrice: 50000, subtotal: 50000 } });
+    await prismaTest.order.update({ where: { id: orderId }, data: {
+      totalAmount: 150000, vatAmount: 12000, finalAmount: 162000
+    } });
+    const input = { orderId, lines: [{ orderItemId, quantity: 1 }], refundMethod: 'CASH' };
+    const response = await postReturn(input, 'return-manual-reconciliation');
+    expect(response.status).toBe(201);
+    expect(response.body.data).toMatchObject({
+      refundedAmount: 54000, inventoryReversal: { status: 'MANUAL_REVIEW', reason: 'UNATTRIBUTED_ORDER' }
+    });
+    expect((await prismaTest.ingredient.findUniqueOrThrow({ where: { id: ingredientId } })).currentStock).toBe(8);
+    expect((await prismaTest.menuItem.findUniqueOrThrow({ where: { id: menuItemId } })).stockQuantity).toBe(4);
+    expect(await prismaTest.inventoryTransaction.count({ where: { orderReturnId: response.body.data.id } })).toBe(0);
+    const audit = await prismaTest.auditLog.findFirstOrThrow({
+      where: { targetType: 'OrderReturn', targetId: response.body.data.id, action: 'ORDER_RETURN_COMPLETED' }
+    });
+    expect(audit.metadata).toMatchObject({ inventoryReversal: response.body.data.inventoryReversal });
+    const retry = await postReturn(input, 'return-manual-reconciliation');
+    const detail = await request(app).get(root + '/' + response.body.data.id).set(auth());
+    expect(retry.body.data.inventoryReversal).toEqual(response.body.data.inventoryReversal);
+    expect(detail.body.data.inventoryReversal).toEqual(response.body.data.inventoryReversal);
   });
 
   it('returns proportional net invoice value, excluding delivery and reconciling rounding', async () => {

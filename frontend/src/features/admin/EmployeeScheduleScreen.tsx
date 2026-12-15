@@ -65,8 +65,9 @@ export const EmployeeScheduleScreen: React.FC<EmployeeScheduleScreenProps> = ({ 
   const { theme } = useTheme();
   const { token } = useAuth();
   const { employeeSchedulesRevision, employeeSettingsRevision } = useRestaurant();
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
   const compact = width < 820;
+  const scrollLayout = compact || height < 740;
   const [weekStart, setWeekStart] = useState(() => getMondayWeekStart(initialWeekStart ?? getBusinessDate()));
   const [searchText, setSearchText] = useState('');
   const [search, setSearch] = useState('');
@@ -166,7 +167,80 @@ export const EmployeeScheduleScreen: React.FC<EmployeeScheduleScreenProps> = ({ 
     <Button testID="schedule-export-xlsx" variant="quiet" label={compact ? 'Excel' : 'Xuất file'} icon={FileSpreadsheet} onPress={() => void exportWeek('xlsx')} />
   </View>;
 
-  return <View testID="employee-schedule-screen" style={[styles.container, { backgroundColor: theme.surfaceCanvas }]}>
+  const grid = <View style={styles.gridContent}>
+    <View testID="schedule-fixed-employee-column" style={[styles.fixedEmployeeColumn, { backgroundColor: theme.surfaceBase }]}>
+      <View style={[styles.gridHeader, styles.employeeHeading, { backgroundColor: theme.surfaceSunken, borderBottomColor: theme.borderSubtle, borderRightColor: theme.borderSubtle }]}>
+        <Text style={[styles.columnHeader, { color: theme.textPrimary }]}>Nhân viên</Text>
+      </View>
+      {data?.employees.map(employee => <View key={employee.id} testID={`schedule-employee-name-${employee.id}`} style={[styles.employeeCell, styles.employeeNameRow, { height: getScheduleEmployeeRowHeight(employee, days, selection, businessToday), backgroundColor: theme.surfaceBase, borderBottomColor: theme.borderSubtle, borderRightColor: theme.borderSubtle }]}>
+        <Text style={[styles.employeeName, { color: theme.textPrimary }]} numberOfLines={1}>{employee.name}</Text>
+        <Text style={[styles.employeeCode, { color: theme.textSecondary }]}>{employee.code}</Text>
+        {employee.department && <Text style={[styles.employeeDepartment, { color: theme.textSecondary }]} numberOfLines={1}>{employee.department.name}</Text>}
+      </View>)}
+    </View>
+    <ScrollView testID="schedule-days-scroll" horizontal style={styles.dayGridScroll} showsHorizontalScrollIndicator contentContainerStyle={{ minWidth: compact ? 7 * 146 + 170 : 7 * 150 + 170 }}>
+      <View>
+        <View style={[styles.gridHeader, { backgroundColor: theme.surfaceSunken, borderBottomColor: theme.borderSubtle }]}>
+          {days.map(day => {
+            const calendarDay = data?.calendarDays.find(item => item.date === day.date);
+            const calendarLabels = [
+              ...(calendarDay && !calendarDay.isWorkingDay ? ['Ngày không làm việc'] : []),
+              ...(calendarDay?.holidays.map(holiday => holiday.name) ?? [])
+            ];
+            return <View key={day.date} style={[styles.dayHeading, day.isToday && { backgroundColor: theme.interactiveSecondary }, { borderRightColor: theme.borderSubtle }]}>
+              <Text style={[styles.dayLabel, { color: day.isToday ? theme.primary : theme.textSecondary }]}>{day.label}</Text>
+              <Text style={[styles.dayNumber, { color: day.isToday ? theme.primary : theme.textPrimary }]}>{day.dayNumber}</Text>
+              {calendarLabels.length > 0 && <View
+                testID={`schedule-calendar-marker-${day.date}`}
+                accessibilityLabel={calendarLabels.join(', ')}
+                style={[styles.calendarMarker, { backgroundColor: theme.interactiveSecondary }]}
+              >
+                <Text numberOfLines={1} style={[styles.calendarMarkerText, { color: theme.primary }]}>{calendarLabels.join(' · ')}</Text>
+              </View>}
+            </View>;
+          })}
+          <View style={[styles.compensationHeading, { borderLeftColor: theme.borderSubtle }]}><Text style={[styles.columnHeader, { color: theme.textPrimary }]}>Lương dự kiến</Text></View>
+        </View>
+        {data?.employees.map(employee => <View key={employee.id} testID={`schedule-calendar-row-${employee.id}`} style={[styles.employeeRow, { height: getScheduleEmployeeRowHeight(employee, days, selection, businessToday), backgroundColor: theme.surfaceBase, borderBottomColor: theme.borderSubtle }]}>
+          {days.map(day => {
+            const cellOccurrences = employee.occurrences.filter(occurrence => occurrence.workDate === day.date);
+            const isSelected = selection?.employeeId === employee.id && selection.workDate === day.date;
+            const isPast = isScheduleDateInPast(day.date, businessToday);
+            return <Pressable
+              key={day.date} testID={`schedule-cell-${employee.id}-${day.date}`}
+              accessibilityRole="button" accessibilityLabel={`${employee.name}, ${day.label} ${day.dayNumber}`}
+              accessibilityState={{ disabled: isPast }} disabled={isPast}
+              onPress={() => { setSelection({ employeeId: employee.id, workDate: day.date }); setEditingOccurrence(undefined); }}
+              style={[styles.scheduleCell, { height: getScheduleEmployeeRowHeight(employee, days, selection, businessToday), backgroundColor: isSelected ? theme.interactiveSecondary : theme.surfaceBase, borderRightColor: theme.borderSubtle, opacity: isPast ? 0.8 : 1 }]}
+            >
+              {cellOccurrences.map(occurrence => {
+                const model = toScheduleCellModel(occurrence);
+                const tone = shiftTone(occurrence, theme.mode);
+                const cardStyle = [styles.shiftBlock, { backgroundColor: tone.backgroundColor, borderColor: tone.borderColor }];
+                const contents = <>
+                  <Text style={[styles.shiftBlockTitle, { color: tone.color }]} numberOfLines={1}>{model.title}</Text>
+                  <Text style={[styles.shiftBlockTime, { color: tone.color }]}>{model.time}</Text>
+                  <Text style={[styles.recurrence, { color: tone.color }]}>{model.recurrenceLabel}</Text>
+                </>;
+                if (isScheduleDateInPast(occurrence.workDate, businessToday)) {
+                  return <View key={model.key} testID={`schedule-occurrence-${occurrence.ruleId}-${occurrence.workDate}`} style={cardStyle}>{contents}</View>;
+                }
+                return <Pressable key={model.key} testID={`schedule-occurrence-${occurrence.ruleId}-${occurrence.workDate}`} accessibilityRole="button" accessibilityLabel={`Sửa ${model.title}, ${model.time}`} onPress={() => openEdit(occurrence)} style={cardStyle}>{contents}</Pressable>;
+              })}
+              {isSelected && !isPast && <Pressable testID="schedule-add-cell-button" accessibilityRole="button" onPress={() => openAdd({ employeeId: employee.id, workDate: day.date })} style={[styles.addCellButton, { borderColor: theme.primary, backgroundColor: theme.surfaceBase }]}>
+                <Text style={[styles.addCellText, { color: theme.primary }]}>+ Thêm lịch</Text>
+              </Pressable>}
+            </Pressable>;
+          })}
+          <View style={[styles.compensationCell, { borderLeftColor: theme.borderSubtle }]}>
+            <Text style={[styles.compensationText, { color: theme.textPrimary }]} numberOfLines={2}>{formatCompensationProjection(employee.compensation)}</Text>
+          </View>
+        </View>)}
+      </View>
+    </ScrollView>
+  </View>;
+
+  const content = <>
     <View style={[styles.pageHeader, compact && styles.pageHeaderCompact]}>
       <ScreenHeader title="Lịch làm việc" description="Phân ca theo nhân viên và theo tuần." actions={compact ? undefined : headerActions} />
     </View>
@@ -192,81 +266,8 @@ export const EmployeeScheduleScreen: React.FC<EmployeeScheduleScreenProps> = ({ 
     {loading && <View style={styles.loadingRow}><ActivityIndicator color={theme.primary} /><Text style={{ color: theme.textSecondary }}>Đang tải lịch…</Text></View>}
     {!loading && scheduleState.kind === 'empty' && <EmptyState title="Chưa có nhân viên" description="Thêm hồ sơ nhân viên để bắt đầu xếp lịch." testID="schedule-empty" />}
 
-    <View style={[styles.gridFrame, { backgroundColor: theme.surfaceBase }]}>
-      <ScrollView style={styles.gridVertical} showsVerticalScrollIndicator>
-        <View style={styles.gridContent}>
-          <View testID="schedule-fixed-employee-column" style={[styles.fixedEmployeeColumn, { backgroundColor: theme.surfaceBase }]}>
-            <View style={[styles.gridHeader, styles.employeeHeading, { backgroundColor: theme.surfaceSunken, borderBottomColor: theme.borderSubtle, borderRightColor: theme.borderSubtle }]}>
-              <Text style={[styles.columnHeader, { color: theme.textPrimary }]}>Nhân viên</Text>
-            </View>
-            {data?.employees.map(employee => <View key={employee.id} testID={`schedule-employee-name-${employee.id}`} style={[styles.employeeCell, styles.employeeNameRow, { height: getScheduleEmployeeRowHeight(employee, days, selection, businessToday), backgroundColor: theme.surfaceBase, borderBottomColor: theme.borderSubtle, borderRightColor: theme.borderSubtle }]}>
-              <Text style={[styles.employeeName, { color: theme.textPrimary }]} numberOfLines={1}>{employee.name}</Text>
-              <Text style={[styles.employeeCode, { color: theme.textSecondary }]}>{employee.code}</Text>
-              {employee.department && <Text style={[styles.employeeDepartment, { color: theme.textSecondary }]} numberOfLines={1}>{employee.department.name}</Text>}
-            </View>)}
-          </View>
-          <ScrollView testID="schedule-days-scroll" horizontal style={styles.dayGridScroll} showsHorizontalScrollIndicator contentContainerStyle={{ minWidth: compact ? 7 * 146 + 170 : 7 * 150 + 170 }}>
-            <View>
-              <View style={[styles.gridHeader, { backgroundColor: theme.surfaceSunken, borderBottomColor: theme.borderSubtle }]}>
-                {days.map(day => {
-                  const calendarDay = data?.calendarDays.find(item => item.date === day.date);
-                  const calendarLabels = [
-                    ...(calendarDay && !calendarDay.isWorkingDay ? ['Ngày không làm việc'] : []),
-                    ...(calendarDay?.holidays.map(holiday => holiday.name) ?? [])
-                  ];
-                  return <View key={day.date} style={[styles.dayHeading, day.isToday && { backgroundColor: theme.interactiveSecondary }, { borderRightColor: theme.borderSubtle }]}>
-                    <Text style={[styles.dayLabel, { color: day.isToday ? theme.primary : theme.textSecondary }]}>{day.label}</Text>
-                    <Text style={[styles.dayNumber, { color: day.isToday ? theme.primary : theme.textPrimary }]}>{day.dayNumber}</Text>
-                    {calendarLabels.length > 0 && <View
-                      testID={`schedule-calendar-marker-${day.date}`}
-                      accessibilityLabel={calendarLabels.join(', ')}
-                      style={[styles.calendarMarker, { backgroundColor: theme.interactiveSecondary }]}
-                    >
-                      <Text numberOfLines={1} style={[styles.calendarMarkerText, { color: theme.primary }]}>{calendarLabels.join(' · ')}</Text>
-                    </View>}
-                  </View>;
-                })}
-                <View style={[styles.compensationHeading, { borderLeftColor: theme.borderSubtle }]}><Text style={[styles.columnHeader, { color: theme.textPrimary }]}>Lương dự kiến</Text></View>
-              </View>
-              {data?.employees.map(employee => <View key={employee.id} testID={`schedule-calendar-row-${employee.id}`} style={[styles.employeeRow, { height: getScheduleEmployeeRowHeight(employee, days, selection, businessToday), backgroundColor: theme.surfaceBase, borderBottomColor: theme.borderSubtle }]}>
-                {days.map(day => {
-                  const cellOccurrences = employee.occurrences.filter(occurrence => occurrence.workDate === day.date);
-                  const isSelected = selection?.employeeId === employee.id && selection.workDate === day.date;
-                  const isPast = isScheduleDateInPast(day.date, businessToday);
-                  return <Pressable
-                    key={day.date} testID={`schedule-cell-${employee.id}-${day.date}`}
-                    accessibilityRole="button" accessibilityLabel={`${employee.name}, ${day.label} ${day.dayNumber}`}
-                    accessibilityState={{ disabled: isPast }} disabled={isPast}
-                    onPress={() => { setSelection({ employeeId: employee.id, workDate: day.date }); setEditingOccurrence(undefined); }}
-                    style={[styles.scheduleCell, { height: getScheduleEmployeeRowHeight(employee, days, selection, businessToday), backgroundColor: isSelected ? theme.interactiveSecondary : theme.surfaceBase, borderRightColor: theme.borderSubtle, opacity: isPast ? 0.8 : 1 }]}
-                  >
-                    {cellOccurrences.map(occurrence => {
-                      const model = toScheduleCellModel(occurrence);
-                      const tone = shiftTone(occurrence, theme.mode);
-                      const cardStyle = [styles.shiftBlock, { backgroundColor: tone.backgroundColor, borderColor: tone.borderColor }];
-                      const contents = <>
-                        <Text style={[styles.shiftBlockTitle, { color: tone.color }]} numberOfLines={1}>{model.title}</Text>
-                        <Text style={[styles.shiftBlockTime, { color: tone.color }]}>{model.time}</Text>
-                        <Text style={[styles.recurrence, { color: tone.color }]}>{model.recurrenceLabel}</Text>
-                      </>;
-                      if (isScheduleDateInPast(occurrence.workDate, businessToday)) {
-                        return <View key={model.key} testID={`schedule-occurrence-${occurrence.ruleId}-${occurrence.workDate}`} style={cardStyle}>{contents}</View>;
-                      }
-                      return <Pressable key={model.key} testID={`schedule-occurrence-${occurrence.ruleId}-${occurrence.workDate}`} accessibilityRole="button" accessibilityLabel={`Sửa ${model.title}, ${model.time}`} onPress={() => openEdit(occurrence)} style={cardStyle}>{contents}</Pressable>;
-                    })}
-                    {isSelected && !isPast && <Pressable testID="schedule-add-cell-button" accessibilityRole="button" onPress={() => openAdd({ employeeId: employee.id, workDate: day.date })} style={[styles.addCellButton, { borderColor: theme.primary, backgroundColor: theme.surfaceBase }]}>
-                      <Text style={[styles.addCellText, { color: theme.primary }]}>+ Thêm lịch</Text>
-                    </Pressable>}
-                  </Pressable>;
-                })}
-                <View style={[styles.compensationCell, { borderLeftColor: theme.borderSubtle }]}>
-                  <Text style={[styles.compensationText, { color: theme.textPrimary }]} numberOfLines={2}>{formatCompensationProjection(employee.compensation)}</Text>
-                </View>
-              </View>)}
-            </View>
-          </ScrollView>
-        </View>
-      </ScrollView>
+    <View style={[styles.gridFrame, scrollLayout && styles.gridFrameInFlow, { backgroundColor: theme.surfaceBase }]}>
+      {scrollLayout ? grid : <ScrollView style={styles.gridVertical} showsVerticalScrollIndicator>{grid}</ScrollView>}
     </View>
 
     <View style={[styles.pager, { borderTopColor: theme.borderSubtle }]}>
@@ -278,6 +279,10 @@ export const EmployeeScheduleScreen: React.FC<EmployeeScheduleScreenProps> = ({ 
       </View>
     </View>
 
+  </>;
+
+  return <View testID="employee-schedule-screen" style={[styles.container, { backgroundColor: theme.surfaceCanvas }]}>
+    {scrollLayout ? <ScrollView style={styles.container}>{content}</ScrollView> : content}
     {scheduleModalOpen && selection && <EmployeeScheduleModal
       visible workDate={selection.workDate} employeeId={selection.employeeId} employees={data?.employees ?? []} shifts={shifts}
       occurrence={editingOccurrence} onClose={closeScheduleModal} onSaved={handleSaved}
@@ -312,6 +317,7 @@ const styles = StyleSheet.create({
   alertWrap: { paddingHorizontal: spacing.lg },
   loadingRow: { alignItems: 'center', flexDirection: 'row', gap: spacing.sm, paddingHorizontal: spacing.lg, paddingVertical: spacing.sm },
   gridFrame: { flex: 1, marginHorizontal: spacing.lg, minHeight: 240, overflow: 'hidden' },
+  gridFrameInFlow: { flexGrow: 0, flexShrink: 0, flexBasis: 'auto' },
   gridVertical: { flex: 1 },
   gridContent: { flexDirection: 'row', alignItems: 'stretch', minHeight: 0 },
   fixedEmployeeColumn: { width: 190, zIndex: 1 },

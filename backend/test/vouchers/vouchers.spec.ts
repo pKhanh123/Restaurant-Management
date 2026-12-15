@@ -322,6 +322,82 @@ describe('Voucher & Coupon Engine (Phase 10 - Slice 10.2)', () => {
     expect(restoredVoucher.usedCount).toBe(initialUsedCount);
   });
 
+  const voucherRegressionFixture = (code: string, extra: Partial<{ minOrderValue: number; discountValue: number; maxDiscount: number; usageLimit: number; discountType: 'PERCENTAGE' | 'FIXED_AMOUNT' }> = {}) =>
+    prismaTest.voucher.create({ data: {
+      code, title: code, discountType: 'PERCENTAGE', discountValue: 10, usageLimit: 10,
+      startDate: new Date(Date.now() - 3600000), endDate: new Date(Date.now() + 86400000),
+      ...extra
+    } });
+
+  const orderWithVoucher = (code: string, menuItemId: number, idempotencyKey?: string) => request(app)
+    .post('/api/orders').set('Authorization', `Bearer ${cashierToken}`)
+    .send({ orderType: 'TAKE_AWAY', voucherCode: code, idempotencyKey, items: [{ menuItemId, quantity: 1 }] });
+
+  it('applies voucher minimum, rate and cap to the final price-list subtotal', async () => {
+    const category = await prismaTest.category.findFirstOrThrow();
+    const item = await prismaTest.menuItem.create({ data: {
+      sku: 'VOUCHER-PRICE-REGRESSION', name: 'Món thử bảng giá', categoryId: category.id, basePrice: 100000
+    } });
+    const general = await prismaTest.priceList.findUniqueOrThrow({ where: { code: 'GENERAL' } });
+    await prismaTest.priceListItem.create({ data: { priceListId: general.id, menuItemId: item.id, salePrice: 60000 } });
+    const minimum = await voucherRegressionFixture('VOUCHER-PRICE-MIN', { minOrderValue: 80000 });
+    const percentage = await voucherRegressionFixture('VOUCHER-PRICE-PCT');
+    const capped = await voucherRegressionFixture('VOUCHER-PRICE-CAP', { maxDiscount: 5500 });
+    const fixed = await voucherRegressionFixture('VOUCHER-PRICE-FIXED', { discountType: 'FIXED_AMOUNT', discountValue: 80000 });
+
+    const rejected = await orderWithVoucher(minimum.code, item.id);
+    expect(rejected.status).toBe(400);
+    expect(rejected.body.error.code).toBe('MIN_ORDER_VALUE_NOT_MET');
+    expect(await prismaTest.order.count({ where: { voucherId: minimum.id } })).toBe(0);
+    expect(await prismaTest.voucher.findUniqueOrThrow({ where: { id: minimum.id } })).toMatchObject({ usedCount: 0 });
+
+    for (const [voucher, discount, vat, finalAmount] of [
+      [percentage, 6000, 4320, 58320], [capped, 5500, 4360, 58860], [fixed, 60000, 0, 0],
+    ] as const) {
+      const result = await orderWithVoucher(voucher.code, item.id);
+      expect(result.status).toBe(201);
+      expect(result.body.data.order).toMatchObject({ totalAmount: 60000, discountAmount: discount, vatAmount: vat, finalAmount });
+      expect(result.body.data.order.items[0]).toMatchObject({ unitPrice: 60000 });
+    }
+  });
+
+  it('replays a concurrent request for the same single-use voucher without consuming another slot', async () => {
+    const voucher = await voucherRegressionFixture('VOUCHER-IDEMPOTENT', { usageLimit: 1 });
+    const results = await Promise.all([
+      orderWithVoucher(voucher.code, testMenuItem.id, 'voucher-idempotent-price'),
+      orderWithVoucher(voucher.code, testMenuItem.id, 'voucher-idempotent-price'),
+    ]);
+    expect(results.map(result => result.status).sort()).toEqual([200, 201]);
+    expect(results[0].body.data.order.id).toBe(results[1].body.data.order.id);
+    expect(await prismaTest.voucher.findUniqueOrThrow({ where: { id: voucher.id } })).toMatchObject({ usedCount: 1 });
+  });
+
+  it('restores exactly one slot per expired unpaid order and keeps slots for paid or unconfirmed transfers', async () => {
+    const expiredVoucher = await voucherRegressionFixture('VOUCHER-EXPIRE', { usageLimit: 1 });
+    const heldVoucher = await voucherRegressionFixture('VOUCHER-HELD', { usageLimit: 2 });
+    const expired = await orderWithVoucher(expiredVoucher.code, testMenuItem.id);
+    const paid = await orderWithVoucher(heldVoucher.code, testMenuItem.id);
+    const waiting = await orderWithVoucher(heldVoucher.code, testMenuItem.id);
+    for (const response of [expired, paid, waiting]) expect(response.status).toBe(201);
+    const expiredId = expired.body.data.order.id;
+    const paidId = paid.body.data.order.id;
+    const waitingId = waiting.body.data.order.id;
+    const old = new Date(Date.now() - 120 * 60 * 1000);
+    await prismaTest.order.update({ where: { id: expiredId }, data: { createdAt: old } });
+    await prismaTest.order.update({ where: { id: paidId }, data: { createdAt: old, paymentStatus: 'PAID', paidAt: old } });
+    await prismaTest.order.update({ where: { id: waitingId }, data: { createdAt: old, paymentStatus: 'WAITING_CONFIRMATION' } });
+
+    const runs = await Promise.all([OrdersService.autoCancelExpiredOrders(60), OrdersService.autoCancelExpiredOrders(60)]);
+    expect(runs.flatMap(run => run.cancelledOrderIds)).toEqual([expiredId]);
+    expect(await prismaTest.voucher.findUniqueOrThrow({ where: { id: expiredVoucher.id } })).toMatchObject({ usedCount: 0 });
+    expect(await prismaTest.voucher.findUniqueOrThrow({ where: { id: heldVoucher.id } })).toMatchObject({ usedCount: 2 });
+    expect(await prismaTest.order.findUniqueOrThrow({ where: { id: paidId } })).toMatchObject({ paymentStatus: 'PAID' });
+    expect(await prismaTest.order.findUniqueOrThrow({ where: { id: waitingId } })).toMatchObject({ paymentStatus: 'WAITING_CONFIRMATION' });
+    const replacement = await orderWithVoucher(expiredVoucher.code, testMenuItem.id);
+    expect(replacement.status).toBe(201);
+    expect(await prismaTest.voucher.findUniqueOrThrow({ where: { id: expiredVoucher.id } })).toMatchObject({ usedCount: 1 });
+  });
+
   it('enforces rate limit of 10 requests per minute on POST /api/vouchers/validate', async () => {
     resetVoucherRateLimit();
 

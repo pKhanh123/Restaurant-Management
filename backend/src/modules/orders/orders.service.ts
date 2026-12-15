@@ -303,7 +303,6 @@ export class OrdersService {
     const dbItemMap = new Map(dbMenuItems.map((item) => [item.id, item]));
 
     // 4. Validate tung mon an, tinh tien va tao orderItemsData
-    let totalAmount = 0;
     const orderItemsData: any[] = [];
 
     for (const itemInput of input.items) {
@@ -368,44 +367,18 @@ export class OrdersService {
         }
       }
 
-      // Tinh gia tien chinh xac tu snapshot da xac thuc voi DB
-      const modifierDelta = selectedMods.reduce((sum, mod) => sum + mod.priceDelta, 0);
-      const unitPrice = dbItem.basePrice + modifierDelta;
-      const subtotal = unitPrice * itemInput.quantity;
-      totalAmount += subtotal;
-
       orderItemsData.push({
         menuItemId: dbItem.id,
         quantity: itemInput.quantity,
-        unitPrice,
-        subtotal,
         commissionEmployeeId: createdByUserId === undefined ? null : (itemInput.commissionEmployeeId ?? null),
         selectedModifiersJson: selectedMods.length > 0 ? selectedMods : null,
         notes: itemInput.notes
       });
     }
 
-    // 5. Xu ly Voucher khuyen mai neu co
-    let voucherDiscount = 0;
-    let appliedVoucherId: number | null = null;
-    let appliedVoucherCode: string | null = null;
-
-    if (input.voucherCode) {
-      const voucherCalc = await VouchersService.validateVoucher(input.voucherCode, totalAmount);
-      voucherDiscount = voucherCalc.discountAmount;
-      appliedVoucherId = voucherCalc.voucherId;
-      appliedVoucherCode = voucherCalc.code;
-    }
-
-    // Tinh toan thue VAT 8% tren so tien sau khi tru khuyen mai (800 BPS)
-    const taxableAmount = Math.max(0, totalAmount - voucherDiscount);
-    let vatAmount = Math.round(taxableAmount * 0.08);
-    let finalAmount = taxableAmount + vatAmount + deliveryFee;
-
     // 6. Tao ma don hang duy nhat CRISPY-YYYYMMDD-XXXX
     const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
     // Each attempt is an entire transaction: losing a code collision must not reserve stock or vouchers.
-    let resolvedPriceListId: number | null = null;
     let transactionResult: { order: any; isDuplicate: boolean; stockChanges: MenuStockChange[]; awaitingPayment?: boolean };
     const createWithCode = (code: string) => prisma.$transaction(async (tx) => {
         const commissionEmployeeIds = [...new Set(orderItemsData
@@ -465,7 +438,7 @@ export class OrdersService {
           ? await PriceListService.resolveEffectivePrices(tx, menuItemIdsForPricing, { priceListId: customerGroupPriceList.id })
           : new Map();
         let usedGroupPrice = false;
-        resolvedPriceListId = generalPriceList?.id ?? null;
+        let resolvedPriceListId = generalPriceList?.id ?? null;
         for (let index = 0; index < input.items.length; index += 1) {
           const itemInput = input.items[index];
           const groupPrice = customerGroupPrices.get(itemInput.menuItemId);
@@ -481,10 +454,7 @@ export class OrdersService {
           orderItemsData[index].subtotal = unitPrice * itemInput.quantity;
         }
         if (usedGroupPrice && customerGroupPriceList) resolvedPriceListId = customerGroupPriceList.id;
-        totalAmount = orderItemsData.reduce((sum, item) => sum + item.subtotal, 0);
-        const effectiveTaxable = Math.max(0, totalAmount - voucherDiscount);
-        vatAmount = Math.round(effectiveTaxable * 0.08);
-        finalAmount = effectiveTaxable + vatAmount + deliveryFee;
+        const totalAmount = orderItemsData.reduce((sum, item) => sum + item.subtotal, 0);
 
         if (isDelivery) {
           await tx.$queryRaw`SELECT id FROM DeliveryPartner WHERE id = ${input.deliveryPartnerId!} FOR UPDATE`;
@@ -502,6 +472,13 @@ export class OrdersService {
         const stockChanges = requiresReservationPrepayment ? [] : await reserveMenuStockForOrder(tx, input.items, trackedMenuItemIds);
 
         const receivedByEmployeeId = await resolveEmployeeForUser(tx, createdByUserId);
+        // Evaluate and reserve the voucher only after the final line prices are known.
+        const voucher = input.voucherCode ? await VouchersService.reserveForOrder(tx, input.voucherCode, totalAmount) : null;
+        const voucherDiscount = voucher?.discountAmount ?? 0;
+        const taxableAmount = totalAmount - voucherDiscount;
+        const vatAmount = Math.round(taxableAmount * 0.08);
+        const finalAmount = taxableAmount + vatAmount + deliveryFee;
+
         const order = await tx.order.create({
           data: {
             code,
@@ -520,8 +497,8 @@ export class OrdersService {
             discountAmount: voucherDiscount,
             vatAmount,
             finalAmount,
-            voucherId: appliedVoucherId,
-            voucherCode: appliedVoucherCode,
+            voucherId: voucher?.voucherId ?? null,
+            voucherCode: voucher?.code ?? null,
             paymentStatus: 'UNPAID', // Mac dinh chua thanh toan (Post-Paid)
             payLaterAuthorized: input.payLaterOverride === true,
             notes: input.notes,
@@ -549,36 +526,6 @@ export class OrdersService {
           actorId: createdByUserId, metadata: { customerId, reason: input.payLaterReason, amount: finalAmount }
         });
 
-        if (appliedVoucherId) {
-          const voucher = await tx.voucher.findUnique({
-            where: { id: appliedVoucherId }
-          });
-
-          if (!voucher || !voucher.isActive) {
-            throw ApiError.badRequest('Mã khuyến mãi không tồn tại hoặc đã ngừng áp dụng');
-          }
-
-          if (voucher.usageLimit !== null) {
-            // Cap nhat nguyen tu: UPDATE Voucher SET usedCount = usedCount + 1 WHERE id = ? AND usedCount < usageLimit
-            const affectedRows = await tx.$executeRaw`
-              UPDATE Voucher
-              SET usedCount = usedCount + 1 
-              WHERE id = ${appliedVoucherId} 
-                AND isActive = true 
-                AND usedCount < usageLimit
-            `;
-
-            if (affectedRows === 0) {
-              throw ApiError.conflict('Mã khuyến mãi đã hết lượt sử dụng do đơn hàng khác vừa áp dụng');
-            }
-          } else {
-            await tx.voucher.update({
-              where: { id: appliedVoucherId },
-              data: { usedCount: { increment: 1 } }
-            });
-          }
-        }
-
         // Neu la don an tai ban -> cap nhat trang thai ban sang OCCUPIED
         if (!isGuestPrepayment && input.orderType === 'DINE_IN' && resolvedTableId) {
           await tx.diningTable.update({
@@ -599,7 +546,10 @@ export class OrdersService {
         transactionResult = await createWithCode(`CRISPY-${dateStr}-${randomSuffix}`);
         break;
       } catch (error) {
-        if (input.idempotencyKey && isUniqueConstraintError(error)) {
+        const voucherRejected = error instanceof ApiError &&
+          (error.code.startsWith('VOUCHER_') || error.code === 'MIN_ORDER_VALUE_NOT_MET');
+        // A concurrent replay can see the first request's committed voucher use before inserting its own order.
+        if (input.idempotencyKey && (isUniqueConstraintError(error) || voucherRejected)) {
           const existing = await findExisting(prisma);
           if (existing) {
             assertMatchingRequest(existing.requestHash);
@@ -670,7 +620,17 @@ export class OrdersService {
     });
   }
 
+  static async quoteReservationOrderPayment(orderId: number, input: ReservationOrderPaymentDeclarationInput) {
+    return this.processReservationOrderPayment(orderId, input, 'QUOTE');
+  }
+
   static async declareReservationOrderPayment(orderId: number, input: ReservationOrderPaymentDeclarationInput) {
+    return this.processReservationOrderPayment(orderId, input, 'DECLARE');
+  }
+
+  private static async processReservationOrderPayment(
+    orderId: number, input: ReservationOrderPaymentDeclarationInput, intent: 'QUOTE' | 'DECLARE'
+  ) {
     const initial = await prisma.order.findUnique({ where: { id: orderId }, select: { tableId: true } });
     if (!initial?.tableId) throw ApiError.notFound('Không tìm thấy đơn gắn với bàn');
     const tableId = initial.tableId;
@@ -681,17 +641,22 @@ export class OrdersService {
       if (!current || !current.reservationId || current.tableId !== tableId) throw ApiError.notFound('Không tìm thấy order đặt bàn');
       const reservation = await ReservationsService.requireCheckedInToken(tx, input.reservationAccessToken, current.tableId);
       if (reservation.id !== current.reservationId) throw ApiError.notFound('Order không thuộc mã đặt bàn này');
-      if (current.status !== 'PENDING') throw ApiError.conflict('Order không còn chờ thanh toán');
+      if (current.status !== 'PENDING' || current.payLaterAuthorized) throw ApiError.conflict('Order không còn chờ thanh toán trước');
       if (current.paymentStatus === 'WAITING_CONFIRMATION') {
         const pending = await tx.orderPaymentTransaction.findFirst({ where: { orderId, status: 'PENDING' }, orderBy: { createdAt: 'desc' } });
         if (!pending) throw ApiError.conflict('Không tìm thấy giao dịch chờ xác nhận');
-        return { order: current, amountDue: pending.amount, autoPaid: false, stockChanges: [], inventoryChange: { totalOrderCogs: 0, ingredientIds: [] as number[] }, commissionChanged: false };
+        return { order: current, amountDue: pending.amount, changed: false };
       }
       if (current.paymentStatus !== 'UNPAID') throw ApiError.conflict('Order không còn chờ thanh toán trước');
 
       const availableCredit = await this.availableReservationCredit(tx, reservation.id);
       const appliedDeposit = Math.min(current.finalAmount, availableCredit);
       const amountDue = amountReceivedAfterCredit(current.finalAmount, appliedDeposit);
+      if (intent === 'DECLARE' && input.expectedAmount !== undefined && input.expectedAmount !== amountDue) {
+        throw ApiError.conflict('Số tiền đã thay đổi. Nếu đã chuyển khoản, vui lòng liên hệ thu ngân để đối chiếu, không chuyển lại.');
+      }
+      // Only a fully covered order can settle here without an explicit bank-transfer report.
+      if (amountDue > 0 && intent === 'QUOTE') return { order: current, amountDue, changed: false };
       if (amountDue > 0) {
         await tx.orderPaymentTransaction.create({ data: { orderId, status: 'PENDING', amount: amountDue, paymentMethod: 'BANK_TRANSFER' } });
         const order = await tx.order.update({ where: { id: orderId }, data: { paymentStatus: 'WAITING_CONFIRMATION' }, include: { items: { include: { menuItem: { select: { name: true } } } }, table: { select: { id: true, tableNumber: true } } } });
@@ -699,7 +664,7 @@ export class OrdersService {
           action: 'RESERVATION_ORDER_PAYMENT_DECLARED', targetType: 'Order', targetId: orderId,
           metadata: { reservationId: reservation.id, amountDue }
         });
-        return { order, amountDue, autoPaid: false, stockChanges: [], inventoryChange: { totalOrderCogs: 0, ingredientIds: [] as number[] }, commissionChanged: false };
+        return { order, amountDue, changed: true };
       }
 
       const stockChanges = await this.reserveOrderItems(tx, current.items);
@@ -719,14 +684,22 @@ export class OrdersService {
         metadata: { reservationId: reservation.id, appliedDeposit }
       });
       const commission = await EmployeeCommissionRecognitionService.recognizePaidOrder(tx, order.id, paidAt);
-      return { order, amountDue: 0, autoPaid: true, stockChanges, inventoryChange, commissionChanged: commission.changed };
+      return { order, amountDue: 0, changed: true, settled: { stockChanges, inventoryChange, commissionChanged: commission.changed } };
     });
-    if (result.autoPaid) this.emitPrepaidOrder(result.order, result.stockChanges, result.inventoryChange.ingredientIds);
-    emitToAll('reservations:changed', { ids: [result.order.reservationId], updatedAt: new Date().toISOString() });
-    emitToAll('order:paymentChanged', { orderId, paymentStatus: result.order.paymentStatus, updatedAt: new Date().toISOString() });
-    if (result.commissionChanged) emitToAll('employee-commission:changed', { revision: Date.now(), branchId: 1, reason: 'PAYMENT_RECOGNIZED', affectedPlanIds: [], affectedEmployeeIds: [], affectedOrderItemIds: result.order.items.map((item: { id: number }) => item.id), updatedAt: new Date().toISOString() });
+    if (result.settled) {
+      this.emitPrepaidOrder(result.order, result.settled.stockChanges, result.settled.inventoryChange.ingredientIds);
+      if (result.settled.commissionChanged) emitToAll('employee-commission:changed', { revision: Date.now(), branchId: 1, reason: 'PAYMENT_RECOGNIZED', affectedPlanIds: [], affectedEmployeeIds: [], affectedOrderItemIds: result.order.items.map((item: { id: number }) => item.id), updatedAt: new Date().toISOString() });
+    }
+    if (result.changed) {
+      emitToAll('reservations:changed', { ids: [result.order.reservationId], updatedAt: new Date().toISOString() });
+      emitToAll('order:paymentChanged', { orderId, paymentStatus: result.order.paymentStatus, updatedAt: new Date().toISOString() });
+    }
     const transferContent = `THU ${result.order.code}`;
-    return { order: result.order, paymentStatus: result.order.paymentStatus, amountDue: result.amountDue, transferContent, paymentInstructions: result.amountDue > 0 ? getVietQrInstructions(result.amountDue, transferContent) : null };
+    return {
+      order: withMenuItemNames(result.order), paymentStatus: result.order.paymentStatus, amountDue: result.amountDue, transferContent,
+      paymentInstructions: result.order.paymentStatus === 'UNPAID' && result.amountDue > 0
+        ? getVietQrInstructions(result.amountDue, transferContent) : null
+    };
   }
 
   static async confirmReservationOrderPayment(orderId: number, input: ConfirmOrderPaymentInput, actorId: number, actorName: string, actorRole: 'ADMIN' | 'CASHIER' = 'CASHIER') {
@@ -1034,7 +1007,7 @@ export class OrdersService {
       reservationId: order.reservationId,
       reservation: order.reservation,
       customer: order.customer,
-      paymentDeclaration: order.paymentTransactions[0] ?? null
+      paymentDeclaration: order.paymentStatus === 'WAITING_CONFIRMATION' ? order.paymentTransactions[0] ?? null : null
     }));
   }
 
@@ -1281,13 +1254,7 @@ export class OrdersService {
 
       const nextTableState = lockedOrder.tableId ? await syncOrderTable(tx, lockedOrder.tableId) : null;
 
-      if (existingOrder.voucherId) {
-        await tx.$executeRaw`
-          UPDATE Voucher
-          SET usedCount = CASE WHEN usedCount > 0 THEN usedCount - 1 ELSE 0 END
-          WHERE id = ${existingOrder.voucherId}
-        `;
-      }
+      await VouchersService.releaseOrderQuota(tx, lockedOrder.voucherId);
 
       await recordOrderVoidCancellations(tx, lockedOrder, {
         reason: input.reason,
@@ -1411,6 +1378,7 @@ export class OrdersService {
           });
 
           const nextTableState = lockedOrder.tableId ? await syncOrderTable(tx, lockedOrder.tableId) : null;
+          await VouchersService.releaseOrderQuota(tx, lockedOrder.voucherId);
 
           await recordOrderVoidCancellations(tx, lockedOrder, {
             reason: defaultReason,

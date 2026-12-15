@@ -95,17 +95,20 @@ export const CashbookScreen: React.FC = () => {
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Không xuất được dữ liệu.'); }
   };
 
+  const headerActions = <View style={styles.actions}>
+      <Button label="Tải lại" variant="quiet" icon={RefreshCw} onPress={() => setRefreshIndex(value => value + 1)} />
+      <Button label="CSV" variant="quiet" icon={Download} onPress={() => void exportRows('csv')} />
+      <Button label="Xuất Excel" variant="secondary" icon={Download} onPress={() => void exportRows('xlsx')} />
+      {isAdmin && <Button label="Cấu hình" variant="quiet" icon={Settings2} onPress={() => setSettingsOpen(true)} />}
+      <Button label="Lập phiếu" icon={Plus} onPress={() => setComposerOpen(true)} disabled={!settings?.activatedAt} />
+  </View>;
+
   return (
     <View style={[styles.page, { backgroundColor: theme.surfaceCanvas }]}>
       <ScrollView contentContainerStyle={styles.content}>
         <ScreenHeader title="Sổ quỹ" description="Theo dõi tiền thực thu, thực chi và số dư theo thời điểm."
-          actions={<View style={styles.actions}>
-            <Button label="Tải lại" variant="quiet" icon={RefreshCw} onPress={() => setRefreshIndex(value => value + 1)} />
-            <Button label="CSV" variant="quiet" icon={Download} onPress={() => void exportRows('csv')} />
-            <Button label="Xuất Excel" variant="secondary" icon={Download} onPress={() => void exportRows('xlsx')} />
-            {isAdmin && <Button label="Cấu hình" variant="quiet" icon={Settings2} onPress={() => setSettingsOpen(true)} />}
-            <Button label="Lập phiếu" icon={Plus} onPress={() => setComposerOpen(true)} disabled={!settings?.activatedAt} />
-          </View>} />
+          actions={compact ? undefined : headerActions} />
+        {compact && headerActions}
 
         {error ? <InlineAlert message={error} /> : null}
         {settings && !settings.activatedAt && <Surface level="base" style={styles.notice}>

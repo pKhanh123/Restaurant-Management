@@ -38,3 +38,19 @@
 - Năm ca hồi quy mới đã được xác nhận trượt đúng lỗi trên mốc trước sửa. Không đổi API demo dự báo và không sử dụng dữ liệu nhà hàng.
 - Kiểm thử sau sửa: 24/24 ca bàn/đơn, 29/29 ca module dự báo, 2/2 Playwright dự báo (desktop/viewport điện thoại). Kiểm tra kiểu và build backend đạt; lint không có lỗi chặn. Các bộ đầy đủ trước bản sửa đạt 1.202 backend, 357 frontend và 58 Playwright; không dùng kết quả đó để thay cho lượt chạy mới.
 - Preview local mới dùng dữ liệu giả riêng; giữ nguyên preview cũ. Commit local, chưa push.
+
+## Sửa vòng tiền, kho và giao diện sau rà soát 16:05
+- **Voucher**: kiểm điều kiện và giữ lượt trong giao dịch sau khi chọn giá bán thật. Đơn 60.000đ không qua mức tối thiểu 80.000đ; giảm 10% là 6.000đ. Hủy tay hoặc tự hủy đơn chưa thu tiền hoàn lượt, giữ nguyên đơn đã thanh toán hay chờ đối soát.
+- **QR**: mở hoặc mở lại mã chỉ xem số tiền; khách bấm “Tôi đã chuyển khoản” mới vào hàng chờ. So lại số tiền khi xác nhận, không khai báo hai lần và không ghi tiền chuyển khoản giả; nếu cọc đã đủ, vẫn tự thanh toán bằng cọc.
+- **Chốt két**: tách giá trị hóa đơn khỏi thu/chi tiền mặt theo ngày Việt Nam. Chỉ tính khoản thực thu, cọc nhận tiền mặt thật tính một lần, không tính cấn cọc như một lượt thu mới. Không đổi giá trị hóa đơn/PDF.
+- **Hoàn món**: chỉ hoàn nguyên liệu và giá vốn theo bút toán xuất gốc xác minh được. Đơn nhiều dòng hoặc lịch sử không quy được tới nguyên liệu vẫn có thể hoàn tiền, nhưng không tự cộng nguyên liệu theo công thức hiện tại; UI và nhật ký báo cần đối soát.
+- **Giao diện hẹp**: nút Cấu hình/Lập phiếu của Sổ quỹ tự xuống hàng; danh sách Nhân viên và Lịch làm việc cuộn tới phân trang mà không bị thanh tab che. Ca kiểm tra 393×620, 393×720 và 1024×670.
+- **Excel/CSV lịch ca**: dùng cùng giới hạn ngày làm việc với xếp lịch trực tiếp; ngày làm cuối được chấp nhận, ngày đầu tiên nghỉ bị từ chối.
+- Bằng chứng độc lập: 50/50 ca voucher, hoàn món, quá hạn và báo cáo bán; 29/29 ca QR/đặt bàn và phân bổ tồn; 41/41 ca Sổ quỹ; 8/8 ca lịch Excel; 358/358 frontend. Backend/frontend typecheck và lint không lỗi chặn.
+- Bản thử cũ không đổi. Toàn bộ dùng dữ liệu mẫu; không push, không triển khai.
+
+
+### Kết quả hồi quy bản tích hợp
+- Backend đầy đủ 1.219/1.219 ca (150 tệp); frontend đầy đủ 358/358 ca (99 tệp). Build và kiểm tra kiểu đạt; lint không có lỗi chặn.
+- Playwright 68 ca riêng biệt đạt qua nhiều lượt trên Chromium desktop và cấu hình điện thoại: 59 ca đạt ở lượt chính, 3 ca QR mobile đạt sau khi chỉnh test chọn danh mục trước khi tìm món trong danh sách ảo, và 6 ca chạy riêng với bộ dữ liệu tương ứng. Cả 3 ca QR đã chạy lại trên cả desktop và mobile (6/6); không bỏ bớt xác nhận nghiệp vụ.
+- Bản thử tổng hợp trên máy Windows: http://127.0.0.1:4027/local-preview (dữ liệu mẫu riêng).

@@ -1,7 +1,7 @@
 import { prisma } from '../../config/prisma';
 import { ApiError } from '../../lib/api-error';
 import { CreateVoucherInput, UpdateVoucherInput } from './vouchers.schemas';
-import { Voucher } from '@prisma/client';
+import type { Prisma, Voucher } from '@prisma/client';
 
 export interface VoucherCalculationResult {
   voucherId: number;
@@ -202,6 +202,27 @@ export class VouchersService {
       vatAmount,
       finalAmount
     };
+  }
+
+  static async reserveForOrder(tx: Prisma.TransactionClient, code: string, subtotal: number) {
+    const normalizedCode = code.toUpperCase().trim();
+    // A locking current read sees the latest quota and rules even after prior reads in this transaction.
+    const [voucher] = await tx.$queryRaw<Voucher[]>`SELECT * FROM Voucher WHERE code = ${normalizedCode} FOR UPDATE`;
+    if (!voucher) {
+      throw new ApiError(404, 'VOUCHER_NOT_FOUND', `Mã voucher "${normalizedCode}" không tồn tại trong hệ thống`);
+    }
+
+    const calculated = this.calculateDiscount(voucher, subtotal);
+    await tx.voucher.update({ where: { id: voucher.id }, data: { usedCount: { increment: 1 } } });
+    return calculated;
+  }
+
+  static async releaseOrderQuota(tx: Prisma.TransactionClient, voucherId: number | null) {
+    if (voucherId === null) return;
+    await tx.voucher.updateMany({
+      where: { id: voucherId, usedCount: { gt: 0 } },
+      data: { usedCount: { decrement: 1 } },
+    });
   }
 
   static async validateVoucher(code: string, orderAmount: number) {

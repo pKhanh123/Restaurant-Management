@@ -1,6 +1,11 @@
 import { getApiBaseUrl } from './config';
 import type { ApiErrorResponse, SalesReturnCandidateDataDto, SalesReturnCreateInput, SalesReturnFilter, SalesReturnListDataDto, SalesReturnDto } from './contracts';
 
+export type SalesReturnDetailsDto = SalesReturnDto & {
+  inventoryReversal?: { status: 'APPLIED'; sourceTransactionIds: number[] } |
+    { status: 'MANUAL_REVIEW'; reason: string };
+};
+
 function authHeaders(token?: string | null): Record<string, string> { return token ? { Authorization: 'Bearer ' + token } : {}; }
 async function throwApiError(response: Response, fallback: string): Promise<never> { const payload = await response.json().catch(() => null) as ApiErrorResponse | null; throw new Error(payload?.error?.message || `${fallback} (${response.status})`); }
 
@@ -28,16 +33,16 @@ export async function fetchSalesReturnCandidatesApi(token: string | null, filter
   return (await response.json() as { data: SalesReturnCandidateDataDto }).data;
 }
 
-export async function createSalesReturnApi(token: string | null, input: SalesReturnCreateInput, idempotencyKey: string): Promise<SalesReturnDto> {
+export async function createSalesReturnApi(token: string | null, input: SalesReturnCreateInput, idempotencyKey: string): Promise<SalesReturnDetailsDto> {
   const response = await fetch(getApiBaseUrl() + '/api/orders/returns', { method: 'POST', headers: { ...authHeaders(token), 'Content-Type': 'application/json', 'Idempotency-Key': idempotencyKey }, body: JSON.stringify(input) });
   if (!response.ok) await throwApiError(response, 'Lỗi tạo phiếu trả hàng');
-  return (await response.json() as { data: SalesReturnDto }).data;
+  return (await response.json() as { data: SalesReturnDetailsDto }).data;
 }
 
-export async function fetchSalesReturnDetailApi(token: string | null, id: number): Promise<SalesReturnDto> {
+export async function fetchSalesReturnDetailApi(token: string | null, id: number): Promise<SalesReturnDetailsDto> {
   const response = await fetch(`${getApiBaseUrl()}/api/orders/returns/${id}`, { headers: authHeaders(token) });
   if (!response.ok) await throwApiError(response, 'Lỗi tải chi tiết phiếu trả hàng');
-  return (await response.json() as { data: SalesReturnDto }).data;
+  return (await response.json() as { data: SalesReturnDetailsDto }).data;
 }
 
 export async function downloadSalesReturnExportApi(token: string | null, filter: SalesReturnFilter = {}, format: 'csv' | 'xlsx' = 'xlsx'): Promise<Blob> {

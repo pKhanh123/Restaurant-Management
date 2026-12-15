@@ -651,7 +651,16 @@ export interface DailyReportDto {
   averageOrderValue: number;
   averagePrepTimeSec: number;
   topSellers: TopSellerItemDto[];
+  /** Invoice value by final payment method, including applied deposit credit. */
   paymentBreakdown?: PaymentBreakdownDto;
+  /** Recorded physical cash movements, excluding opening balances. Absent on older APIs. */
+  cashDrawer?: {
+    orderReceipts: number;
+    depositReceipts: number;
+    totalReceipts: number;
+    totalPayments: number;
+    netCashFlow: number;
+  };
   profitSummary?: ProfitSummaryDto;
 }
 

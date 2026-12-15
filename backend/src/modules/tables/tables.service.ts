@@ -162,7 +162,7 @@ export class TablesService {
           } : { id: { in: [] } },
           orderBy: { createdAt: 'desc' },
           include: {
-            items: true
+            items: { include: { menuItem: { select: { name: true } } } }
           }
         }
       }
@@ -189,7 +189,7 @@ export class TablesService {
           } : { id: { in: [] } },
           orderBy: { createdAt: 'desc' },
           include: {
-            items: true
+            items: { include: { menuItem: { select: { name: true } } } }
           }
         }
       }

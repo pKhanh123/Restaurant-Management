@@ -37,13 +37,13 @@ function FilterSelect({ label, testPrefix, value, options, onChange }: FilterSel
   const [open, setOpen] = useState(false);
   const selected = options.find(option => option.id === value);
   return <View style={styles.filterSelect}>
-    <Pressable testID={`${testPrefix}-filter`} onPress={() => setOpen(current => !current)} style={[styles.select, { borderColor: theme.borderSubtle, backgroundColor: theme.surfaceBase }]}>
+    <Pressable testID={`${testPrefix}-filter`} accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setOpen(current => !current)} style={[styles.select, { borderColor: theme.borderSubtle, backgroundColor: theme.surfaceBase }]}>
       <Text style={{ color: selected ? theme.textPrimary : theme.textSecondary }}>{selected?.name || `Chọn ${label.toLowerCase()}`}</Text>
       <Text style={{ color: theme.textSecondary }}>⌄</Text>
     </Pressable>
     {open && <View style={[styles.filterOptions, { backgroundColor: theme.surfaceRaised, borderColor: theme.borderSubtle }]}>
-      <Pressable testID={`${testPrefix}-all`} onPress={() => { onChange(undefined); setOpen(false); }} style={styles.filterOption}><Text style={{ color: theme.textSecondary }}>Tất cả</Text></Pressable>
-      {options.filter(option => option.isActive).map(option => <Pressable key={option.id} testID={`${testPrefix}-${option.id}`} onPress={() => { onChange(option.id); setOpen(false); }} style={styles.filterOption}>
+      <Pressable testID={`${testPrefix}-all`} accessibilityRole="button" onPress={() => { onChange(undefined); setOpen(false); }} style={styles.filterOption}><Text style={{ color: theme.textSecondary }}>Tất cả</Text></Pressable>
+      {options.filter(option => option.isActive).map(option => <Pressable key={option.id} testID={`${testPrefix}-${option.id}`} accessibilityRole="button" onPress={() => { onChange(option.id); setOpen(false); }} style={styles.filterOption}>
         <Text style={{ color: theme.textPrimary }}>{option.name}</Text>
       </Pressable>)}
     </View>}
@@ -56,8 +56,9 @@ export const EmployeeManagementScreen: React.FC = () => {
   const { token } = useAuth();
   const { theme } = useTheme();
   const { employeesRevision } = useRestaurant();
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
   const narrow = width < 940;
+  const scrollLayout = narrow || height < 740;
   const [filter, setFilter] = useState<EmployeeFilter>({ status: 'WORKING', page: 1, pageSize: 30 });
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
@@ -180,7 +181,8 @@ export const EmployeeManagementScreen: React.FC = () => {
     finally { setSavingQuick(false); }
   };
 
-  const filterPanel = <ScrollView testID="employee-filter-panel" style={[styles.filters, narrow && styles.filtersNarrow, { backgroundColor: theme.surfaceBase, borderColor: theme.borderSubtle }]} contentContainerStyle={styles.filterContent}>
+  const filterControls = <>
+
     <Text style={[styles.filterHeading, { color: theme.textPrimary }]}>Trạng thái</Text>
     <FilterChoice testID="employee-filter-working" label="Đang làm việc" selected={filter.status === 'WORKING'} onPress={() => changeFilter({ status: 'WORKING' })} />
     <FilterChoice testID="employee-filter-resigned" label="Đã nghỉ" selected={filter.status === 'RESIGNED'} onPress={() => changeFilter({ status: 'RESIGNED' })} />
@@ -188,7 +190,11 @@ export const EmployeeManagementScreen: React.FC = () => {
     <FilterSelect label="phòng ban" testPrefix="employee-department" value={filter.departmentId} options={departments} onChange={departmentId => changeFilter({ departmentId })} />
     <View style={styles.filterLabelRow}><Text style={[styles.filterHeading, { color: theme.textPrimary }]}>Chức danh</Text><Pressable accessibilityRole="button" onPress={() => { setQuickType('job-title'); setQuickName(''); setQuickError(''); }}><Text style={{ color: theme.primary }}>Tạo mới</Text></Pressable></View>
     <FilterSelect label="chức danh" testPrefix="employee-job-title" value={filter.jobTitleId} options={jobTitles} onChange={jobTitleId => changeFilter({ jobTitleId })} />
-  </ScrollView>;
+  </>;
+  const filterStyle = [styles.filters, narrow && styles.filtersNarrow, { backgroundColor: theme.surfaceBase, borderColor: theme.borderSubtle }];
+  const filterPanel = scrollLayout
+    ? <View testID="employee-filter-panel" style={[filterStyle, styles.filterContent, styles.filtersInFlow]}>{filterControls}</View>
+    : <ScrollView testID="employee-filter-panel" style={filterStyle} contentContainerStyle={styles.filterContent}>{filterControls}</ScrollView>;
 
   const quickCreateModal = <View pointerEvents={quickType ? 'auto' : 'none'} style={[styles.quickOverlay, { display: quickType ? 'flex' : 'none' }]}>
     <View style={[styles.quickDialog, { backgroundColor: theme.surfaceRaised, borderColor: theme.borderSubtle }]}>
@@ -205,8 +211,19 @@ export const EmployeeManagementScreen: React.FC = () => {
     { label: 'Số CMND/CCCD', style: styles.nationalId }, { label: 'Nợ và tạm ứng', style: styles.amount }, { label: 'Ghi chú', style: styles.note }
   ];
 
-  return <View style={[styles.container, { backgroundColor: theme.surfaceCanvas }]}>
-    <View style={styles.header}>
+  const tableRows = <>
+      {data?.items.map(employee => <Pressable key={employee.id} testID={`employee-row-${employee.id}`} accessibilityRole="button" accessibilityLabel={`Sửa ${employee.name}`} onPress={() => void openEdit(employee.id)} style={({ pressed }) => [styles.tableRow, { borderBottomColor: theme.borderSubtle, backgroundColor: pressed ? theme.interactiveQuiet : theme.surfaceBase }]}>
+        <Text style={[styles.code, { color: theme.primary }]}>{employee.code}</Text>
+        <Text style={[styles.attendance, { color: theme.textPrimary }]}>{employee.attendanceCode}</Text>
+        <View style={styles.name}><Text style={{ color: theme.textPrimary }}>{employee.name}</Text><Text style={[styles.subline, { color: theme.textSecondary }]}>{employee.department?.name || 'Chưa phân phòng ban'} · {employee.jobTitle?.name || 'Chưa có chức danh'} · {formatEmployeeStatus(employee.status)}</Text></View>
+        <Text style={[styles.phone, { color: theme.textPrimary }]}>{employee.phone || '—'}</Text>
+        <Text style={[styles.nationalId, { color: theme.textPrimary }]}>{maskEmployeeNationalId(employee.nationalId)}</Text>
+        <Text style={[styles.amount, { color: theme.textSecondary }]}>{employee.debtAdvance ?? '—'}</Text>
+        <Text numberOfLines={2} style={[styles.note, { color: theme.textSecondary }]}>{employee.note || '—'}</Text>
+      </Pressable>)}
+  </>;
+
+  const header = <View style={styles.header}>
       <ScreenHeader title="Danh sách nhân viên" description={`${data?.summary.totalCount ?? 0} hồ sơ · Hồ sơ nhân viên không tự tạo tài khoản đăng nhập.`}
         actions={<View style={styles.headerActions}><Button variant="secondary" label="Làm mới" icon={RefreshCw} testID="employee-refresh" onPress={() => setRevision(value => value + 1)} /><Button variant="primary" label="Nhân viên" icon={Plus} testID="employee-add" onPress={() => void openCreate()} /></View>} />
       <View style={styles.searchRow}>
@@ -216,30 +233,22 @@ export const EmployeeManagementScreen: React.FC = () => {
           <Pressable testID="employee-filters-toggle" accessibilityRole="button" accessibilityLabel={filterOpen ? 'Ẩn bộ lọc' : 'Mở bộ lọc'} accessibilityState={{ expanded: filterOpen }} aria-expanded={filterOpen} style={styles.filterToggle} onPress={() => setFilterOpen(value => !value)}><AppIcon icon={Filter} color={theme.primary} size={18} /></Pressable>
         </View>
       </View>
-    </View>
-    <View style={[styles.workspace, narrow && styles.workspaceNarrow]}>
+    </View>;
+  const workspace = <View style={[styles.workspace, narrow && styles.workspaceNarrow, scrollLayout && styles.inFlow]}>
       {filterOpen && filterPanel}
-      <View style={styles.main}>
+      <View style={[styles.main, narrow && styles.inFlow]}>
         {error ? <InlineAlert title="Chưa tải được danh sách" message={error} /> : null}
-        <View style={[styles.table, { backgroundColor: theme.surfaceBase, borderColor: theme.borderSubtle }]}>
-          <ScrollView horizontal showsHorizontalScrollIndicator contentContainerStyle={{ flexGrow: 1 }}>
-            <View style={{ minWidth: 1140, flexGrow: 1 }}>
-              <View style={[styles.tableHeader, { backgroundColor: theme.interactiveSecondary, borderBottomColor: theme.borderSubtle }]}>
-                {columns.map(column => <Text key={column.label} style={[column.style, styles.columnHeading, { color: theme.textPrimary }]}>{column.label}</Text>)}
+        <View style={[styles.table, scrollLayout && styles.inFlow, { backgroundColor: theme.surfaceBase, borderColor: theme.borderSubtle }]}>
+          {loading && !data ? <ActivityIndicator color={theme.primary} style={{ padding: spacing.xxl }} /> : !data?.items.length
+            ? <EmptyState title="Chưa có nhân viên" description="Thêm hồ sơ nhân viên để quản lý thông tin công việc và lương." action={<Button variant="primary" label="Thêm nhân viên" icon={Plus} onPress={() => void openCreate()} />} />
+            : <ScrollView horizontal showsHorizontalScrollIndicator contentContainerStyle={{ flexGrow: 1 }}>
+              <View style={{ minWidth: 1140, flexGrow: 1 }}>
+                <View style={[styles.tableHeader, { backgroundColor: theme.interactiveSecondary, borderBottomColor: theme.borderSubtle }]}>
+                  {columns.map(column => <Text key={column.label} style={[column.style, styles.columnHeading, { color: theme.textPrimary }]}>{column.label}</Text>)}
+                </View>
+                {scrollLayout ? tableRows : <ScrollView>{tableRows}</ScrollView>}
               </View>
-              {loading && !data ? <ActivityIndicator color={theme.primary} style={{ padding: spacing.xxl }} /> : !data?.items.length ? <EmptyState title="Chưa có nhân viên" description="Thêm hồ sơ nhân viên để quản lý thông tin công việc và lương." action={<Button variant="primary" label="Thêm nhân viên" icon={Plus} onPress={() => void openCreate()} />} /> : <ScrollView>
-                {data.items.map(employee => <Pressable key={employee.id} testID={`employee-row-${employee.id}`} accessibilityRole="button" accessibilityLabel={`Sửa ${employee.name}`} onPress={() => void openEdit(employee.id)} style={({ pressed }) => [styles.tableRow, { borderBottomColor: theme.borderSubtle, backgroundColor: pressed ? theme.interactiveQuiet : theme.surfaceBase }]}>
-                  <Text style={[styles.code, { color: theme.primary }]}>{employee.code}</Text>
-                  <Text style={[styles.attendance, { color: theme.textPrimary }]}>{employee.attendanceCode}</Text>
-                  <View style={styles.name}><Text style={{ color: theme.textPrimary }}>{employee.name}</Text><Text style={[styles.subline, { color: theme.textSecondary }]}>{employee.department?.name || 'Chưa phân phòng ban'} · {employee.jobTitle?.name || 'Chưa có chức danh'} · {formatEmployeeStatus(employee.status)}</Text></View>
-                  <Text style={[styles.phone, { color: theme.textPrimary }]}>{employee.phone || '—'}</Text>
-                  <Text style={[styles.nationalId, { color: theme.textPrimary }]}>{maskEmployeeNationalId(employee.nationalId)}</Text>
-                  <Text style={[styles.amount, { color: theme.textSecondary }]}>{employee.debtAdvance ?? '—'}</Text>
-                  <Text numberOfLines={2} style={[styles.note, { color: theme.textSecondary }]}>{employee.note || '—'}</Text>
-                </Pressable>)}
-              </ScrollView>}
-            </View>
-          </ScrollView>
+            </ScrollView>}
         </View>
         <View style={styles.pagination}>
           <Text style={{ color: theme.textSecondary }}>Trang {filter.page || 1} / {Math.max(data?.pagination.totalPages || 0, 1)} · {data?.pagination.totalRows ?? 0} nhân viên</Text>
@@ -249,7 +258,10 @@ export const EmployeeManagementScreen: React.FC = () => {
           </View>
         </View>
       </View>
-    </View>
+    </View>;
+
+  return <View style={[styles.container, { backgroundColor: theme.surfaceCanvas }]}>
+    {scrollLayout ? <ScrollView style={styles.scrollLayout} contentContainerStyle={styles.content}>{header}{workspace}</ScrollView> : <View style={[styles.container, styles.content]}>{header}{workspace}</View>}
     <EmployeeFormModal visible={formOpen} employee={editing} departments={departments} jobTitles={jobTitles} linkableUsers={linkableUsers}
       onClose={() => { setFormOpen(false); setEditing(null); }} onSave={saveEmployee} onCreateDepartment={createDepartment} onCreateJobTitle={createJobTitle}
       onAccountLock={(userId, locked) => setEmployeeAccountLockApi(token, userId, locked)} onStatusChange={changeEmployeeStatus} onSearchUsers={searchLinkableUsers}
@@ -259,17 +271,19 @@ export const EmployeeManagementScreen: React.FC = () => {
 };
 
 const styles = StyleSheet.create({
-  container: { flex: 1, gap: spacing.md, padding: spacing.md }, header: { gap: spacing.sm }, headerActions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm }, searchRow: { flexDirection: 'row' },
+  container: { flex: 1, minHeight: 0 }, scrollLayout: { flex: 1, minHeight: 0 },
+  content: { gap: spacing.md, padding: spacing.md }, inFlow: { flexGrow: 0, flexShrink: 0, flexBasis: 'auto' }, header: { gap: spacing.sm }, headerActions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm }, searchRow: { flexDirection: 'row' },
   searchBox: { alignItems: 'center', alignSelf: 'flex-start', borderRadius: radii.md, borderWidth: 1, flexDirection: 'row', gap: spacing.sm, minHeight: 44, maxWidth: 480, paddingHorizontal: spacing.md, width: '100%' },
   searchInput: { flex: 1, fontFamily: typography.families.body, fontSize: typography.sizes.md, outlineStyle: 'none' as any },
   workspace: { flex: 1, flexDirection: 'row', gap: spacing.md, minHeight: 0 }, filters: { borderRadius: radii.md, borderWidth: 1, maxWidth: 280, width: 260 },
-  workspaceNarrow: { flexDirection: 'column' }, filtersNarrow: { width: '100%', maxWidth: '100%', maxHeight: 180, flexGrow: 0, flexShrink: 0 },
+  workspaceNarrow: { flexDirection: 'column' }, filtersNarrow: { width: '100%', maxWidth: '100%' },
+  filtersInFlow: { alignSelf: 'flex-start', flexShrink: 0 },
   filterToggle: { alignItems: 'center', justifyContent: 'center', minHeight: 44, minWidth: 44 },
   filterContent: { gap: spacing.sm, padding: spacing.md }, filterHeading: { fontFamily: typography.families.bodySemibold, fontSize: typography.sizes.md, marginTop: spacing.sm },
   filterChoice: { alignItems: 'center', flexDirection: 'row', gap: spacing.sm, minHeight: 34 }, radio: { alignItems: 'center', borderRadius: 12, borderWidth: 1, height: 16, justifyContent: 'center', width: 16 }, radioDot: { borderRadius: 6, height: 8, width: 8 },
   filterLabelRow: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', marginTop: spacing.md },
   filterSelect: { position: 'relative' }, select: { alignItems: 'center', borderRadius: radii.md, borderWidth: 1, flexDirection: 'row', justifyContent: 'space-between', minHeight: 40, paddingHorizontal: spacing.md },
-  filterOptions: { borderRadius: radii.md, borderWidth: 1, left: 0, maxHeight: 220, position: 'absolute', right: 0, top: 42, zIndex: 20 }, filterOption: { justifyContent: 'center', minHeight: 36, paddingHorizontal: spacing.md },
+  filterOptions: { borderRadius: radii.md, borderWidth: 1, marginTop: spacing.xs }, filterOption: { justifyContent: 'center', minHeight: 36, paddingHorizontal: spacing.md },
   main: { flex: 1, minWidth: 0 }, table: { borderRadius: radii.md, borderWidth: 1, flex: 1, minHeight: 160, overflow: 'hidden' },
   tableHeader: { alignItems: 'center', borderBottomWidth: 1, flexDirection: 'row', minHeight: 46, paddingHorizontal: spacing.sm },
   tableRow: { alignItems: 'center', borderBottomWidth: 1, flexDirection: 'row', minHeight: 58, paddingHorizontal: spacing.sm },

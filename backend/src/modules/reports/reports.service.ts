@@ -1,46 +1,37 @@
 import { prisma } from '../../config/prisma';
+import { CashflowReportAdapter } from './end-of-day/cashflow.adapter';
+import { currentBusinessDate, isWithinBusinessWindow, resolveBusinessWindow } from './end-of-day/end-of-day.time';
 
 export class ReportsService {
   /**
    * Lay bao cao doanh thu, KPI va toc do phuc vu SOS theo ngay (Mui gio Asia/Ho_Chi_Minh)
    */
   static async getDailyReport(dateStr?: string) {
-    let targetDate = dateStr;
-    if (!targetDate) {
-      // Lay ngay hien tai theo mui gio Viet Nam (Asia/Ho_Chi_Minh)
-      const now = new Date();
-      const formatter = new Intl.DateTimeFormat('en-CA', {
-        timeZone: 'Asia/Ho_Chi_Minh',
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit'
-      });
-      targetDate = formatter.format(now);
-    }
+    const targetDate = dateStr ?? currentBusinessDate();
+    const window = resolveBusinessWindow(targetDate);
+    const dateRange = { gte: window.from, lt: window.to };
 
-    const startOfDay = new Date(`${targetDate}T00:00:00.000+07:00`);
-    const endOfDay = new Date(`${targetDate}T23:59:59.999+07:00`);
-
-    const orders = await prisma.order.findMany({
-      where: {
-        OR: [
-          { createdAt: { gte: startOfDay, lte: endOfDay } },
-          { paymentStatus: 'PAID', status: { not: 'CANCELLED' }, paidAt: { gte: startOfDay, lte: endOfDay } }
-        ]
-      },
-      include: {
-        items: {
-          include: {
-            menuItem: true
-          }
-        }
-      }
-    });
+    // One snapshot: a payment confirmed mid-request must not split invoice and drawer totals.
+    const { orders, inventoryTx, cashDrawer } = await prisma.$transaction(async tx => ({
+      orders: await tx.order.findMany({
+        where: {
+          OR: [
+            { createdAt: dateRange },
+            { paymentStatus: 'PAID', status: { not: 'CANCELLED' }, paidAt: dateRange }
+          ]
+        },
+        include: { items: { include: { menuItem: true } } }
+      }),
+      inventoryTx: await tx.inventoryTransaction.findMany({
+        where: { createdAt: dateRange, type: { in: ['AUTO_DEDUCT', 'KITCHEN_WASTE'] } }
+      }),
+      cashDrawer: await CashflowReportAdapter.readDailyCash(tx, window)
+    }), { isolationLevel: 'RepeatableRead', timeout: 30_000 });
 
     // Keep operational counts in the created-day cohort, independently of invoice payment.
-    const createdOrders = orders.filter((o) => o.createdAt >= startOfDay && o.createdAt <= endOfDay);
+    const createdOrders = orders.filter((o) => isWithinBusinessWindow(o.createdAt, window));
     const paidOrders = orders.filter((o) => o.paymentStatus === 'PAID' && o.status !== 'CANCELLED'
-      && o.paidAt !== null && o.paidAt >= startOfDay && o.paidAt <= endOfDay);
+      && o.paidAt !== null && isWithinBusinessWindow(o.paidAt, window));
     const totalOrders = createdOrders.length;
     const completedOrdersList = createdOrders.filter((o) => o.status === 'COMPLETED');
     const cancelledOrdersList = createdOrders.filter((o) => o.status === 'CANCELLED');
@@ -118,18 +109,6 @@ export class ReportsService {
     };
 
     // Tinh tong chi phi gia von (COGS) tu cac giao dich AUTO_DEDUCT va KITCHEN_WASTE trong ngay
-    const inventoryTx = await prisma.inventoryTransaction.findMany({
-      where: {
-        createdAt: {
-          gte: startOfDay,
-          lte: endOfDay
-        },
-        type: {
-          in: ['AUTO_DEDUCT', 'KITCHEN_WASTE']
-        }
-      }
-    });
-
     let salesCogs = 0;
     let kitchenWasteCost = 0;
 
@@ -165,6 +144,7 @@ export class ReportsService {
         averagePrepTimeSec,
         topSellers,
         paymentBreakdown,
+        cashDrawer,
         profitSummary
       }
     };

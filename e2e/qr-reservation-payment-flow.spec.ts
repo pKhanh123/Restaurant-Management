@@ -73,6 +73,8 @@ test('khách QR đặt món sau check-in, bếp chỉ nhận sau xác nhận tha
   expect(checkIn.ok(), await checkIn.text()).toBeTruthy();
 
   await page.goto(`/?table=${table!.tableNumber}&token=${encodeURIComponent(table!.qrCodeToken)}&reservationToken=${encodeURIComponent(booking.accessToken)}`);
+  // Select the customer's category first: a long menu virtualizes later items on mobile.
+  await page.getByRole('tab', { name: /^Gà Rán Giòn Rụm/ }).click();
   await expect(page.getByText(dishName, { exact: true })).toBeVisible();
   await page.getByText(dishName, { exact: true }).click();
   await page.getByTestId('btn-modal-add-to-cart').click();
@@ -81,14 +83,44 @@ test('khách QR đặt món sau check-in, bếp chỉ nhận sau xác nhận tha
     await page.getByRole('button', { name: `Tăng số lượng ${dishName}` }).click();
   }
 
-  const paymentResponsePromise = page.waitForResponse(response => /\/api\/orders\/\d+\/payment-declaration$/.test(response.url()) && response.request().method() === 'POST');
+  const waitForQuote = () => page.waitForResponse(response => /\/api\/orders\/\d+\/payment-quote$/.test(response.url()) && response.request().method() === 'POST');
+  let reports = 0;
+  page.on('request', req => {
+    if (/\/api\/orders\/\d+\/payment-declaration$/.test(req.url()) && req.method() === 'POST') reports++;
+  });
+  const initialQuote = waitForQuote();
   await page.getByTestId('customer-cart-modal').getByRole('button', { name: /Tạo order & thanh toán trước/ }).click();
+  const quoteResponse = await initialQuote;
+  expect(quoteResponse.ok(), await quoteResponse.text()).toBeTruthy();
+  const quote = (await quoteResponse.json()).data;
+  expect(quote.amountDue).toBeGreaterThan(0);
+  expect(quote.order.paymentStatus).toBe('UNPAID');
+  await expect(page.getByText(`Thanh toán order ${quote.order.code}`)).toBeVisible();
+  await page.getByRole('button', { name: 'Đóng', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Tôi đã chuyển khoản', exact: true })).toBeHidden();
+  const unreported = await request.get('/api/orders/payment-confirmations', { headers: cashierHeaders });
+  expect((await unreported.json()).data).toContainEqual(expect.objectContaining({
+    id: quote.order.id, paymentStatus: 'UNPAID', paymentDeclaration: null
+  }));
+  await page.reload();
+  const reopened = waitForQuote();
+  await page.getByRole('button', { name: 'Mở mã QR thanh toán', exact: true }).click();
+  expect((await (await reopened).json()).data.order.id).toBe(quote.order.id);
+  expect(reports).toBe(0);
+
+  const paymentResponsePromise = page.waitForResponse(response => /\/api\/orders\/\d+\/payment-declaration$/.test(response.url()) && response.request().method() === 'POST');
+  await page.getByRole('button', { name: 'Tôi đã chuyển khoản', exact: true }).click();
   const paymentResponse = await paymentResponsePromise;
   expect(paymentResponse.ok(), await paymentResponse.text()).toBeTruthy();
   const payment = (await paymentResponse.json()).data as { order: { id: number; code: string; paymentStatus: string }; amountDue: number };
   expect(payment.amountDue).toBeGreaterThan(0);
   expect(payment.order.paymentStatus).toBe('WAITING_CONFIRMATION');
-  await expect(page.getByText(`Thanh toán order ${payment.order.code}`)).toBeVisible();
+  expect(payment.order.id).toBe(quote.order.id);
+  expect(payment.amountDue).toBe(quote.amountDue);
+  await expect(page.getByRole('button', { name: 'Tôi đã chuyển khoản', exact: true })).toBeHidden();
+  await expect(page.getByText('Đã báo chuyển khoản', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Mở mã QR thanh toán', exact: true })).toBeHidden();
+  expect(reports).toBe(1);
 
   const before = await request.get('/api/orders?status=PENDING', { headers: kitchenHeaders });
   expect(before.ok()).toBeTruthy();

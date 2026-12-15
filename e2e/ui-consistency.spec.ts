@@ -125,6 +125,7 @@ test('QR menu cards contain price and status at 390x844', async ({ page }, testI
   const cards = page.locator('[data-testid^="menu-item-"]');
   await expect(cards.first()).toBeVisible();
   await expectContentContained(cards);
+  await page.getByRole('tab', { name: /^Gà Rán Giòn Rụm/ }).click();
   await page.getByText('Gà Rán Giòn Cay (3 Miếng)', { exact: true }).click();
   await page.getByTestId('btn-modal-add-to-cart').click();
   await expect(page.getByTestId('customer-cart-summary').getByRole('button', { name: 'Gửi món' })).toBeInViewport();
@@ -173,6 +174,7 @@ test('QR ordering requires a checked-in reservation before sending food', async 
   if (await addMoreBtn.isVisible({ timeout: 2000 }).catch(() => false)) {
     await addMoreBtn.click();
   }
+  await page.getByRole('tab', { name: /^Gà Rán Giòn Rụm/ }).click();
   const menuItem = page.getByText('Gà Rán Giòn Cay (3 Miếng)', { exact: true });
   await expect(menuItem).toBeVisible();
   await menuItem.click();
