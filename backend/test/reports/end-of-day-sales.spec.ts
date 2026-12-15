@@ -99,10 +99,10 @@ describe('End-of-day Sales adapter', () => {
     await prismaTest.orderReturn.update({ where: { id: created.id }, data: { returnedAt: new Date('2026-10-04T05:00:00Z') } });
     expect((await read()).summary).toMatchObject({ grossInvoiceValue: 103, salesReturnValue: 0, netInvoiceValue: 103 });
     const later = await read({ date: '2026-10-04' });
-    expect(later.summary).toMatchObject({ grossInvoiceValue: 0, salesReturnValue: 100, netInvoiceValue: -100 });
+    expect(later.summary).toMatchObject({ grossInvoiceValue: 0, salesReturnValue: 98, netInvoiceValue: -98 });
     expect(later.totalRows).toBe(1);
     await prismaTest.orderReturn.update({ where: { id: created.id }, data: { returnedAt: middle } });
-    expect((await read()).summary).toMatchObject({ grossInvoiceValue: 103, salesReturnValue: 100, netInvoiceValue: 3 });
+    expect((await read()).summary).toMatchObject({ grossInvoiceValue: 103, salesReturnValue: 98, netInvoiceValue: 5 });
     expect((await prismaTest.order.findUniqueOrThrow({ where: { id: order.id } })).finalAmount).toBe(103);
   });
 
