@@ -99,6 +99,12 @@ Phase 3: Pipeline dữ liệu và baseline (đánh giá phương pháp trên d�
 | Test local sau lần sửa đầu lỗi vì fixture giả định ID bắt đầu từ 1 | 1 | Đặt lại `AUTO_INCREMENT` sau transaction; test snapshot dùng ID thực của fixture; 66/66 test trọng điểm đạt |
 | PR CI `48017227402` còn lỗi 27 test do token/actor ID cố định sau seed | 2 | Đổi toàn bộ suite seed liên quan sang ID truy vấn từ tài khoản vừa seed, bỏ reset `AUTO_INCREMENT`; Dev Container đạt 136/136 file và 1.138/1.138 test backend. PR CI `48215532762` xanh cả hai job trên `db2b77b`. |
 
+## 2026-12-15: tranche trích xuất bán ròng
+
+- Giới hạn truy vấn chỉ đọc theo khoảng ngày kinh doanh UTC+07:00, món được chọn và mốc tính; chỉ lấy đơn hoàn tất và lượt trả hoàn tất đã biết đến mốc tính.
+- Log ORDER_VOID được hai luồng hủy toàn đơn ghi để kiểm toán; trạng thái đơn đã loại các bản ghi này, không trừ log thêm lần nữa. Chưa thấy luồng ghi hủy một phần độc lập trên nhánh này; chưa khẳng định đã xử lý nghiệp vụ đó.
+- Chạy 14/14 unit test nhóm dự báo và backend typecheck. MySQL test riêng chạy 36 migration và xác nhận đơn hủy/ngoài khoảng bị loại, ranh giới 00:00 giờ Việt Nam được giữ, lượt trả chỉ trừ sau mốc đã hoàn tất (3,5 → 2,5). Chưa kiểm chứng dữ liệu bán thật hoặc hủy món một phần; chưa nối API/UI.
+
 ## Notes
 - Plan này theo dõi tiến độ triển khai; mỗi mục chỉ đánh dấu xong sau khi có bằng chứng kiểm chứng.
 - Nếu dữ liệu thực không đủ, thí nghiệm dữ liệu ngoài và demo tích hợp phải được ghi nhãn riêng.

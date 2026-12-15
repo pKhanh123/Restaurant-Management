@@ -1,6 +1,6 @@
 import type { PrismaClient } from '@prisma/client';
 import { prisma } from '../../config/prisma';
-import { currentBusinessDate } from '../reports/end-of-day/end-of-day.time';
+import { currentBusinessDate, isValidBusinessDate, resolveBusinessWindow } from '../reports/end-of-day/end-of-day.time';
 import type { DailyDemand } from './backtest';
 
 export type CompletedSale = {
@@ -17,6 +17,8 @@ export function buildDailyDemandPanel(
   sales: CompletedSale[], verifiedDates: string[], menuItemIds: number[], asOf: Date,
 ): DailyDemand[] {
   if (!verifiedDates.length || !menuItemIds.length) throw new Error('Verified calendar and menu item list are required');
+  if (!Number.isFinite(asOf.getTime())) throw new Error('Invalid snapshot time');
+  if (!verifiedDates.every(isValidBusinessDate)) throw new Error('Invalid verified business date');
   const days = [...new Set(verifiedDates)].sort();
   if (days.length !== verifiedDates.length) throw new Error('Duplicate verified date');
   const itemIds = new Set(menuItemIds);
@@ -46,13 +48,24 @@ export async function loadDailyDemandPanel(
   verifiedDates: string[], menuItemIds: number[], asOf: Date,
   client: Pick<PrismaClient, 'order'> = prisma,
 ): Promise<DailyDemand[]> {
+  if (!verifiedDates.length || !menuItemIds.length) throw new Error('Verified calendar and menu item list are required');
+  if (!Number.isFinite(asOf.getTime())) throw new Error('Invalid snapshot time');
+  if (!verifiedDates.every(isValidBusinessDate)) throw new Error('Invalid verified business date');
+  const dates = [...verifiedDates].sort();
+  const { from } = resolveBusinessWindow(dates[0]);
+  const { to } = resolveBusinessWindow(dates[dates.length - 1]);
+  // ORDER_VOID audit rows describe whole-order voids excluded by status; do not subtract them again.
+  // Use persisted line quantities; completed sales returns are the separate quantity adjustment.
   const sales = await client.order.findMany({
-    where: { status: 'COMPLETED', completedAt: { lte: asOf } },
+    where: { status: 'COMPLETED', completedAt: { gte: from, lt: to, lte: asOf } },
     select: {
       completedAt: true,
-      items: { select: {
+      items: { where: { menuItemId: { in: menuItemIds } }, select: {
         menuItemId: true, quantity: true,
-        returnLines: { select: { quantity: true, orderReturn: { select: { status: true, completedAt: true } } } },
+        returnLines: {
+          where: { orderReturn: { status: 'COMPLETED', completedAt: { lte: asOf } } },
+          select: { quantity: true, orderReturn: { select: { status: true, completedAt: true } } },
+        },
       } },
     },
   });
