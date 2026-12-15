@@ -5,7 +5,7 @@ export type EmployeeStatus = 'WORKING' | 'RESIGNED';
 export type EmployeeGender = 'MALE' | 'FEMALE' | 'OTHER';
 export type EmployeePayBasis = 'MONTHLY' | 'HOURLY' | 'PER_SHIFT';
 export type EmployeeReferenceDto = { id: number; name: string; isActive: boolean; createdAt?: string; updatedAt?: string };
-export type EmployeeUserDto = { id: number; username: string; name: string; role: Role };
+export type EmployeeUserDto = { id: number; username: string; name: string; role: Role; lockedAt?: string | null };
 export type EmployeeCompensationDto = {
   id: number; employeeId: number; payBasis: EmployeePayBasis; baseRate: number; effectiveFrom: string;
   note: string | null; createdByUserId?: number | null; createdAt?: string;
@@ -85,3 +85,14 @@ export const fetchEmployeeJobTitlesApi = (token: string | null) => request<Emplo
 export const saveEmployeeJobTitleApi = (token: string | null, id: number | null, input: { name?: string; isActive?: boolean }) => request<EmployeeReferenceDto>(token, `job-titles${id === null ? '' : `/${id}`}`, id === null ? 'POST' : 'PATCH', input);
 export const fetchLinkableUsersApi = (token: string | null, search = '') => request<EmployeeUserDto[]>(token, `linkable-users${search ? `?search=${encodeURIComponent(search)}` : ''}`);
 export const uploadEmployeeAvatarApi = (token: string | null, dataUrl: string, fileName?: string) => request<EmployeeAvatarUploadResult>(token, 'avatar', 'POST', { dataUrl, ...(fileName ? { fileName } : {}) });
+
+export async function setEmployeeAccountLockApi(token: string | null, userId: number, locked: boolean): Promise<boolean> {
+  const response = await fetch(`${getApiBaseUrl()}/api/auth/accounts/${userId}/lock`, {
+    method: 'PATCH', headers: headers(token, true), body: JSON.stringify({ locked })
+  });
+  if (!response.ok) {
+    const payload = await response.json().catch(() => null) as ApiErrorResponse | null;
+    throw new Error(payload?.error?.message || 'Không thể cập nhật trạng thái tài khoản.');
+  }
+  return (await response.json() as { data: { locked: boolean } }).data.locked;
+}

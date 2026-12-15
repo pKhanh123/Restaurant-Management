@@ -34,7 +34,7 @@ export interface EmployeeDetail extends Omit<EmployeeListItem, 'nationalId' | 'd
   bankName: string | null;
   bankAccountNumber: string | null;
   bankAccountName: string | null;
-  user: { id: number; username: string; name: string; role: Role } | null;
+  user: { id: number; username: string; name: string; role: Role; lockedAt: string | null } | null;
   compensations: Array<{
     id: number;
     payBasis: EmployeePayBasis;

@@ -23,7 +23,7 @@ import { EmployeeDetail, EmployeeListItem, EmployeeListResult } from './employee
 const detailInclude: Prisma.EmployeeInclude = {
   department: { select: { id: true, name: true, isActive: true } },
   jobTitle: { select: { id: true, name: true, isActive: true } },
-  user: { select: { id: true, username: true, name: true, role: true } },
+  user: { select: { id: true, username: true, name: true, role: true, lockedAt: true } },
   compensations: { orderBy: [{ effectiveFrom: 'asc' }, { id: 'asc' }] }
 };
 
@@ -105,6 +105,7 @@ const getDetail = async (client: PrismaClient | Prisma.TransactionClient, id: nu
     birthDate: employee.birthDate?.toISOString() ?? null,
     createdAt: employee.createdAt.toISOString(),
     updatedAt: employee.updatedAt.toISOString(),
+    user: employee.user ? { ...employee.user, lockedAt: employee.user.lockedAt?.toISOString() ?? null } : null,
     compensations: employee.compensations.map(compensation => ({
       ...compensation,
       effectiveFrom: compensation.effectiveFrom.toISOString(),

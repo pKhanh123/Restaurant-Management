@@ -8,7 +8,7 @@ import {
   appendEmployeeCompensationApi, createEmployeeApi, fetchEmployeeApi, fetchEmployeeDepartmentsApi,
   fetchEmployeeJobTitlesApi, fetchEmployeesApi, fetchLinkableUsersApi, saveEmployeeDepartmentApi,
   saveEmployeeJobTitleApi, updateEmployeeApi, updateEmployeeStatusApi, uploadEmployeeAvatarApi,
-  type EmployeeCompensationInput, type EmployeeDetailDto, type EmployeeFilter, type EmployeeProfileInput, type EmployeeStatus,
+  setEmployeeAccountLockApi, type EmployeeCompensationInput, type EmployeeDetailDto, type EmployeeFilter, type EmployeeProfileInput, type EmployeeStatus,
   type EmployeeListData, type EmployeeReferenceDto, type EmployeeUserDto
 } from '../../api/employeeManagement';
 import { radii, spacing, typography } from '../../theme';
@@ -252,7 +252,7 @@ export const EmployeeManagementScreen: React.FC = () => {
     </View>
     <EmployeeFormModal visible={formOpen} employee={editing} departments={departments} jobTitles={jobTitles} linkableUsers={linkableUsers}
       onClose={() => { setFormOpen(false); setEditing(null); }} onSave={saveEmployee} onCreateDepartment={createDepartment} onCreateJobTitle={createJobTitle}
-      onStatusChange={changeEmployeeStatus} onSearchUsers={searchLinkableUsers}
+      onAccountLock={(userId, locked) => setEmployeeAccountLockApi(token, userId, locked)} onStatusChange={changeEmployeeStatus} onSearchUsers={searchLinkableUsers}
       onUploadAvatar={(dataUrl, fileName) => uploadEmployeeAvatarApi(token, dataUrl, fileName)} />
     {quickCreateModal}
   </View>;

@@ -43,3 +43,8 @@ Cập nhật bảng này khi bắt đầu/kết thúc việc nhiều bước. Ch
 
 - Cập nhật sau chỉnh Socket.IO: 11/11 test khóa tài khoản và POS/KDS, typecheck backend và lint file đổi đều đạt. Dòng tiền đạt 31/31 sau khi giữ fixture MAIN trên Windows MySQL. Hồi quy backend đầy đủ đang chạy. Chưa kiểm thử Playwright.
 - Kết quả hồi quy ngày 15/12: lượt đầy đủ 140 file đạt 1.145/1.148, ba sai lệch đều nằm ở kỳ vọng tên tác nhân audit cũ. Đã sửa fixture để so với tên Admin thực trong DB kiểm thử; chạy lại suite audit đạt 12/12 (exit 0). Không còn ca lỗi chưa giải quyết qua hai lượt, nhưng chưa chạy lại toàn bộ trên cùng bản cuối và chưa chạy Playwright.
+### Giao diện khóa/mở và kiểm thử Playwright (15/12/2026)
+- Trong hồ sơ nhân viên đã liên kết tài khoản, Admin có thể khóa/mở với xác nhận và xem trạng thái; hồ sơ chưa liên kết và tài khoản Admin không có nút này. Bản nháp hồ sơ không bị mất khi thao tác.
+- Backend/frontend typecheck đạt; 19/19 test frontend liên quan đạt; lint file đổi 0 lỗi, 1 cảnh báo cũ.
+- Playwright Chrome trên MySQL E2E riêng đã migrate 37 bước và seed dữ liệu mẫu: 4/4 đạt (thu ngân và bếp × desktop và mobile). Phiên bị khóa trở về đăng nhập và token cũ vẫn bị từ chối sau khi mở; tài khoản vai trò còn lại tiếp tục hoạt động và tài khoản được mở có thể đăng nhập mới.
+- Giữ local; chưa push, merge, chạy CI từ xa hoặc triển khai. Chưa thực hiện E2E trên ứng dụng native hay triển khai nhiều instance.

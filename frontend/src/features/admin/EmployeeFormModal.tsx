@@ -6,6 +6,7 @@ import type {
   EmployeeProfileInput, EmployeeReferenceDto, EmployeeStatus, EmployeeUserDto
 } from '../../api/employeeManagement';
 import { resolveImageUrl } from '../../api/config';
+import { EmployeeAccountLockPanel } from './EmployeeAccountLockPanel';
 import { useTheme } from '../../contexts/ThemeContext';
 import { radii, spacing, typography } from '../../theme';
 import { AppIcon, Button, Field, InlineAlert } from '../../ui';
@@ -21,6 +22,7 @@ interface EmployeeFormModalProps {
   jobTitles: EmployeeReferenceDto[];
   linkableUsers: EmployeeUserDto[];
   onClose: () => void;
+  onAccountLock?: (userId: number, locked: boolean) => Promise<boolean>;
   onSave: (profile: EmployeeProfileInput, compensation?: EmployeeCompensationInput) => Promise<void>;
   onCreateDepartment: (name: string) => Promise<EmployeeReferenceDto>;
   onCreateJobTitle: (name: string) => Promise<EmployeeReferenceDto>;
@@ -109,7 +111,7 @@ function ReferencePicker({ label, selectedId, options, testPrefix, onSelect, onC
 
 export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
   visible, employee = null, departments, jobTitles, linkableUsers, onClose, onSave,
-  onCreateDepartment, onCreateJobTitle, onStatusChange, onSearchUsers, onUploadAvatar
+  onCreateDepartment, onCreateJobTitle, onStatusChange, onSearchUsers, onUploadAvatar, onAccountLock
 }) => {
   const { theme } = useTheme();
   const { width } = useWindowDimensions();
@@ -259,6 +261,8 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
         </View>
         <ScrollView style={styles.scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           {error ? <InlineAlert message={error} /> : null}
+          {visible && employee?.user && onAccountLock &&
+              <EmployeeAccountLockPanel key={employee.user.id} user={employee.user} onChange={onAccountLock} />}
           {tab === 'information' ? <>
             <View testID="employee-identity-section" style={[styles.section, compact ? styles.identityStack : styles.identitySection, { backgroundColor: theme.surfaceBase }]}>
               <View style={styles.identityFields}>

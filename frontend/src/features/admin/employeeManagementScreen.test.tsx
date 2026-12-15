@@ -63,12 +63,12 @@ vi.mock('../../api/employeeManagement', () => ({
   appendEmployeeCompensationApi: vi.fn(), createEmployeeApi: vi.fn(), fetchEmployeeApi: vi.fn(),
   fetchEmployeeDepartmentsApi: vi.fn(), fetchEmployeeJobTitlesApi: vi.fn(), fetchEmployeesApi: vi.fn(),
   fetchLinkableUsersApi: vi.fn(), saveEmployeeDepartmentApi: vi.fn(), saveEmployeeJobTitleApi: vi.fn(),
-  updateEmployeeApi: vi.fn(), updateEmployeeStatusApi: vi.fn(), uploadEmployeeAvatarApi: vi.fn()
+  updateEmployeeApi: vi.fn(), setEmployeeAccountLockApi: vi.fn(), updateEmployeeStatusApi: vi.fn(), uploadEmployeeAvatarApi: vi.fn()
 }));
 
 import {
   appendEmployeeCompensationApi, createEmployeeApi, fetchEmployeeApi, fetchEmployeeDepartmentsApi, fetchEmployeeJobTitlesApi, fetchEmployeesApi,
-  fetchLinkableUsersApi, updateEmployeeApi, updateEmployeeStatusApi, uploadEmployeeAvatarApi
+  fetchLinkableUsersApi, setEmployeeAccountLockApi, updateEmployeeApi, updateEmployeeStatusApi, uploadEmployeeAvatarApi
 } from '../../api/employeeManagement';
 import { EmployeeManagementScreen } from './EmployeeManagementScreen';
 import { getTabsForRole } from '../../navigation/RoleTabs';
@@ -84,6 +84,29 @@ const profile = {
 };
 
 describe('employee management screen', () => {
+  it('confirms lock, shows persisted state, then unlocks without overwriting the profile draft', async () => {
+    vi.mocked(fetchEmployeesApi).mockResolvedValue({ ...emptyResult, items: [profile as any] });
+    vi.mocked(fetchEmployeeApi).mockResolvedValue({
+      ...profile, userId: 99, user: { id: 99, username: 'minhanh', name: 'Minh Anh', role: 'CASHIER', lockedAt: null },
+      compensations: []
+    } as any);
+    vi.mocked(setEmployeeAccountLockApi).mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    let screen: any;
+    await act(async () => { screen = create(<EmployeeManagementScreen />); });
+    await act(async () => { screen.root.findByProps({ testID: 'employee-row-7' }).props.onPress(); });
+    await act(async () => { screen.root.findByProps({ testID: 'employee-name' }).props.onChangeText('Bản nháp'); });
+    await act(async () => { screen.root.findByProps({ testID: 'employee-account-lock-toggle' }).props.onPress(); });
+    expect(setEmployeeAccountLockApi).not.toHaveBeenCalled();
+    await act(async () => { screen.root.findByProps({ testID: 'employee-account-lock-confirm' }).props.onPress(); });
+    expect(setEmployeeAccountLockApi).toHaveBeenLastCalledWith('admin-token', 99, true);
+    expect(screen.root.findByProps({ testID: 'employee-account-lock-status' }).props.children).toBe('Đã khóa');
+    expect(screen.root.findByProps({ testID: 'employee-name' }).props.value).toBe('Bản nháp');
+    await act(async () => { screen.root.findByProps({ testID: 'employee-account-lock-toggle' }).props.onPress(); });
+    await act(async () => { screen.root.findByProps({ testID: 'employee-account-lock-confirm' }).props.onPress(); });
+    expect(setEmployeeAccountLockApi).toHaveBeenLastCalledWith('admin-token', 99, false);
+    expect(screen.root.findByProps({ testID: 'employee-account-lock-status' }).props.children).toBe('Đang hoạt động');
+    await act(async () => screen.unmount());
+  });
   beforeEach(() => {
     vi.clearAllMocks();
     setScreenWidth(1200);

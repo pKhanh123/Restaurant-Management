@@ -569,6 +569,12 @@ export const RestaurantProvider: React.FC<{ children: ReactNode }> = ({ children
       console.log('⚡ Socket connected to Crispy Bite Server:', socketUrl);
     });
 
+    socket.on('disconnect', (reason) => {
+      if (token && reason === 'io server disconnect') {
+        handleUnauthorized('Phiên đăng nhập đã bị thu hồi. Vui lòng đăng nhập lại.');
+      }
+    });
+
     socket.on('connect_error', (err) => {
       if (err?.message === 'UNAUTHENTICATED') {
         console.warn('⚡ Socket bi tu choi do token khong hop le (UNAUTHENTICATED) -> dang xuat');
@@ -801,7 +807,7 @@ export const RestaurantProvider: React.FC<{ children: ReactNode }> = ({ children
       unsubscribeEmployeeSettingsInvalidation();
       socket.disconnect();
     };
-  }, [token, fetchTables, fetchKDSOrders, fetchPriceList, fetchMenu, user?.role]);
+  }, [token, fetchTables, fetchKDSOrders, fetchPriceList, fetchMenu, user?.role, handleUnauthorized, socketUrl]);
 
   // 4. Computed Menu Items
   const allMenuItems = categories.flatMap((cat) => cat.menuItems || []);
