@@ -1,3 +1,7 @@
+import { beforeAll as beforeFixture } from 'vitest';
+import { testSessionFixture } from '../helpers/session-fixture';
+const fixture = testSessionFixture('lock-fixture-0');
+beforeFixture(() => fixture.prepare());
 import request from 'supertest';
 import jwt from 'jsonwebtoken';
 import { describe, expect, it } from 'vitest';
@@ -14,7 +18,7 @@ describe('cashbook route protection', () => {
 
   it('keeps account management and voucher cancellation ADMIN-only', async () => {
     const cashierToken = jwt.sign(
-      { sub: '71', username: 'cashier', name: 'Cashier', role: 'CASHIER' }, env.JWT_SECRET,
+      { sub: fixture.subject('CASHIER'), username: 'cashier', name: 'Cashier', role: 'CASHIER' }, env.JWT_SECRET,
       { algorithm: 'HS256', expiresIn: '1h', issuer: env.JWT_ISSUER, audience: env.JWT_AUDIENCE }
     );
     expect((await request(app).post('/api/cashbook/vouchers/1/cancel').set('Authorization', `Bearer ${cashierToken}`).send({})).status).toBe(403);

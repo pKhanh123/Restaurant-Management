@@ -8,6 +8,7 @@ import { env } from '../../src/config/env';
 
 describe('Audit Log API & Action Logging (Admin Workspace)', () => {
   let adminToken: string;
+  let adminDisplayName: string;
   let cashierToken: string;
   let kitchenToken: string;
 
@@ -16,6 +17,7 @@ describe('Audit Log API & Action Logging (Admin Workspace)', () => {
     await truncateAllTables();
     await seedDatabase(prismaTest);
     const userIds = await seededUserIds();
+    adminDisplayName = (await prismaTest.user.findUniqueOrThrow({ where: { id: userIds.admin } })).name;
 
     adminToken = jwt.sign(
       { sub: String(userIds.admin), username: 'admin', name: 'Quản trị viên', role: 'ADMIN' },
@@ -107,7 +109,7 @@ describe('Audit Log API & Action Logging (Admin Workspace)', () => {
       );
       expect(log).toBeDefined();
       expect(log.targetType).toBe('MenuItem');
-      expect(log.actorName).toBe('Quản trị viên');
+      expect(log.actorName).toBe(adminDisplayName);
       expect(log.metadata.name).toBe('Gà rán Sốt Cay Audit Test');
       expect(log.metadata.basePrice).toBe(59000);
     });
@@ -177,7 +179,7 @@ describe('Audit Log API & Action Logging (Admin Workspace)', () => {
       const log = auditRes.body.data.logs.find((l: any) => l.metadata?.fileName === 'audit_test_icon.png');
       expect(log).toBeDefined();
       expect(log.action).toBe('MENU_IMAGE_UPLOADED');
-      expect(log.actorName).toBe('Quản trị viên');
+      expect(log.actorName).toBe(adminDisplayName);
       expect(log.metadata.fileSize).toBeGreaterThan(0);
     });
 
@@ -221,7 +223,7 @@ describe('Audit Log API & Action Logging (Admin Workspace)', () => {
       expect(log).toBeDefined();
       expect(log.action).toBe('ORDER_VOIDED');
       expect(log.targetType).toBe('Order');
-      expect(log.actorName).toBe('Quản trị viên');
+      expect(log.actorName).toBe(adminDisplayName);
       expect(log.metadata.reason).toBe('Khách đổi ý không lấy món nữa');
     });
 

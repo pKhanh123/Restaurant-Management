@@ -7,6 +7,15 @@ import { OrdersService } from '../../src/modules/orders/orders.service';
 import { errorHandler } from '../../src/middlewares/error-handler';
 import { env } from '../../src/config/env';
 
+const identityIds = { KITCHEN: 1, CASHIER: 2, ADMIN: 3 } as Record<string, number>;
+vi.mock('../../src/config/prisma', () => ({
+  prisma: { user: { findUnique: async ({ where }: { where: { id: number } }) => {
+    const role = Object.keys(identityIds).find(key => identityIds[key] === where.id);
+    if (!role) return null;
+    return { id: where.id, username: 'staff', name: 'Staff User', role, lockedAt: null, sessionVersion: 0 };
+  } } }
+}));
+
 vi.mock('../../src/config/env', () => ({
   env: {
     NODE_ENV: 'test',
@@ -34,7 +43,7 @@ app.use(errorHandler);
 
 function createToken(role: string, expiresIn = 3600) {
   return jwt.sign(
-    { sub: '1', username: 'staff', name: 'Staff User', role },
+    { sub: String(identityIds[role]), username: 'staff', name: 'Staff User', role },
     env.JWT_SECRET,
     { algorithm: 'HS256', issuer: env.JWT_ISSUER, audience: env.JWT_AUDIENCE, expiresIn }
   );

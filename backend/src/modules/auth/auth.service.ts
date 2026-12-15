@@ -49,7 +49,7 @@ export class AuthService {
       where: { username: input.username }
     });
 
-    if (!user) {
+    if (!user || user.lockedAt) {
       throw new ApiError(401, 'INVALID_CREDENTIALS', 'Tên đăng nhập hoặc mật khẩu không chính xác');
     }
 
@@ -65,6 +65,7 @@ export class AuthService {
     // 4. Tao ma JWT Token HS256
     const payload = {
       sub: user.id.toString(),
+      sessionVersion: user.sessionVersion,
       username: user.username,
       name: user.name,
       role: user.role

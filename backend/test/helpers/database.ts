@@ -48,10 +48,10 @@ export async function truncateAllTables() {
     await tx.$executeRawUnsafe('SET FOREIGN_KEY_CHECKS = 0');
     try {
       for (const table of tables) {
-        if (table === '_prisma_migrations' || table === 'Branch') continue;
+        if (['_prisma_migrations', 'branch'].includes(table.toLowerCase())) continue;
         await tx.$executeRawUnsafe(`DELETE FROM \`${table.replaceAll('`', '``')}\``);
       }
-      if (tables.includes('Branch')) {
+      if (tables.some(table => table.toLowerCase() === 'branch')) {
         await tx.branch.deleteMany({ where: { code: { not: 'MAIN' } } });
       }
     } finally {

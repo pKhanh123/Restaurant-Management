@@ -8,6 +8,15 @@ import { errorHandler } from '../../src/middlewares/error-handler';
 import { env } from '../../src/config/env';
 
 // Exercise the real router, JWT middleware and controller without accessing a DB.
+const identityIds = { CASHIER: 1, KITCHEN: 2, ADMIN: 3 } as Record<string, number>;
+vi.mock('../../src/config/prisma', () => ({
+  prisma: { user: { findUnique: async ({ where }: { where: { id: number } }) => {
+    const role = Object.keys(identityIds).find(key => identityIds[key] === where.id);
+    if (!role) return null;
+    return { id: where.id, username: 'staff', name: 'Staff', role, lockedAt: null, sessionVersion: 0 };
+  } } }
+}));
+
 vi.mock('../../src/config/env', () => ({
   env: {
     NODE_ENV: 'test',
@@ -28,7 +37,7 @@ app.use('/api/orders', ordersRouter);
 app.use(errorHandler);
 
 function token(role: string, secret = env.JWT_SECRET, expiresIn = 3600) {
-  return jwt.sign({ sub: '1', username: 'staff', name: 'Staff', role }, secret, {
+  return jwt.sign({ sub: String(identityIds[role]), username: 'staff', name: 'Staff', role }, secret, {
     algorithm: 'HS256', issuer: env.JWT_ISSUER, audience: env.JWT_AUDIENCE, expiresIn
   });
 }
@@ -65,7 +74,7 @@ describe('Payment authorization', () => {
     expect(res.status).toBe(200);
     expect(res.body.data.order).toMatchObject({ id: 42, paymentStatus: 'PAID' });
     expect(OrdersService.payOrder).toHaveBeenCalledOnce();
-    expect(OrdersService.payOrder).toHaveBeenCalledWith(42, { paymentMethod: 'CASH' }, 1, 'Staff', role);
+    expect(OrdersService.payOrder).toHaveBeenCalledWith(42, { paymentMethod: 'CASH' }, identityIds[role], 'Staff', role);
   });
 
   it('keeps guest order creation public', async () => {

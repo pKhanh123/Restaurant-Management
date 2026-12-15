@@ -1,6 +1,7 @@
 import { Server as SocketIOServer, Socket } from 'socket.io';
-import jwt from 'jsonwebtoken';
-import { env } from './env';
+import { resolveStaffSession, staffSessionRoom } from '../lib/staff-session';
+
+import { currentStaffRevocationEpoch, wasStaffRevokedAfter } from '../lib/socket';
 
 export interface AuthenticatedUser {
   id: number;
@@ -30,31 +31,27 @@ export function setupSocketServer(io: SocketIOServer) {
       ? rawToken.slice(7)
       : rawToken;
 
-    try {
-      const decoded = jwt.verify(token, env.JWT_SECRET, {
-        algorithms: ['HS256'],
-        issuer: env.JWT_ISSUER,
-        audience: env.JWT_AUDIENCE
-      }) as any;
-
-      socket.data.user = {
-        id: parseInt(decoded.sub, 10),
-        username: decoded.username,
-        name: decoded.name,
-        role: decoded.role
-      };
+    if (typeof token !== 'string') return next(new Error('UNAUTHENTICATED'));
+    const epoch = currentStaffRevocationEpoch();
+    void resolveStaffSession(token).then(user => {
+      if (wasStaffRevokedAfter(user.id, epoch)) return next(new Error('UNAUTHENTICATED'));
+      socket.data.user = user;
+      socket.data.sessionEpoch = epoch;
       next();
-    } catch {
-      next(new Error('UNAUTHENTICATED'));
-    }
+    }, () => next(new Error('UNAUTHENTICATED')));
   });
 
   // 2. Connection and room management
   io.on('connection', (socket: Socket) => {
-    // Tat ca client deu gia nhap phong chung restaurant:main
-    socket.join('restaurant:main');
-
     const user: AuthenticatedUser | null = socket.data.user;
+    if (user) {
+      if (wasStaffRevokedAfter(user.id, socket.data.sessionEpoch)) {
+        socket.disconnect(true);
+        return;
+      }
+      socket.join(staffSessionRoom(user.id));
+    }
+    socket.join('restaurant:main');
     if (isStaff(user)) socket.join('restaurant:staff');
 
     // Chi KITCHEN va ADMIN duoc tu dong gia nhap phong restaurant:kds
@@ -62,9 +59,8 @@ export function setupSocketServer(io: SocketIOServer) {
       socket.join('restaurant:kds');
     }
 
-    // Xu ly gia nhap room chu dong
     socket.on('join:room', (roomName: string) => {
-      if (typeof roomName !== 'string') return;
+      if (typeof roomName !== 'string' || roomName.startsWith('staff-session:')) return;
       if (roomName === 'restaurant:staff') {
         if (isStaff(socket.data.user ?? null)) socket.join(roomName);
         else socket.emit('error', { code: 'FORBIDDEN', message: 'Staff room requires authentication' });

@@ -21,3 +21,14 @@ export function emitToRoom<T>(room: string, event: string, payload: T): void {
     ioInstance.to(room).emit(event, payload);
   }
 }
+
+let staffRevocationEpoch = 0;
+const staffRevokedAt = new Map<number, number>();
+
+export const currentStaffRevocationEpoch = () => staffRevocationEpoch;
+export const wasStaffRevokedAfter = (id: number, epoch: number) =>
+  (staffRevokedAt.get(id) ?? 0) > epoch;
+
+export function markStaffSocketRevoked(id: number): void {
+  staffRevokedAt.set(id, ++staffRevocationEpoch);
+}

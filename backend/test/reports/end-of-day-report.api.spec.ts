@@ -1,3 +1,7 @@
+import { beforeAll as beforeFixture } from 'vitest';
+import { testSessionFixture } from '../helpers/session-fixture';
+const fixture = testSessionFixture('lock-fixture-5');
+beforeFixture(() => fixture.prepare());
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import jwt from 'jsonwebtoken';
@@ -14,7 +18,7 @@ const snapshot: EndOfDayReportResponse = {
 };
 
 function token(role: string) {
-  return jwt.sign({ sub: '1', username: 'test', name: 'Test', role }, env.JWT_SECRET,
+  return jwt.sign({ sub: fixture.subject(role), username: 'test', name: 'Test', role }, env.JWT_SECRET,
     { issuer: env.JWT_ISSUER, audience: env.JWT_AUDIENCE, expiresIn: '1h' });
 }
 afterEach(() => vi.restoreAllMocks());

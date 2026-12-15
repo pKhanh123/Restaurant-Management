@@ -116,7 +116,8 @@ describe('purchase returns lifecycle', () => {
       expect((await request(app).post(root).set('Authorization', authorization()).send(input)).status).toBe(400);
     }
     expect((await request(app).post(root).send(draft())).status).toBe(401);
-    const cashier = jwt.sign({ sub: '1', role: 'CASHIER', username: 'cashier', name: 'Cashier' }, env.JWT_SECRET, { algorithm: 'HS256', issuer: env.JWT_ISSUER, audience: env.JWT_AUDIENCE, expiresIn: '1h' });
+    const cashierUser = await prismaTest.user.create({ data: { username: 'return-cashier', name: 'Cashier', role: 'CASHIER', passwordHash: 'unused-fixture' } });
+    const cashier = jwt.sign({ sub: String(cashierUser.id), role: 'CASHIER', username: 'cashier', name: 'Cashier' }, env.JWT_SECRET, { algorithm: 'HS256', issuer: env.JWT_ISSUER, audience: env.JWT_AUDIENCE, expiresIn: '1h' });
     expect((await request(app).post(root).set('Authorization', 'Bearer ' + cashier).send(draft())).status).toBe(403);
     const created = await create();
     await prismaTest.supplier.update({ where: { id: supplierId }, data: { isActive: false } });

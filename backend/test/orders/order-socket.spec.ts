@@ -1,3 +1,7 @@
+import { beforeAll as beforeFixture } from 'vitest';
+import { testSessionFixture } from '../helpers/session-fixture';
+const fixture = testSessionFixture('lock-fixture-4');
+beforeFixture(() => fixture.prepare());
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import http from 'http';
 import { Server as SocketIOServer } from 'socket.io';
@@ -13,7 +17,7 @@ describe('Socket.io Gateway & Room Authorization (Task 10)', () => {
 
   function createToken(role: string, expiresIn = 3600) {
     return jwt.sign(
-      { sub: '1', username: 'testuser', name: 'Test User', role },
+      { sub: fixture.subject(role), username: 'testuser', name: 'Test User', role },
       env.JWT_SECRET,
       { algorithm: 'HS256', issuer: env.JWT_ISSUER, audience: env.JWT_AUDIENCE, expiresIn }
     );

@@ -1,3 +1,7 @@
+import { beforeAll as beforeFixture } from 'vitest';
+import { testSessionFixture } from '../helpers/session-fixture';
+const fixture = testSessionFixture('lock-fixture-3');
+beforeFixture(() => fixture.prepare());
 import { describe, expect, it } from 'vitest';
 import jwt from 'jsonwebtoken';
 import request from 'supertest';
@@ -7,7 +11,7 @@ import { env } from '../../src/config/env';
 type Role = 'ADMIN' | 'CASHIER' | 'KITCHEN';
 
 const tokenFor = (role: Role) => jwt.sign(
-  { sub: '987654', username: `schedule-${role.toLowerCase()}`, name: 'Schedule tester', role },
+  { sub: fixture.subject(role), username: `schedule-${role.toLowerCase()}`, name: 'Schedule tester', role },
   env.JWT_SECRET,
   { algorithm: 'HS256', expiresIn: '1h', issuer: env.JWT_ISSUER, audience: env.JWT_AUDIENCE }
 );

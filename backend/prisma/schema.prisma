@@ -332,6 +332,8 @@ model User {
   id           Int      @id @default(autoincrement())
   username     String   @unique
   passwordHash String
+  lockedAt DateTime?
+  sessionVersion Int @default(0)
   name         String
   role         Role     @default(CASHIER)
   createdAt    DateTime @default(now())

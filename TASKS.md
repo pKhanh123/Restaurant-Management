@@ -31,3 +31,15 @@ Cập nhật bảng này khi bắt đầu/kết thúc việc nhiều bước. Ch
 - Số lượng còn bán, tiền dòng/đơn và bản ghi audit ITEM_CANCEL_V1 cùng giao dịch; retry cùng yêu cầu không trừ lần hai. KDS nhận ticket mới qua room nhân viên và báo cáo Hủy món đọc đúng lượng hủy. Forecast dùng số lượng còn lại cho V1 đã xác minh, không trừ lại audit; log cũ chưa đối soát vẫn bị chặn.
 - Backend 33/33, frontend 5/5, build/typecheck web đạt. Playwright desktop/mobile 2/2 trên DB E2E riêng: POS hủy 2/5, KDS cập nhật 3, báo cáo ghi 2, không tạo chuyển động tồn kho; khách QR không nhận sự kiện riêng của nhân viên.
 - Chỉ local. Không push, merge hoặc triển khai.
+
+## Khóa tài khoản nhân viên (đợt 1)
+
+- API: Admin gọi `PATCH /api/auth/accounts/:id/lock` với `{"locked":true}` hoặc `{"locked":false}`. Tạo tài khoản, đổi vai trò, đặt lại mật khẩu và giao diện quản trị chưa thuộc đợt này.
+- Không khóa tài khoản Admin ở đợt này. Ghi `USER_LOCKED` / `USER_UNLOCKED` cùng giao dịch với cập nhật tài khoản. Mở khóa không khôi phục phiên cũ.
+- Thứ tự phát hành: áp dụng migration thêm cột trước khi chạy backend mới. Backend cũ không thực thi trạng thái khóa, nên không bật chức năng cho đến khi tất cả instance chạy bản mới. Thu hồi kết nối Socket.IO hiện dùng adapter đang cấu hình; môi trường nhiều instance cần adapter dùng chung và kiểm chứng trước khi phát hành.
+- Chỉ chạy kiểm thử trên database test biệt lập. Không push, merge hoặc triển khai trong worktree này.
+
+- Kiem chung cuc bo: 37 migration tren crispy_bite_dot_account_test; backend typecheck va lint file thay doi dat; 15/15 test auth/Socket.IO; 19/19 test lifecycle/payment voi fixture Prisma. Kiem thu hoi quy toan backend dang chay.
+
+- Cập nhật sau chỉnh Socket.IO: 11/11 test khóa tài khoản và POS/KDS, typecheck backend và lint file đổi đều đạt. Dòng tiền đạt 31/31 sau khi giữ fixture MAIN trên Windows MySQL. Hồi quy backend đầy đủ đang chạy. Chưa kiểm thử Playwright.
+- Kết quả hồi quy ngày 15/12: lượt đầy đủ 140 file đạt 1.145/1.148, ba sai lệch đều nằm ở kỳ vọng tên tác nhân audit cũ. Đã sửa fixture để so với tên Admin thực trong DB kiểm thử; chạy lại suite audit đạt 12/12 (exit 0). Không còn ca lỗi chưa giải quyết qua hai lượt, nhưng chưa chạy lại toàn bộ trên cùng bản cuối và chưa chạy Playwright.
