@@ -9,6 +9,7 @@ import { authRouter } from './modules/auth/auth.routes';
 import { menuRouter } from './modules/menu/menu.routes';
 import { tablesRouter } from './modules/tables/tables.routes';
 import { ordersRouter } from './modules/orders/orders.routes';
+import { forecastingRouter } from './modules/forecasting/forecasting.routes';
 import { reportsRouter } from './modules/reports/reports.routes';
 import { auditRouter } from './modules/audit/audit.routes';
 import { inventoryRouter } from './modules/inventory/inventory.routes';
@@ -83,6 +84,7 @@ app.use('/api/orders', ordersRouter);
 
 // Daily Reports & KPI routes (Admin only)
 app.use('/api/reports', reportsRouter);
+app.use('/api/forecasting', forecastingRouter);
 
 // System Audit Logs routes (Admin only)
 app.use('/api/audit', auditRouter);

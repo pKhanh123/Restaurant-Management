@@ -1,5 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
 
+const baseURL = process.env.PLAYWRIGHT_BASE_URL ?? 'http://localhost:4000';
+
 export default defineConfig({
   testDir: './e2e',
   timeout: 30000,
@@ -11,7 +13,7 @@ export default defineConfig({
   workers: 1,
   reporter: 'list',
   use: {
-    baseURL: 'http://localhost:4000',
+    baseURL,
     channel: process.env.PLAYWRIGHT_CHANNEL === 'chrome' ? 'chrome' : undefined,
     screenshot: 'only-on-failure',
     trace: 'retain-on-failure'
@@ -33,8 +35,8 @@ export default defineConfig({
   ],
   webServer: {
     command: 'node backend/dist/src/server.js',
-    url: 'http://localhost:4000/health',
-    reuseExistingServer: !process.env.CI,
+    url: new URL('/health', baseURL).href,
+    reuseExistingServer: !process.env.CI && !process.env.PLAYWRIGHT_BASE_URL,
     timeout: 25000
   }
 });

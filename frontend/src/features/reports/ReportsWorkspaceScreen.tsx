@@ -2,13 +2,15 @@ import React, { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '../../contexts/ThemeContext';
 import { radii, spacing, typography } from '../../theme';
+import { ForecastScreen } from './ForecastScreen';
 import { DashboardScreen } from './DashboardScreen';
 import { EndOfDayReportScreen } from './EndOfDayReportScreen';
 
-export type ReportsWorkspaceSection = 'end-of-day' | 'sales' | 'goods' | 'customers' | 'suppliers' | 'employees' | 'channels' | 'finance';
+export type ReportsWorkspaceSection = 'end-of-day' | 'sales' | 'forecast' | 'goods' | 'customers' | 'suppliers' | 'employees' | 'channels' | 'finance';
 const sections: { key: ReportsWorkspaceSection; label: string; disabled: boolean }[] = [
   { key: 'end-of-day', label: 'Cuối ngày', disabled: false },
   { key: 'sales', label: 'Bán hàng', disabled: false },
+  { key: 'forecast', label: 'Dự báo 7 ngày', disabled: false },
   { key: 'goods', label: 'Hàng hóa', disabled: true },
   { key: 'customers', label: 'Khách hàng', disabled: true },
   { key: 'suppliers', label: 'Nhà cung cấp', disabled: true },
@@ -39,7 +41,7 @@ export const ReportsWorkspaceScreen: React.FC = () => {
       </View>
     </ScrollView>
     <View style={styles.content}>
-      {section === 'sales' ? <DashboardScreen /> : <EndOfDayReportScreen />}
+      {section === 'sales' ? <DashboardScreen /> : section === 'forecast' ? <ForecastScreen /> : <EndOfDayReportScreen />}
     </View>
   </View>;
 };

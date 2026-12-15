@@ -109,3 +109,10 @@ Phase 3: Pipeline dữ liệu và baseline (đánh giá phương pháp trên d�
 - Plan này theo dõi tiến độ triển khai; mỗi mục chỉ đánh dấu xong sau khi có bằng chứng kiểm chứng.
 - Nếu dữ liệu thực không đủ, thí nghiệm dữ liệu ngoài và demo tích hợp phải được ghi nhãn riêng.
 - Không tự push hoặc triển khai lên môi trường thật khi chưa có yêu cầu cụ thể.
+
+## 2026-12-15: Demo Admin đọc dự báo trực tiếp
+- Vào Báo cáo → Dự báo 7 ngày; điểm neo cố định là 30/11/2026, cửa sổ trình diễn là 01–07/12/2026. Baseline lấy số phần bán ròng cùng thứ tuần trước. Không coi đây là dự báo đang vận hành.
+- Nguồn lịch sử có ba trạng thái: đã xác minh mở bán, đóng cửa theo lịch khai báo, và thiếu bằng chứng. Ngày mở bán đã xác minh có thể là 0 phần; đóng cửa hoặc thiếu dữ liệu không điền 0. Bộ seed hiện không khai báo ngày đóng cửa; ca đóng cửa được kiểm thử bằng fixture riêng.
+- Đã đối soát SYN-MENU-1 ngày 28/11 trên MySQL demo: báo cáo Hàng hóa ghi nhận 5 phần trước trả, trừ 1 phần trả hoàn tất trước mốc, baseline 05/12 là 4 phần. Đây là trả một phần; không phải hủy một phần. Nhánh này chỉ thấy luồng ghi ORDER_VOID cho hủy cả đơn, không trừ log đó lần nữa, và chưa xác nhận nghiệp vụ hủy món một phần có tín hiệu độc lập.
+- Cấu hình tùy chọn FORECAST_DEMO_DATABASE_URL với tài khoản MySQL quyền SELECT trên đúng schema crispy_bite_forecast_demo. Không dùng DATABASE_URL của hệ thống làm nguồn thay thế. Không có tích hợp mua hàng, ghi tồn hoặc đơn nhập.
+- Nghiệm thu: backend forecast 19/19, frontend Báo cáo 4/4, typecheck hai phía và web build đạt. Playwright desktop/mobile 2/2 trên tài khoản nguồn SELECT, API trả 403 đối với POS/KDS; so sánh trước/sau không đổi giao dịch kho, số lượng tồn hoặc số phiếu nhập ở cả hai schema thử nghiệm.
