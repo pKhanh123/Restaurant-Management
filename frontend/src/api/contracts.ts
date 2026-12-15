@@ -523,6 +523,7 @@ export interface SalesReturnCandidateLineDto {
   remainingQuantity: number;
   unitPrice: number;
   subtotal: number;
+  refundableSubtotal?: number;
 }
 
 export interface SalesReturnCandidateDto {
@@ -533,6 +534,7 @@ export interface SalesReturnCandidateDto {
   tableNumber: number | null;
   customerName: string | null;
   finalAmount: number;
+  refundReviewRequired?: boolean;
   remainingItems: SalesReturnCandidateLineDto[];
 }
 

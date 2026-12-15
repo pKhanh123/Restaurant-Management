@@ -51,15 +51,82 @@ function orderWhere(query: SalesReturnCandidateQuery): Prisma.OrderWhereInput {
   return where;
 }
 
+type RefundInvoice = {
+  totalAmount: number; discountAmount: number; vatAmount: number; deliveryFee: number; finalAmount: number;
+  items: Array<{ id: number; subtotal: number; quantity: number }>;
+};
+
+// Allocate the collected value of merchandise across the immutable invoice lines.
+// Cumulative division assigns every last VND once, in stable invoice-line order.
+function invoiceRefundAllocation(invoice: RefundInvoice): Map<number, number> | null {
+  const { totalAmount, discountAmount, vatAmount, deliveryFee, finalAmount } = invoice;
+  const merchandise = totalAmount - discountAmount + vatAmount;
+  const amounts = [totalAmount, discountAmount, vatAmount, deliveryFee, finalAmount];
+  if (amounts.some(amount => !Number.isSafeInteger(amount) || amount < 0) ||
+      discountAmount > totalAmount || merchandise + deliveryFee !== finalAmount ||
+      invoice.items.some(item => !Number.isSafeInteger(item.subtotal) || item.subtotal < 0 || !Number.isSafeInteger(item.quantity) || item.quantity <= 0) ||
+      invoice.items.reduce((sum, item) => sum + item.subtotal, 0) !== totalAmount ||
+      (totalAmount === 0 && merchandise !== 0)) return null;
+
+  const allocation = new Map<number, number>();
+  let previous = 0; let prefix = 0;
+  for (const item of [...invoice.items].sort((a, b) => a.id - b.id)) {
+    prefix += item.subtotal;
+    const cumulative = totalAmount ? Number(BigInt(merchandise) * BigInt(prefix) / BigInt(totalAmount)) : 0;
+    allocation.set(item.id, cumulative - previous);
+    previous = cumulative;
+  }
+  return allocation;
+}
+
+const cumulativeRefund = (lineTotal: number, quantity: number, sold: number) =>
+  Number(BigInt(lineTotal) * BigInt(quantity) / BigInt(sold));
+
+const reconciliationRequired = () => ApiError.conflict(
+  'Hóa đơn hoặc các lần hoàn trước không khớp. Cần đối soát thủ công trước khi hoàn tiếp.',
+  'SALES_RETURN_RECONCILIATION_REQUIRED'
+);
+
+type RefundHistory = { quantity: number; amount: number };
+function collectRefundHistory(returns: Array<{ refundedAmount: number; lines: Array<{ orderItemId: number; quantity: number; lineAmount: number }> }>) {
+  const byItem = new Map<number, RefundHistory>();
+  for (const row of returns) {
+    if (row.lines.reduce((sum, line) => sum + line.lineAmount, 0) !== row.refundedAmount) return null;
+    for (const line of row.lines) {
+      if (line.quantity <= 0 || line.lineAmount < 0) return null;
+      const previous = byItem.get(line.orderItemId) ?? { quantity: 0, amount: 0 };
+      byItem.set(line.orderItemId, { quantity: previous.quantity + line.quantity, amount: previous.amount + line.lineAmount });
+    }
+  }
+  return byItem;
+}
+
+function isRefundHistoryConsistent(invoice: RefundInvoice, allocation: Map<number, number>, history: Map<number, RefundHistory>) {
+  return [...history].every(([id, { quantity, amount }]) => {
+    const line = invoice.items.find(item => item.id === id);
+    const value = allocation.get(id);
+    return line && value !== undefined && quantity <= line.quantity && amount === cumulativeRefund(value, quantity, line.quantity);
+  });
+}
+
 export class SalesReturnService {
   static async candidates(query: SalesReturnCandidateQuery) {
     const prisma = await getPrisma();
     const orders = await prisma.order.findMany({ where: orderWhere(query), include: { table: { select: { tableNumber: true } }, items: { include: { menuItem: { select: { sku: true, name: true } } }, orderBy: { id: 'asc' } }, returns: { where: { status: OrderReturnStatus.COMPLETED }, include: { lines: true } } }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }] });
     const items = orders.map(order => {
-      const returnedByItem = new Map<number, number>();
-      for (const item of order.returns.flatMap(returnRow => returnRow.lines)) returnedByItem.set(item.orderItemId, (returnedByItem.get(item.orderItemId) ?? 0) + item.quantity);
-      const remainingItems = order.items.map(item => { const returnedQuantity = returnedByItem.get(item.id) ?? 0; return { orderItemId: item.id, menuItemId: item.menuItemId, sku: item.menuItem.sku, menuItemName: item.menuItem.name, soldQuantity: item.quantity, returnedQuantity, remainingQuantity: item.quantity - returnedQuantity, unitPrice: Math.floor(item.subtotal / item.quantity), subtotal: item.subtotal }; }).filter(item => item.remainingQuantity > 0);
-      return { orderId: order.id, code: order.code, createdAt: order.createdAt, orderType: order.orderType, tableNumber: order.table?.tableNumber ?? null, customerName: null, finalAmount: order.finalAmount, remainingItems };
+      const history = collectRefundHistory(order.returns);
+      const allocation = invoiceRefundAllocation(order);
+      const refundReviewRequired = !history || !allocation || !isRefundHistoryConsistent(order, allocation, history);
+      const remainingItems = order.items.map(item => {
+        const returnedQuantity = history?.get(item.id)?.quantity ?? 0;
+        const refundableSubtotal = allocation?.get(item.id) ?? 0;
+        return {
+          orderItemId: item.id, menuItemId: item.menuItemId, sku: item.menuItem.sku, menuItemName: item.menuItem.name,
+          soldQuantity: item.quantity, returnedQuantity, remainingQuantity: item.quantity - returnedQuantity,
+          unitPrice: item.quantity ? Math.floor(refundableSubtotal / item.quantity) : 0, subtotal: item.subtotal, refundableSubtotal,
+        };
+      }).filter(item => item.remainingQuantity > 0);
+      return { orderId: order.id, code: order.code, createdAt: order.createdAt, orderType: order.orderType, tableNumber: order.table?.tableNumber ?? null, customerName: null, finalAmount: order.finalAmount, refundReviewRequired, remainingItems };
     }).filter(order => order.remainingItems.length > 0);
     const start = (query.page - 1) * query.pageSize;
     const page = items.slice(start, start + query.pageSize);
@@ -97,20 +164,25 @@ export class SalesReturnService {
         if (replay.requestDigest !== requestDigest) throw ApiError.conflict('Idempotency-Key đã được dùng cho yêu cầu trả hàng khác.', 'SALES_RETURN_IDEMPOTENCY_KEY_REUSED');
         return { row: replay, ingredientIds: [] as number[], menuChanges: [] as Array<{ menuItemId: number; stockQuantity: number; trackStock: boolean; isAvailable: boolean }>, voucher: null, replayed: true };
       }
-      const order = await tx.order.findUnique({ where: { id: input.orderId }, include: { items: { include: { menuItem: true } }, table: true } });
+      const order = await tx.order.findUnique({ where: { id: input.orderId }, include: { items: { include: { menuItem: true } }, returns: { where: { status: OrderReturnStatus.COMPLETED }, include: { lines: true } }, table: true } });
       if (!order) throw ApiError.notFound('Hóa đơn không tồn tại');
       if (order.status !== OrderStatus.COMPLETED || order.paymentStatus !== PaymentStatus.PAID) throw ApiError.conflict('Chỉ hóa đơn đã hoàn thành và đã thanh toán mới được trả hàng');
       const itemIds = input.lines.map(line => line.orderItemId);
       const sourceItems = order.items.filter(item => itemIds.includes(item.id));
       if (sourceItems.length !== itemIds.length) throw ApiError.badRequest('Có dòng món không thuộc hóa đơn được chọn');
-      const previous = await tx.orderReturnLine.groupBy({ by: ['orderItemId'], where: { orderReturn: { orderId: order.id, status: OrderReturnStatus.COMPLETED }, orderItemId: { in: itemIds } }, _sum: { quantity: true } });
-      const previousQty = new Map(previous.map(row => [row.orderItemId, row._sum.quantity ?? 0]));
+      const allocation = invoiceRefundAllocation(order);
+      const history = collectRefundHistory(order.returns);
+      if (!allocation || !history || !isRefundHistoryConsistent(order, allocation, history)) throw reconciliationRequired();
       const lines = input.lines.map(inputLine => {
-        const item = sourceItems.find(source => source.id === inputLine.orderItemId)!; const returned = previousQty.get(item.id) ?? 0;
+        const item = sourceItems.find(source => source.id === inputLine.orderItemId)!;
+        const returned = history.get(item.id)?.quantity ?? 0;
         if (returned + inputLine.quantity > item.quantity) throw ApiError.conflict(`Số lượng trả món ${item.menuItem.name} vượt số lượng còn được trả`);
-        const unitPrice = Math.floor(item.subtotal / item.quantity); return { orderItemId: item.id, menuItemId: item.menuItemId, menuItemSku: item.menuItem.sku, menuItemName: item.menuItem.name, quantity: inputLine.quantity, unitPrice, lineAmount: inputLine.quantity * unitPrice };
+        const lineTotal = allocation.get(item.id)!;
+        const lineAmount = cumulativeRefund(lineTotal, returned + inputLine.quantity, item.quantity) - cumulativeRefund(lineTotal, returned, item.quantity);
+        return { orderItemId: item.id, menuItemId: item.menuItemId, menuItemSku: item.menuItem.sku, menuItemName: item.menuItem.name, quantity: inputLine.quantity, unitPrice: Math.floor(lineAmount / inputLine.quantity), lineAmount };
       });
       const totalRefundDue = lines.reduce((sum, line) => sum + line.lineAmount, 0); const refundedAmount = input.refundedAmount ?? totalRefundDue;
+      if (order.returns.reduce((sum, row) => sum + row.refundedAmount, refundedAmount) > order.finalAmount - order.deliveryFee) throw reconciliationRequired();
       if (refundedAmount !== totalRefundDue) throw ApiError.badRequest('Số tiền đã trả phải bằng số tiền hệ thống tính trong MVP');
       const completedAt = new Date();
       const financialAccountId = refundedAmount > 0

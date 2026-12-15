@@ -50,16 +50,38 @@ describe('Sales returns API', () => {
     const candidates = await request(app).get(`${root}/candidates?search=HD-RETURN`).set(auth());
     expect(candidates.status).toBe(200);
     expect(candidates.body.data.items[0]).toMatchObject({ orderId, code: expect.stringContaining('HD-RETURN'), tableNumber: 41 });
-    expect(candidates.body.data.items[0].remainingItems[0]).toMatchObject({ orderItemId, soldQuantity: 2, returnedQuantity: 0, remainingQuantity: 2, unitPrice: 50000 });
+    expect(candidates.body.data.items[0].remainingItems[0]).toMatchObject({ orderItemId, soldQuantity: 2, returnedQuantity: 0, remainingQuantity: 2, unitPrice: 54000, refundableSubtotal: 108000 });
 
     const created = await postReturn({ orderId, lines: [{ orderItemId, quantity: 1 }], refundMethod: 'CASH' }, 'partial-return-001');
     expect(created.status).toBe(201);
-    expect(created.body.data).toMatchObject({ orderId, status: 'COMPLETED', totalRefundDue: 50000, refundedAmount: 50000 });
+    expect(created.body.data).toMatchObject({ orderId, status: 'COMPLETED', totalRefundDue: 54000, refundedAmount: 54000 });
     expect(created.body.data.returnCode).toMatch(/^THD\d{6,}$/);
     expect((await prismaTest.ingredient.findUniqueOrThrow({ where: { id: ingredientId } })).currentStock).toBe(9);
     expect((await prismaTest.menuItem.findUniqueOrThrow({ where: { id: menuItemId } })).stockQuantity).toBe(4);
     expect(await prismaTest.inventoryTransaction.count({ where: { orderReturnId: created.body.data.id, type: 'SALES_RETURN' } })).toBe(1);
     expect(await prismaTest.auditLog.count({ where: { action: 'ORDER_RETURN_COMPLETED', targetId: created.body.data.id } })).toBe(1);
+  });
+
+  it('returns proportional net invoice value, excluding delivery and reconciling rounding', async () => {
+    const other = await prismaTest.orderItem.create({ data: { orderId, menuItemId, quantity: 1, unitPrice: 40000, subtotal: 40000 } });
+    await prismaTest.orderItem.update({ where: { id: orderItemId }, data: { quantity: 2, unitPrice: 30000, subtotal: 60000 } });
+    await prismaTest.order.update({ where: { id: orderId }, data: {
+      totalAmount: 100000, discountAmount: 19999, vatAmount: 0, deliveryFee: 10000, finalAmount: 90001,
+    } });
+    const line = (id: number) => ({ orderId, lines: [{ orderItemId: id, quantity: 1 }], refundMethod: 'CASH' });
+    const first = await postReturn(line(orderItemId), 'discount-return-1');
+    const second = await postReturn(line(orderItemId), 'discount-return-2');
+    const third = await postReturn(line(other.id), 'discount-return-3');
+    expect([first.status, second.status, third.status]).toEqual([201, 201, 201]);
+    expect([first, second, third].map(res => res.body.data.refundedAmount)).toEqual([24000, 24000, 32001]);
+    expect(await prismaTest.order.findUniqueOrThrow({ where: { id: orderId } })).toMatchObject({ finalAmount: 90001, discountAmount: 19999 });
+  });
+
+  it('rejects inconsistent historical invoice totals without posting a refund', async () => {
+    await prismaTest.order.update({ where: { id: orderId }, data: { finalAmount: 99999 } });
+    const response = await postReturn({ orderId, lines: [{ orderItemId, quantity: 1 }], refundMethod: 'CASH' }, 'legacy-review');
+    expect(response.status).toBe(409);
+    expect(await prismaTest.orderReturn.count({ where: { orderId } })).toBe(0);
   });
 
   it('rejects over-return and serializes concurrent attempts', async () => {
@@ -100,11 +122,11 @@ describe('Sales returns API', () => {
     const created = await postReturn({ orderId, lines: [{ orderItemId, quantity: 1 }], note: 'Khách đổi ý' }, 'return-list-001');
     const list = await request(app).get(`${root}?statuses=COMPLETED&tableId=${tableId}`).set(auth());
     expect(list.status).toBe(200);
-    expect(list.body.data.items[0]).toMatchObject({ returnCode: created.body.data.returnCode, sourceOrderCode: expect.stringContaining('HD-RETURN'), tableNumber: 41, refundedAmount: 50000 });
-    expect(list.body.data.summary).toMatchObject({ totalRefundDue: 50000, totalRefunded: 50000 });
+    expect(list.body.data.items[0]).toMatchObject({ returnCode: created.body.data.returnCode, sourceOrderCode: expect.stringContaining('HD-RETURN'), tableNumber: 41, refundedAmount: 54000 });
+    expect(list.body.data.summary).toMatchObject({ totalRefundDue: 54000, totalRefunded: 54000 });
     const detail = await request(app).get(`${root}/${created.body.data.id}`).set(auth());
     expect(detail.status).toBe(200);
-    expect(detail.body.data.lines[0]).toMatchObject({ orderItemId, quantity: 1, unitPrice: 50000, lineAmount: 50000 });
+    expect(detail.body.data.lines[0]).toMatchObject({ orderItemId, quantity: 1, unitPrice: 54000, lineAmount: 54000 });
     expect((await request(app).get(root)).status).toBe(401);
     expect((await request(app).get(root).set('Authorization', `Bearer ${kitchenToken}`)).status).toBe(403);
   });
