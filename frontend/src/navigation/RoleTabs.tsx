@@ -7,6 +7,8 @@ import {
   LayoutGrid,
   LogOut,
   Moon,
+  PanelTopClose,
+  PanelTopOpen,
   ShoppingCart,
   Sun,
   Tag,
@@ -89,16 +91,15 @@ interface NavigationItemsProps {
   tabs: TabItem[];
   activeTab: TabKey;
   onSelect: (tab: TabKey) => void;
-  vertical?: boolean;
   scrollable?: boolean;
   command?: boolean;
 }
 
-const NavigationItems: React.FC<NavigationItemsProps> = ({ tabs, activeTab, onSelect, vertical = false, scrollable = false, command = false }) => {
+const NavigationItems: React.FC<NavigationItemsProps> = ({ tabs, activeTab, onSelect, scrollable = false, command = false }) => {
   const { theme } = useTheme();
 
   return (
-    <View accessibilityRole="tablist" style={command ? styles.commandNav : vertical ? styles.verticalNav : styles.horizontalNav}>
+    <View accessibilityRole="tablist" style={command ? styles.commandNav : styles.horizontalNav}>
       {tabs.map((tab) => {
         const active = tab.key === activeTab;
         return (
@@ -107,10 +108,11 @@ const NavigationItems: React.FC<NavigationItemsProps> = ({ tabs, activeTab, onSe
             testID={`tab-${tab.key}`}
             accessibilityRole="tab"
             accessibilityState={{ selected: active }}
+            aria-selected={active}
             accessibilityLabel={tab.label}
             onPress={() => onSelect(tab.key)}
             style={({ pressed }) => [
-              command ? styles.commandTab : vertical ? styles.railItem : styles.tabItem,
+              command ? styles.commandTab : styles.tabItem,
               scrollable && styles.scrollableTabItem,
               command
                 ? { backgroundColor: pressed ? operationBar.pressed : 'transparent', borderColor: active ? operationBar.marker : 'transparent' }
@@ -133,6 +135,7 @@ export const RoleTabs: React.FC = () => {
   const isDesktop = width >= 1200;
   const isMobile = width < 768;
   const tabs = useMemo(() => getTabsForRole(user?.role || 'ADMIN'), [user?.role]);
+  const [navigationVisible, setNavigationVisible] = useState(true);
   const [activeTab, setActiveTab] = useState<TabKey>(() => tabsByRole[user?.role || 'ADMIN'][0]?.key || 'reports');
 
   useEffect(() => {
@@ -146,6 +149,7 @@ export const RoleTabs: React.FC = () => {
   const roleLabel = roleLabels[user?.role || 'ADMIN'];
   const isOperations = user?.role === 'CASHIER' || user?.role === 'KITCHEN';
   const inlineCashierTabs = isDesktop && user?.role === 'CASHIER';
+  const hasSeparateNavigation = tabs.length > 1 && !inlineCashierTabs;
   const barText = isOperations ? operationBar.text : theme.textPrimary;
   const barDivider = isOperations ? operationBar.divider : theme.borderSubtle;
 
@@ -175,6 +179,19 @@ export const RoleTabs: React.FC = () => {
         {inlineCashierTabs && <NavigationItems tabs={tabs} activeTab={selected.key} onSelect={setActiveTab} command />}
         {!isMobile && inlineCashierTabs && <Text style={[styles.roleText, { color: operationBar.muted }]}>{roleLabel}</Text>}
         <View style={styles.actions}>
+          {hasSeparateNavigation && (
+            <Pressable
+              testID="workspace-navigation-toggle"
+              accessibilityRole="button"
+              accessibilityLabel={navigationVisible ? 'Ẩn điều hướng' : 'Hiện điều hướng'}
+              accessibilityState={{ expanded: navigationVisible }}
+              aria-expanded={navigationVisible}
+              onPress={() => setNavigationVisible(visible => !visible)}
+              style={({ pressed }) => [styles.iconButton, { backgroundColor: pressed ? (isOperations ? operationBar.pressed : theme.surfaceSunken) : 'transparent', borderColor: barDivider }]}
+            >
+              <AppIcon icon={navigationVisible ? PanelTopClose : PanelTopOpen} color={barText} size={18} />
+            </Pressable>
+          )}
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={isDark ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'}
@@ -196,28 +213,22 @@ export const RoleTabs: React.FC = () => {
         </View>
       </View>
 
-      {!isDesktop && !isMobile && tabs.length > 1 && (
-        <View style={[styles.tabletNav, { backgroundColor: theme.surfaceBase, borderBottomColor: theme.borderSubtle }]}>
-          <NavigationItems tabs={tabs} activeTab={selected.key} onSelect={setActiveTab} />
+      {!isMobile && hasSeparateNavigation && navigationVisible && (
+        <View testID="workspace-navigation" style={[styles.tabletNav, { backgroundColor: theme.surfaceBase, borderBottomColor: theme.borderSubtle }]}>
+          <ScrollView horizontal showsHorizontalScrollIndicator>
+            <NavigationItems tabs={tabs} activeTab={selected.key} onSelect={setActiveTab} scrollable />
+          </ScrollView>
         </View>
       )}
 
-      <View style={styles.workspace}>
-        {isDesktop && !inlineCashierTabs && tabs.length > 1 && (
-          <View style={[styles.rail, { backgroundColor: theme.surfaceBase, borderRightColor: theme.borderSubtle }]}>
-            <Text style={[styles.railHeading, { color: theme.textSecondary }]}>Khu vực làm việc</Text>
-            <NavigationItems tabs={tabs} activeTab={selected.key} onSelect={setActiveTab} vertical />
-          </View>
-        )}
-        <View style={styles.screenContainer}>
-          <ActiveComponent />
-        </View>
+      <View testID="workspace-active-screen" style={styles.screenContainer}>
+        <ActiveComponent />
       </View>
 
-      {isMobile && tabs.length > 1 && (
-        <View style={[styles.bottomNav, { backgroundColor: theme.surfaceBase, borderTopColor: theme.borderSubtle }]}>
+      {isMobile && hasSeparateNavigation && navigationVisible && (
+        <View testID="workspace-navigation" style={[styles.bottomNav, { backgroundColor: theme.surfaceBase, borderTopColor: theme.borderSubtle }]}>
           {tabs.length > 5 ? (
-            <ScrollView horizontal>
+            <ScrollView horizontal showsHorizontalScrollIndicator>
               <NavigationItems tabs={tabs} activeTab={selected.key} onSelect={setActiveTab} scrollable />
             </ScrollView>
           ) : (
@@ -239,7 +250,7 @@ const styles = StyleSheet.create({
   roleText: { fontFamily: typography.families.bodyMedium, fontSize: typography.sizes.sm },
   commandNav: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   commandTab: { minHeight: 52, paddingHorizontal: spacing.sm, alignItems: 'center', justifyContent: 'center', borderBottomWidth: 2 },
-  identity: { alignItems: 'center', flex: 1, flexDirection: 'row', gap: spacing.md, minWidth: 0 },
+  identity: { alignItems: 'center', flex: 1, flexDirection: 'row', gap: spacing.sm, minWidth: 0, flexShrink: 1 },
   separator: { height: 32, width: 1 },
   userCopy: { alignItems: 'center', flexDirection: 'row', gap: spacing.sm, minWidth: 0 },
   userName: { flexShrink: 1, fontFamily: typography.families.bodyMedium, fontSize: typography.sizes.sm },
@@ -247,16 +258,11 @@ const styles = StyleSheet.create({
   iconButton: { alignItems: 'center', borderRadius: radii.md, borderWidth: 1, height: 44, justifyContent: 'center', width: 44 },
   logoutButton: { alignItems: 'center', borderRadius: radii.md, borderWidth: 1, flexDirection: 'row', gap: spacing.sm, minHeight: 44, paddingHorizontal: spacing.md },
   logoutLabel: { fontFamily: typography.families.bodySemibold, fontSize: typography.sizes.sm },
-  workspace: { flex: 1, flexDirection: 'row' },
-  screenContainer: { flex: 1, minWidth: 0 },
-  tabletNav: { borderBottomWidth: 1, paddingHorizontal: spacing.md },
-  rail: { borderRightWidth: 1, padding: spacing.md, width: 208 },
-  railHeading: { fontFamily: typography.families.bodyMedium, fontSize: typography.sizes.xs, marginBottom: spacing.sm, paddingHorizontal: spacing.sm },
-  verticalNav: { gap: spacing.xs },
+  screenContainer: { flex: 1, minWidth: 0, minHeight: 0 },
+  tabletNav: { flexShrink: 0, borderBottomWidth: 1, paddingHorizontal: spacing.md },
   horizontalNav: { flexDirection: 'row', gap: spacing.xs },
-  railItem: { alignItems: 'center', borderLeftWidth: 3, borderRadius: radii.sm, flexDirection: 'row', gap: spacing.sm, minHeight: 48, paddingHorizontal: spacing.md },
   tabItem: { alignItems: 'center', borderBottomWidth: 3, borderRadius: radii.sm, flex: 1, gap: 2, justifyContent: 'center', minHeight: 54, paddingHorizontal: spacing.xs, paddingVertical: spacing.xs },
   scrollableTabItem: { flexGrow: 0, flexBasis: 'auto', minWidth: 76, paddingHorizontal: spacing.sm },
   navLabel: { fontFamily: typography.families.bodySemibold, fontSize: typography.sizes.xs },
-  bottomNav: { borderTopWidth: 1, paddingHorizontal: spacing.xs },
+  bottomNav: { flexShrink: 0, borderTopWidth: 1, paddingHorizontal: spacing.xs },
 });

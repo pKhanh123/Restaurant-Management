@@ -19,7 +19,7 @@ test.describe('E2E Flow: Cashier to Kitchen Lifecycle', () => {
     await expect(posTab).toBeVisible({ timeout: 10000 });
     await expect(page.getByText('Bán hàng')).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Thực đơn' })).toBeVisible();
-    await expect(page.getByText('Giỏ hàng', { exact: true })).toBeVisible();
+    await expect(page.getByTestId('pos-cart-summary')).toContainText('Giỏ hàng');
 
     // 2. Select first combo menu item (requires modifiers)
     const firstMenuItem = page.getByRole('button', { name: /Combo 1 Người: Gà Giòn/ });

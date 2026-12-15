@@ -10,7 +10,12 @@ const headers: Record<string, string[]> = {
 };
 
 test('Admin downloads a usable workbook for each report type and opens audit', async ({ page, request, baseURL }) => {
-  test.skip(process.env.PLAYWRIGHT_REPORTS_CLEAN_TEST !== '1' || new URL(baseURL!).origin !== 'http://127.0.0.1:4015',
+  const origin = new URL(baseURL!).origin;
+  const target = new URL(process.env.TEST_DATABASE_URL ?? 'mysql://invalid/');
+  const releaseFixture = origin === 'http://127.0.0.1:4023' && target.protocol === 'mysql:' &&
+    process.env.DATABASE_URL === process.env.TEST_DATABASE_URL &&
+    target.pathname === '/crispy_bite_dot_operational_reports_test' && target.hostname === '127.0.0.1';
+  test.skip(process.env.PLAYWRIGHT_REPORTS_CLEAN_TEST !== '1' || (origin !== 'http://127.0.0.1:4015' && !releaseFixture),
     'Only the isolated local report preview on 4015');
   test.setTimeout(120_000);
   const menu = await request.get('/api/menu');

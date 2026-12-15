@@ -28,7 +28,7 @@ test.describe('E2E Flow: Admin Operations & Reporting', () => {
     await expect(kpiOrders).toBeVisible();
     await expect(kpiAov).toBeVisible();
     await expect(kpiSos).toBeVisible();
-    await expect(kpiRevenue.getByText('Doanh thu thuần')).toBeVisible();
+    await expect(kpiRevenue.getByText('Giá trị hóa đơn đã thanh toán', { exact: true })).toBeVisible();
     await expect(kpiOrders.getByText('Đơn hàng')).toBeVisible();
     await expect(kpiAov.getByText('Giá trị đơn TB')).toBeVisible();
     await expect(kpiSos.getByText('Tốc độ phục vụ')).toBeVisible();

@@ -7,12 +7,22 @@ async function login(page: Page, role: 'cashier' | 'kitchen' | 'admin') {
 }
 
 async function addFirstMenuItem(page: Page) {
-  await page.locator('[data-testid^="menu-item-"]').first().click();
-  const firstModifier = page.locator('[data-testid^="modifier-option-"]').first();
-  if (await firstModifier.isVisible()) await firstModifier.click();
-  await page.getByTestId('btn-modal-add-to-cart').click();
-}
+  const item = page.locator('[data-testid^="menu-item-"]:not([aria-disabled="true"])').first();
+  await expect(item).toBeEnabled();
+  await item.click();
 
+  // Plain items go straight to the cart; configured items open the modifier dialog.
+  const confirm = page.getByTestId('btn-modal-add-to-cart');
+  const checkout = page.getByTestId('btn-open-checkout');
+  const isReady = async (button: Locator) => await button.isVisible() && await button.isEnabled();
+  await expect.poll(async () => await confirm.isVisible() || await isReady(checkout)).toBe(true);
+  if (await confirm.isVisible()) {
+    if (!(await confirm.isEnabled())) await page.locator('[data-testid^="modifier-option-"]').first().click();
+    await expect(confirm).toBeEnabled();
+    await confirm.click();
+  }
+  await expect(checkout).toBeEnabled();
+}
 async function capture(page: Page, name: string, testInfo: { outputPath: (name: string) => string }) {
   await page.evaluate(() => document.fonts.ready);
   await page.screenshot({ path: testInfo.outputPath(`${name}.png`), fullPage: true, animations: 'disabled' });
@@ -74,13 +84,17 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1024, height: 768 
     await page.getByTestId('btn-takeaway').click();
     const createdResponse = page.waitForResponse(response => response.url().endsWith('/api/orders') && response.request().method() === 'POST');
     await page.getByTestId('btn-confirm-order').click();
-    const createdOrder = (await (await createdResponse).json()).data.order;
+    const response = await createdResponse;
+    expect(response.ok()).toBe(true);
+    const createdOrder = (await response.json()).data.order;
+    const orderedItem = createdOrder.items[0];
+    expect(orderedItem?.menuItemName?.trim()).toBeTruthy();
     await page.getByTestId('btn-done-order').click();
     await page.getByTestId('btn-logout').click();
     await page.getByTestId('demo-btn-kitchen').click();
     await expect(page.getByRole('button', { name: 'Chuyển sang giao diện sáng' })).toBeVisible();
     const ticket = page.getByTestId(`kds-card-${createdOrder.code}`);
-    await expect(ticket).toContainText(/Combo 1 Người|Món #\d+/);
+    await expect(ticket.getByText(orderedItem.menuItemName, { exact: true })).toBeVisible();
     await expect(page.getByText('Đồng bộ ticket', { exact: true })).toBeVisible();
     const action = page.getByTestId(`kds-action-btn-${createdOrder.code}`);
     await action.scrollIntoViewIfNeeded();
@@ -88,7 +102,10 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1024, height: 768 
     expect((await action.boundingBox())!.height).toBeGreaterThanOrEqual(52);
     await capture(page, 'kds-dark', testInfo);
     await action.click();
-    if (viewport.width < 768) await page.getByRole('button', { name: /Đang chế biến/ }).click();
+    const compactBoard = page.getByTestId('kds-board-compact');
+    const wideBoard = page.getByTestId('kds-board-wide');
+    await expect(compactBoard.or(wideBoard)).toBeVisible();
+    if (await compactBoard.isVisible()) await compactBoard.getByTestId('kds-filter-preparing').click();
     const nextAction = ticket.getByRole('button', { name: 'Chuyển sang sẵn sàng', exact: true });
     await nextAction.scrollIntoViewIfNeeded();
     await expect(nextAction).toBeInViewport();

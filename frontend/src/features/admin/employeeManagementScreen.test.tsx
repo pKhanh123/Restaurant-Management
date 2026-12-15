@@ -160,6 +160,7 @@ describe('employee management screen', () => {
   it('filters by status, department and job title', async () => {
     let screen: any;
     await act(async () => { screen = create(<EmployeeManagementScreen />); await Promise.resolve(); });
+    await act(async () => { screen.root.findByProps({ testID: 'employee-filters-toggle' }).props.onPress(); });
     await act(async () => { screen.root.findByProps({ testID: 'employee-filter-resigned' }).props.onPress(); await Promise.resolve(); });
     expect(fetchEmployeesApi).toHaveBeenLastCalledWith('admin-token', expect.objectContaining({ status: 'RESIGNED' }));
     await act(async () => { screen.root.findByProps({ testID: 'employee-department-filter' }).props.onPress(); });

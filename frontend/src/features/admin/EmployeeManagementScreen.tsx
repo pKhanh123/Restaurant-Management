@@ -180,7 +180,7 @@ export const EmployeeManagementScreen: React.FC = () => {
     finally { setSavingQuick(false); }
   };
 
-  const filterPanel = <ScrollView style={[styles.filters, { backgroundColor: theme.surfaceBase, borderColor: theme.borderSubtle }]} contentContainerStyle={styles.filterContent}>
+  const filterPanel = <ScrollView testID="employee-filter-panel" style={[styles.filters, narrow && styles.filtersNarrow, { backgroundColor: theme.surfaceBase, borderColor: theme.borderSubtle }]} contentContainerStyle={styles.filterContent}>
     <Text style={[styles.filterHeading, { color: theme.textPrimary }]}>Trạng thái</Text>
     <FilterChoice testID="employee-filter-working" label="Đang làm việc" selected={filter.status === 'WORKING'} onPress={() => changeFilter({ status: 'WORKING' })} />
     <FilterChoice testID="employee-filter-resigned" label="Đã nghỉ" selected={filter.status === 'RESIGNED'} onPress={() => changeFilter({ status: 'RESIGNED' })} />
@@ -213,12 +213,12 @@ export const EmployeeManagementScreen: React.FC = () => {
         <View style={[styles.searchBox, { backgroundColor: theme.surfaceBase, borderColor: theme.borderSubtle }]}>
           <AppIcon icon={Search} color={theme.textSecondary} size={18} />
           <TextInput accessibilityLabel="Tìm theo mã, tên nhân viên" testID="employee-search" value={searchInput} onChangeText={setSearchInput} placeholder="Tìm theo mã, tên nhân viên" placeholderTextColor={theme.textSecondary} style={[styles.searchInput, { color: theme.textPrimary }]} />
-          {narrow && <Pressable accessibilityLabel="Mở bộ lọc" onPress={() => setFilterOpen(value => !value)}><AppIcon icon={Filter} color={theme.primary} size={18} /></Pressable>}
+          <Pressable testID="employee-filters-toggle" accessibilityRole="button" accessibilityLabel={filterOpen ? 'Ẩn bộ lọc' : 'Mở bộ lọc'} accessibilityState={{ expanded: filterOpen }} aria-expanded={filterOpen} style={styles.filterToggle} onPress={() => setFilterOpen(value => !value)}><AppIcon icon={Filter} color={theme.primary} size={18} /></Pressable>
         </View>
       </View>
     </View>
-    <View style={styles.workspace}>
-      {(!narrow || filterOpen) && filterPanel}
+    <View style={[styles.workspace, narrow && styles.workspaceNarrow]}>
+      {filterOpen && filterPanel}
       <View style={styles.main}>
         {error ? <InlineAlert title="Chưa tải được danh sách" message={error} /> : null}
         <View style={[styles.table, { backgroundColor: theme.surfaceBase, borderColor: theme.borderSubtle }]}>
@@ -263,6 +263,8 @@ const styles = StyleSheet.create({
   searchBox: { alignItems: 'center', alignSelf: 'flex-start', borderRadius: radii.md, borderWidth: 1, flexDirection: 'row', gap: spacing.sm, minHeight: 44, maxWidth: 480, paddingHorizontal: spacing.md, width: '100%' },
   searchInput: { flex: 1, fontFamily: typography.families.body, fontSize: typography.sizes.md, outlineStyle: 'none' as any },
   workspace: { flex: 1, flexDirection: 'row', gap: spacing.md, minHeight: 0 }, filters: { borderRadius: radii.md, borderWidth: 1, maxWidth: 280, width: 260 },
+  workspaceNarrow: { flexDirection: 'column' }, filtersNarrow: { width: '100%', maxWidth: '100%', maxHeight: 180, flexGrow: 0, flexShrink: 0 },
+  filterToggle: { alignItems: 'center', justifyContent: 'center', minHeight: 44, minWidth: 44 },
   filterContent: { gap: spacing.sm, padding: spacing.md }, filterHeading: { fontFamily: typography.families.bodySemibold, fontSize: typography.sizes.md, marginTop: spacing.sm },
   filterChoice: { alignItems: 'center', flexDirection: 'row', gap: spacing.sm, minHeight: 34 }, radio: { alignItems: 'center', borderRadius: 12, borderWidth: 1, height: 16, justifyContent: 'center', width: 16 }, radioDot: { borderRadius: 6, height: 8, width: 8 },
   filterLabelRow: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', marginTop: spacing.md },
