@@ -104,7 +104,7 @@ interface RestaurantContextType {
   isLoadingTables: boolean;
   activeTableId: number | null;
   activeTableOrder: OrderDto | null;
-  fetchTables: () => Promise<void>;
+  fetchTables: (background?: boolean) => Promise<void>;
   selectActiveTable: (tableId: number | null) => void;
   createOrder: (payload: {
     orderType: OrderType;
@@ -363,8 +363,11 @@ export const RestaurantProvider: React.FC<{ children: ReactNode }> = ({ children
     }
   };
 
+  const tablesRequestVersion = useRef(0);
+  const kdsRequestVersion = useRef(0);
   // 2. Fetch Tables from Backend API
-  const fetchTables = useCallback(async () => {
+  const fetchTables = useCallback(async (background = false) => {
+    const request = ++tablesRequestVersion.current;
     // Bep khong quan ly so do ban, bo qua de tranh loi 403 Forbidden
     if (user?.role === 'KITCHEN') {
       setTables([]);
@@ -374,7 +377,7 @@ export const RestaurantProvider: React.FC<{ children: ReactNode }> = ({ children
       return;
     }
 
-    setIsLoadingTables(true);
+    if (!background) setIsLoadingTables(true);
     try {
       if (!token) {
         setTables([]);
@@ -387,6 +390,7 @@ export const RestaurantProvider: React.FC<{ children: ReactNode }> = ({ children
         headers: { Authorization: `Bearer ${token}` }
       });
 
+      if (request !== tablesRequestVersion.current) return;
       if (response.status === 401) {
         handleUnauthorized('Mã JWT Token không hợp lệ hoặc đã hết hạn.');
         return;
@@ -403,16 +407,17 @@ export const RestaurantProvider: React.FC<{ children: ReactNode }> = ({ children
         throw new Error(json.error?.message || 'Không thể tải danh sách bàn');
       }
 
-      setTables(json.data.tables || []);
+      if (request === tablesRequestVersion.current) setTables(json.data.tables || []);
     } catch (err: any) {
       console.error('Loi tai danh sach ban:', err);
     } finally {
-      setIsLoadingTables(false);
+      if (request === tablesRequestVersion.current) setIsLoadingTables(false);
     }
   }, [user?.role, token, handleUnauthorized]);
 
   // 3. Fetch KDS Orders from Backend API
   const fetchKDSOrders = useCallback(async () => {
+    const request = ++kdsRequestVersion.current;
     // Chi KITCHEN va ADMIN moi co quyen xem danh sach KDS Orders
     if (user && user.role !== 'KITCHEN' && user.role !== 'ADMIN') {
       return;
@@ -425,6 +430,7 @@ export const RestaurantProvider: React.FC<{ children: ReactNode }> = ({ children
         headers: token ? { Authorization: `Bearer ${token}` } : {}
       });
 
+      if (request !== kdsRequestVersion.current) return;
       if (response.status === 401) {
         handleUnauthorized('Mã JWT Token không hợp lệ hoặc đã hết hạn.');
         return;
@@ -440,12 +446,12 @@ export const RestaurantProvider: React.FC<{ children: ReactNode }> = ({ children
         throw new Error(json.error?.message || 'Không thể tải đơn hàng KDS');
       }
 
-      setKdsOrders(json.data || []);
+      if (request === kdsRequestVersion.current) setKdsOrders(json.data || []);
     } catch (err: any) {
       console.error('Loi tai don hang KDS:', err);
-      setKdsError(err.message || 'Lỗi tải đơn hàng KDS');
+      if (request === kdsRequestVersion.current) setKdsError(err.message || 'Lỗi tải đơn hàng KDS');
     } finally {
-      setIsLoadingKDS(false);
+      if (request === kdsRequestVersion.current) setIsLoadingKDS(false);
     }
   }, [user?.role, token, handleUnauthorized]);
 
@@ -674,6 +680,8 @@ export const RestaurantProvider: React.FC<{ children: ReactNode }> = ({ children
 
     // Table Status Changed
     socket.on('table:statusChanged', (payload: SocketTableStatusChangedPayload) => {
+      // The event does not contain order lines; other cashiers need the canonical snapshot.
+      if (user?.role === 'CASHIER' || user?.role === 'ADMIN') void fetchTables(true);
       setTables((prevTables) =>
         prevTables.map((t) =>
           t.id === payload.tableId
@@ -685,14 +693,15 @@ export const RestaurantProvider: React.FC<{ children: ReactNode }> = ({ children
 
     socket.on('tables:changed', () => {
       setTablesRevision((revision) => revision + 1);
-      if (user?.role !== 'KITCHEN') fetchTables();
+      if (user?.role !== 'KITCHEN') fetchTables(true);
     });
 
     // Order Status Changed
     socket.on('order:statusChanged', (payload: SocketOrderStatusChangedPayload) => {
       setLatestOrderStatusChanged(payload);
+      if (user?.role === 'KITCHEN' || user?.role === 'ADMIN') void fetchKDSOrders();
       if (user?.role !== 'KITCHEN') {
-        fetchTables();
+        fetchTables(true);
       }
       setActiveTableOrder((prev) => {
         if (prev && prev.id === payload.orderId) {
@@ -748,7 +757,7 @@ export const RestaurantProvider: React.FC<{ children: ReactNode }> = ({ children
     socket.on('order:new', (payload: SocketOrderNewPayload) => {
       // Re-fetch tables to sync fresh floor map (chi khi khong phai la Bep)
       if (user?.role !== 'KITCHEN') {
-        fetchTables();
+        fetchTables(true);
       }
       if (user?.role === 'KITCHEN' || user?.role === 'ADMIN') {
         fetchKDSOrders();
@@ -774,7 +783,7 @@ export const RestaurantProvider: React.FC<{ children: ReactNode }> = ({ children
           ? { ...order, ...updatedOrder } : order));
         void fetchKDSOrders();
       }
-      if (user?.role === 'CASHIER' || user?.role === 'ADMIN') void fetchTables();
+      if (user?.role === 'CASHIER' || user?.role === 'ADMIN') void fetchTables(true);
     });
 
     socket.on('order:tableTransferred', () => {
@@ -782,7 +791,7 @@ export const RestaurantProvider: React.FC<{ children: ReactNode }> = ({ children
         fetchKDSOrders();
       }
       if (user?.role !== 'KITCHEN') {
-        fetchTables();
+        fetchTables(true);
       }
     });
 

@@ -11,7 +11,8 @@ function managementDto(table: any) {
   return { ...table, displayName: table.displayName || `Bàn ${table.tableNumber}`, seatCount: table.capacity, area: table.area ?? null };
 }
 
-function deriveTableState<T extends { status: string; orders: Array<{ id: number }>; _count?: { reservations: number } }>(table: T) {
+type TableItemName = { menuItemId: number; menuItem?: { name: string } | null; menuItemName?: string };
+function deriveTableState<T extends { status: string; orders: Array<{ id: number; items?: TableItemName[] }>; _count?: { reservations: number } }>(table: T) {
   const currentOrder = table.orders[0];
   let status = table.status;
   if (currentOrder) {
@@ -25,6 +26,12 @@ function deriveTableState<T extends { status: string; orders: Array<{ id: number
   const { _count: _reservationCount, ...publicTable } = table;
   return {
     ...publicTable,
+    orders: table.orders.map(order => order.items ? {
+      ...order,
+      items: order.items.map(({ menuItem, ...item }) => ({
+        ...item, menuItemName: menuItem?.name ?? item.menuItemName ?? "Món #" + item.menuItemId
+      }))
+    } : order),
     status,
     currentOrderId: currentOrder?.id ?? null
   };
@@ -98,7 +105,7 @@ export class TablesService {
           where: activeTableOrders,
           orderBy: { createdAt: 'desc' },
           include: {
-            items: true
+            items: { include: { menuItem: { select: { name: true } } } }
           }
         }
       }
@@ -116,7 +123,7 @@ export class TablesService {
           where: activeTableOrders,
           orderBy: { createdAt: 'desc' },
           include: {
-            items: true
+            items: { include: { menuItem: { select: { name: true } } } }
           }
         }
       }
@@ -225,7 +232,7 @@ export class TablesService {
       return tx.diningTable.update({
         where: { id },
         data: { status: inputStatus === 'AVAILABLE' ? 'AVAILABLE' : 'DIRTY', currentOrderId: null },
-        include: { orders: { where: activeTableOrders, include: { items: true } } },
+        include: { orders: { where: activeTableOrders, include: { items: { include: { menuItem: { select: { name: true } } } } } } },
       });
     });
 
@@ -321,7 +328,7 @@ export class TablesService {
           _count: { select: { reservations: { where: { status: 'CHECKED_IN' } } } },
           orders: {
             where: activeTableOrders,
-            include: { items: true }
+            include: { items: { include: { menuItem: { select: { name: true } } } } }
           }
         }
       });
@@ -336,7 +343,7 @@ export class TablesService {
           _count: { select: { reservations: { where: { status: 'CHECKED_IN' } } } },
           orders: {
             where: activeTableOrders,
-            include: { items: true }
+            include: { items: { include: { menuItem: { select: { name: true } } } } }
           }
         }
       });

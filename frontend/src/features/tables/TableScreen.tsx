@@ -455,9 +455,14 @@ export const TableScreen: React.FC = () => {
           ) : filteredTables.map((table) => {
             const status = tableStatusConfig(table.status);
             const palette = statusColors.table[table.status];
-            const unpaidOrders = table.orders || [];
+            const tableOrders = table.orders ?? [];
+            const unpaidOrders = tableOrders.filter(order => order.paymentStatus === 'UNPAID');
+            const paidCount = tableOrders.filter(order => order.paymentStatus === 'PAID').length;
+            const awaitingKitchenCount = tableOrders.filter(order =>
+              order.status === 'PENDING' || order.status === 'PREPARING' || order.status === 'READY'
+            ).length;
             const unpaidTotal = unpaidOrders.reduce((sum, order) => sum + order.finalAmount, 0);
-            const oldestOrder = [...unpaidOrders].sort(
+            const oldestOrder = [...tableOrders].sort(
               (left, right) => new Date(left.createdAt).getTime() - new Date(right.createdAt).getTime()
             )[0];
             const elapsed = formatElapsed(oldestOrder?.createdAt);
@@ -497,12 +502,16 @@ export const TableScreen: React.FC = () => {
 
                 <View style={[styles.tableDivider, { backgroundColor: theme.borderSubtle }]} />
 
-                {unpaidOrders.length > 0 ? (
+                {tableOrders.length > 0 ? (
                   <View style={styles.orderSummary}>
                     <Text style={[styles.orderCount, { color: theme.textSecondary }]}>
-                      {unpaidOrders.length} đơn chưa thanh toán
+                      {awaitingKitchenCount > 0 ? awaitingKitchenCount + ' đơn chưa phục vụ' : 'Đã phục vụ'}
                     </Text>
-                    <Text style={[styles.orderTotal, { color: theme.textPrimary }]}>{formatVND(unpaidTotal)}</Text>
+                    {paidCount > 0 && <Text style={[styles.orderCount, { color: theme.textSecondary }]}>{paidCount} đơn đã thanh toán</Text>}
+                    {unpaidOrders.length > 0 && <>
+                      <Text style={[styles.orderCount, { color: theme.textSecondary }]}>{unpaidOrders.length} đơn chưa thanh toán</Text>
+                      <Text style={[styles.orderTotal, { color: theme.textPrimary }]}>{formatVND(unpaidTotal)}</Text>
+                    </>}
                     {elapsed && (
                       <View style={styles.elapsedRow}>
                         <AppIcon icon={Clock3} color={theme.textSecondary} size={15} />
@@ -693,6 +702,7 @@ export const TableScreen: React.FC = () => {
 
                   <View style={styles.detailSection}>
                     <Text style={[styles.sectionTitle, { color: theme.textPrimary }]}>Món đã gọi</Text>
+                    {!!activeOrder.notes && <Text style={[styles.itemNote, { color: theme.textSecondary }]}>Ghi chú đơn: {activeOrder.notes}</Text>}
                     <View style={[styles.sectionPanel, { borderColor: theme.borderSubtle }]}>
                       {partialSuccess && <Text testID="partial-cancel-success" accessibilityLiveRegion="polite" style={{ color: theme.textPrimary, padding: spacing.sm }}>Đã hủy bớt món và cập nhật đơn.</Text>}
                       {activeOrder.items?.map((item, index) => (
@@ -704,6 +714,11 @@ export const TableScreen: React.FC = () => {
                             <Text style={[styles.itemName, { color: theme.textPrimary }]}>
                               {item.quantity} × {item.menuItemName || 'Món #' + item.menuItemId}
                             </Text>
+                            {Array.isArray(item.selectedModifiersJson) && item.selectedModifiersJson.map((option, optionIndex) => (
+                              <Text key={option.optionId + ':' + optionIndex} style={[styles.itemNote, { color: theme.textSecondary }]}>
+                                {option.groupName}: {option.optionName}
+                              </Text>
+                            ))}
                             {item.notes && (
                               <Text style={[styles.itemNote, { color: theme.textSecondary }]}>Ghi chú: {item.notes}</Text>
                             )}
