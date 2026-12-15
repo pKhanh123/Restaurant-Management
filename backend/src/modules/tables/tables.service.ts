@@ -319,6 +319,10 @@ export class TablesService {
         throw ApiError.notFound(`Bàn đích ID ${toTableId} không tồn tại`);
       }
 
+      if (!toTable.isActive) {
+        throw ApiError.conflict(`Bàn đích (Bàn ${toTable.tableNumber}) đã ngừng hoạt động, vui lòng chọn bàn khác`);
+      }
+
       if (toTable.status === 'DIRTY' || toTable.status === 'NEED_CLEANING') {
         throw ApiError.conflict(`Bàn đích (Bàn ${toTable.tableNumber}) đang chờ dọn dẹp, vui lòng dọn bàn trước khi chuyển`);
       }

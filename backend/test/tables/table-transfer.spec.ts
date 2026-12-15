@@ -49,6 +49,29 @@ describe('Table Transfer API (Phase 10 - Slice 10.1)', () => {
     table4 = { id: tables[3].id, tableNumber: tables[3].tableNumber };
   });
 
+  it('rejects a disabled destination and keeps the active order at its source', async () => {
+    const source = await prismaTest.diningTable.create({ data: { tableNumber: 9701, qrCodeToken: 'transfer-regression-source' } });
+    const target = await prismaTest.diningTable.create({ data: { tableNumber: 9702, qrCodeToken: 'transfer-regression-target' } });
+    const item = await prismaTest.menuItem.findFirstOrThrow({ where: { modifierGroups: { none: { isRequired: true } } } });
+    const { order } = await OrdersService.createOrder({
+      orderType: 'DINE_IN', tableId: source.id,
+      items: [{ menuItemId: item.id, quantity: 1, selectedModifiers: [] }],
+    }, cashierId);
+    const disabled = await request(app).patch('/api/tables/' + target.id)
+      .set('Authorization', 'Bearer ' + adminToken).send({ isActive: false });
+    expect(disabled.status).toBe(200);
+
+    const result = await request(app).post('/api/tables/transfer')
+      .set('Authorization', 'Bearer ' + cashierToken).send({ fromTableId: source.id, toTableId: target.id });
+    expect(result.status).toBe(409);
+    expect(result.body.error.message).toContain('ngừng hoạt động');
+    expect(await prismaTest.order.findUniqueOrThrow({ where: { id: order.id } })).toMatchObject({ tableId: source.id });
+    expect(await prismaTest.diningTable.findUniqueOrThrow({ where: { id: source.id } }))
+      .toMatchObject({ status: 'OCCUPIED', currentOrderId: order.id });
+    expect(await prismaTest.diningTable.findUniqueOrThrow({ where: { id: target.id } }))
+      .toMatchObject({ status: 'AVAILABLE', isActive: false, currentOrderId: null });
+  });
+
   afterAll(async () => {
     await prismaTest.$disconnect();
   });

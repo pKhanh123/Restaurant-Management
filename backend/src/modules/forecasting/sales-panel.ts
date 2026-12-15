@@ -40,10 +40,7 @@ export class UnreconciledItemCancellationError extends Error {
   }
 }
 
-/** Dates must be independently verified as open/observed. No missing date is silently treated as zero sales. */
-export function buildDailyDemandPanel(
-  sales: CompletedSale[], verifiedDates: string[], menuItemIds: number[], asOf: Date,
-): DailyDemand[] {
+function validatePanelInput(verifiedDates: string[], menuItemIds: number[], asOf: Date) {
   if (!verifiedDates.length || !menuItemIds.length) throw new Error('Verified calendar and menu item list are required');
   if (!Number.isFinite(asOf.getTime())) throw new Error('Invalid snapshot time');
   if (!verifiedDates.every(isValidBusinessDate)) throw new Error('Invalid verified business date');
@@ -51,6 +48,24 @@ export function buildDailyDemandPanel(
   if (days.length !== verifiedDates.length) throw new Error('Duplicate verified date');
   const itemIds = new Set(menuItemIds);
   if (itemIds.size !== menuItemIds.length) throw new Error('Duplicate menu item');
+  // Business windows end at exclusive midnight; snapshots include the cutoff millisecond.
+  const lastDay = days[days.length - 1];
+  const { to } = resolveBusinessWindow(lastDay);
+  if (to.getTime() - 1 > asOf.getTime()) throw new Error(`Unclosed business day ${lastDay}`);
+  return { days, itemIds, to };
+}
+
+/** Dates must be independently verified as open/observed. No missing date is silently treated as zero sales. */
+export function buildDailyDemandPanel(
+  sales: CompletedSale[], verifiedDates: string[], menuItemIds: number[], asOf: Date,
+): DailyDemand[] {
+  return aggregateDailyDemand(sales, validatePanelInput(verifiedDates, menuItemIds, asOf), asOf);
+}
+
+function aggregateDailyDemand(
+  sales: CompletedSale[], { days, itemIds }: ReturnType<typeof validatePanelInput>, asOf: Date,
+): DailyDemand[] {
+  const menuItemIds = [...itemIds];
   const quantities = new Map<string, number>();
   for (const sale of sales) {
     if (sale.completedAt > asOf) continue;
@@ -78,12 +93,9 @@ export async function loadDailyDemandPanel(
   verifiedDates: string[], menuItemIds: number[], asOf: Date,
   client: Pick<PrismaClient, 'order'> = prisma,
 ): Promise<DailyDemand[]> {
-  if (!verifiedDates.length || !menuItemIds.length) throw new Error('Verified calendar and menu item list are required');
-  if (!Number.isFinite(asOf.getTime())) throw new Error('Invalid snapshot time');
-  if (!verifiedDates.every(isValidBusinessDate)) throw new Error('Invalid verified business date');
-  const dates = [...verifiedDates].sort();
-  const { from } = resolveBusinessWindow(dates[0]);
-  const { to } = resolveBusinessWindow(dates[dates.length - 1]);
+  const panel = validatePanelInput(verifiedDates, menuItemIds, asOf);
+  const { from } = resolveBusinessWindow(panel.days[0]);
+  const { to } = panel;
   // ORDER_VOID audit rows describe whole-order voids excluded by status; do not subtract them again.
   // Validated sale lines use persisted quantity, with completed returns as the separate adjustment.
   const sales = await client.order.findMany({
@@ -99,5 +111,5 @@ export async function loadDailyDemandPanel(
       } },
     },
   });
-  return buildDailyDemandPanel(sales.filter((sale): sale is typeof sale & { completedAt: Date } => sale.completedAt !== null), verifiedDates, menuItemIds, asOf);
+  return aggregateDailyDemand(sales.filter((sale): sale is typeof sale & { completedAt: Date } => sale.completedAt !== null), panel, asOf);
 }

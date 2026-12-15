@@ -14,11 +14,24 @@ const sale: CompletedSale = {
 describe('daily demand snapshots', () => {
   it('uses Vietnam sale date and only returns known at the snapshot', () => {
     const days = ['2026-11-02', '2026-11-03'];
-    expect(buildDailyDemandPanel([sale], days, [7], new Date('2026-11-03T00:00:00Z'))).toEqual([
+    expect(buildDailyDemandPanel([sale], days, [7], new Date('2026-11-03T16:59:59.999Z'))).toEqual([
       { date: '2026-11-02', menuItemId: 7, quantity: 5 },
       { date: '2026-11-03', menuItemId: 7, quantity: 0 },
     ]);
     expect(buildDailyDemandPanel([sale], days, [7], new Date('2026-11-05T00:00:00Z'))[0].quantity).toBe(3);
+  });
+
+  const noonVietnam = new Date('2026-12-15T05:00:00Z');
+  it.each(['2026-12-15', '2026-12-16'])('refuses unclosed business date %s instead of assuming zero', day => {
+    expect(() => buildDailyDemandPanel([], [day], [7], noonVietnam)).toThrow('Unclosed business day');
+  });
+
+  it('records zero for a verified day only after the last Vietnam millisecond elapses', () => {
+    const lastMillisecond = new Date('2026-12-15T16:59:59.999Z');
+    expect(() => buildDailyDemandPanel([], ['2026-12-15'], [7], new Date(lastMillisecond.getTime() - 1)))
+      .toThrow('Unclosed business day');
+    expect(buildDailyDemandPanel([], ['2026-12-15'], [7], lastMillisecond))
+      .toEqual([{ date: '2026-12-15', menuItemId: 7, quantity: 0 }]);
   });
 
   it.each([5, 3])('does not interpret ambiguous stored quantity %i when a partial cancel exists', quantity => {
@@ -87,6 +100,14 @@ describe('read-only daily demand extraction', () => {
         }),
       }),
     }));
+  });
+
+  it('rejects an unclosed business date before querying MySQL', async () => {
+    const findMany = vi.fn();
+    const client = { order: { findMany } } as unknown as Parameters<typeof loadDailyDemandPanel>[3];
+    await expect(loadDailyDemandPanel(['2026-12-15', '2026-12-16'], [7], new Date('2026-12-15T05:00:00Z'), client))
+      .rejects.toThrow('Unclosed business day');
+    expect(findMany).not.toHaveBeenCalled();
   });
 
   it('rejects impossible calendar dates before querying MySQL', async () => {

@@ -32,3 +32,9 @@
 - Sửa hai lỗi ESLint chặn job `typecheck-and-test`: đổi generator tạo chỉ mục xuất Excel sang biểu thức hàm; đưa template SQL khóa tồn kho khi hủy một phần về cùng dòng với tag truy vấn. Không đổi truy vấn, dữ liệu xuất hay quy tắc nghiệp vụ.
 - Lint backend/frontend không còn lỗi chặn (còn 10 cảnh báo cũ). Kiểm thử tập trung qua 15/15 ca: xuất báo cáo, hủy một phần tại POS và tác động lên nguồn dữ liệu dự báo.
 - Push thường lại đúng nhánh portable; quy tắc CI, main và repo cộng tác không thay đổi. Kết quả chạy GitHub Actions xem trên nhánh đã push.
+## Hai lỗi từ lượt rà chức năng bổ sung
+- Chuyển bàn: kiểm tra bàn đích vẫn hoạt động sau khi khóa đồng thời hai bàn và trước khi cập nhật đơn. Nếu bàn đích đã ngừng hoạt động, trả 409, không đổi đơn hoặc trạng thái bàn.
+- Dự báo: chỉ dùng ngày kinh doanh đã kết thúc theo giờ Việt Nam; chặn ngày đang bán hoặc tương lai trước khi truy vấn dữ liệu. Số 0 chỉ dành cho ngày đã xác minh mở bán, đã kết thúc và thực sự không bán món.
+- Năm ca hồi quy mới đã được xác nhận trượt đúng lỗi trên mốc trước sửa. Không đổi API demo dự báo và không sử dụng dữ liệu nhà hàng.
+- Kiểm thử sau sửa: 24/24 ca bàn/đơn, 29/29 ca module dự báo, 2/2 Playwright dự báo (desktop/viewport điện thoại). Kiểm tra kiểu và build backend đạt; lint không có lỗi chặn. Các bộ đầy đủ trước bản sửa đạt 1.202 backend, 357 frontend và 58 Playwright; không dùng kết quả đó để thay cho lượt chạy mới.
+- Preview local mới dùng dữ liệu giả riêng; giữ nguyên preview cũ. Commit local, chưa push.
