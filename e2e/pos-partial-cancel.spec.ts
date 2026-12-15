@@ -11,11 +11,17 @@ async function signIn(page: Page, role: 'cashier' | 'kitchen' | 'admin') {
   return (await response.json()).data.token as string;
 }
 
-test('POS cancels only part of a line, updates the live KDS, and records the amount cancelled in the report', async ({ browser, request, baseURL }, testInfo) => {
-  test.skip(process.env.PLAYWRIGHT_PARTIAL_CANCEL_TEST !== '1', 'Requires a seeded isolated test server');
+function isIntegrationTitle() {
+  return process.env.PLAYWRIGHT_INTEGRATION_TEST === '1'
+    ? 'C01/C02: cancel two portions, transfer cashier and kitchen shifts, settle and serve remaining three'
+    : 'POS cancels only part of a line, updates the live KDS, and records the amount cancelled in the report';
+}
+test(isIntegrationTitle(), async ({ browser, request, baseURL }, testInfo) => {
+  const isIntegration = process.env.PLAYWRIGHT_INTEGRATION_TEST === '1';
+  test.skip(!isIntegration && process.env.PLAYWRIGHT_PARTIAL_CANCEL_TEST !== '1', 'Requires a seeded isolated test server');
   test.setTimeout(60_000);
   const dbUrl = new URL(process.env.DATABASE_URL!);
-  if (dbUrl.protocol !== 'mysql:' || dbUrl.hostname !== '127.0.0.1' || dbUrl.pathname !== '/crispy_bite_dot_e2e_test') {
+  if (dbUrl.protocol !== 'mysql:' || dbUrl.hostname !== '127.0.0.1' || dbUrl.pathname !== (isIntegration ? '/crispy_bite_dot_integration_browser_test' : '/crispy_bite_dot_e2e_test')) {
     throw new Error('Refusing to create fixtures outside the dedicated local E2E schema');
   }
   const db = new PrismaClient({ datasources: { db: { url: dbUrl.href } } });
@@ -89,6 +95,101 @@ test('POS cancels only part of a line, updates the live KDS, and records the amo
     expect((await auditApi.json()).data.rows).toEqual([
       expect.objectContaining({ source: 'ITEM_CANCEL', orderId: order.id, orderItemId: itemId, quantity: 2, reason }),
     ]);
+
+    if (isIntegration) {
+      const cashierA = await db.user.findUniqueOrThrow({ where: { username: 'cashier' } });
+      const cashierB = await db.user.create({ data: {
+        username: `cashier-${tag.toLowerCase()}`, name: 'Thu ngan ca sau',
+        role: 'CASHIER', passwordHash: cashierA.passwordHash,
+      } });
+      const signInReplacement = await request.post('/api/auth/login', {
+        data: { username: cashierB.username, password: 'cashier123' },
+      });
+      expect(signInReplacement.status()).toBe(200);
+      const replacement = { Authorization: `Bearer ${(await signInReplacement.json()).data.token}` };
+      const lockPath = `/api/auth/accounts/${cashierA.id}/lock`;
+      let locked = false;
+      try {
+        const lock = await request.patch(lockPath, { headers: audit, data: { locked: true } });
+        expect(lock.status()).toBe(200);
+        locked = true;
+        await expect(pos.getByTestId('demo-btn-cashier')).toBeVisible();
+        expect((await request.get('/api/auth/me', { headers: cashier })).status()).toBe(401);
+        const pay = await request.post(`/api/orders/${order.id}/pay`, {
+          headers: replacement, data: { paymentMethod: 'CASH' },
+        });
+        expect(pay.status(), await pay.text()).toBe(200);
+        expect((await pay.json()).data.order).toMatchObject({ status: 'PENDING', paymentStatus: 'PAID' });
+        const paid = await db.order.findUniqueOrThrow({ where: { id: order.id } });
+        expect(Number(paid.totalAmount)).toBe(60000);
+        expect(paid.completedAt).toBeNull();
+        const charges = await db.orderPaymentTransaction.findMany({ where: { orderId: order.id, status: 'SUCCESS' } });
+        expect(charges.map(charge => Number(charge.amount))).toEqual([Number(paid.finalAmount)]);
+        expect((await db.diningTable.findUniqueOrThrow({ where: { id: table.id } })).status).toBe('OCCUPIED');
+        await expect(ticket).toContainText(/3\s*[x\u00d7]/);
+        await kds.reload();
+        await expect(ticket).toContainText(/3\s*[x\u00d7]/);
+        await expect(ticket).toContainText(/thanh toa|thanh to\u00e1n/i);
+
+        const prepare = await request.patch(`/api/orders/${order.id}/status`, {
+          headers: kitchen, data: { status: 'PREPARING' },
+        });
+        expect(prepare.status(), await prepare.text()).toBe(200);
+        const kitchenA = await db.user.findUniqueOrThrow({ where: { username: 'kitchen' } });
+        const kitchenB = await db.user.create({ data: {
+          username: `kitchen-${tag.toLowerCase()}`, name: 'Bep ca sau',
+          role: 'KITCHEN', passwordHash: kitchenA.passwordHash,
+        } });
+        const kitchenLogin = await request.post('/api/auth/login', {
+          data: { username: kitchenB.username, password: 'kitchen123' },
+        });
+        expect(kitchenLogin.status()).toBe(200);
+        const nextKitchen = { Authorization: `Bearer ${(await kitchenLogin.json()).data.token}` };
+        const kitchenLockPath = `/api/auth/accounts/${kitchenA.id}/lock`;
+        let kitchenLocked = false;
+        try {
+          expect((await request.patch(kitchenLockPath, { headers: audit, data: { locked: true } })).status()).toBe(200);
+          kitchenLocked = true;
+          await expect(kds.getByTestId('demo-btn-kitchen')).toBeVisible();
+          expect((await request.get('/api/auth/me', { headers: kitchen })).status()).toBe(401);
+          for (const status of ['READY', 'COMPLETED']) {
+            const change = await request.patch(`/api/orders/${order.id}/status`, {
+              headers: nextKitchen, data: { status },
+            });
+            expect(change.status(), await change.text()).toBe(200);
+          }
+          expect((await request.patch(kitchenLockPath, { headers: audit, data: { locked: false } })).status()).toBe(200);
+          kitchenLocked = false;
+          expect((await request.get('/api/auth/me', { headers: kitchen })).status()).toBe(401);
+          await signIn(kds, 'kitchen');
+          await expect(kds.getByTestId('kds-screen-title')).toBeVisible();
+        } finally {
+          if (kitchenLocked) await request.patch(kitchenLockPath, { headers: audit, data: { locked: false } });
+        }
+
+        await expect(ticket).toHaveCount(0);
+        expect((await db.diningTable.findUniqueOrThrow({ where: { id: table.id } })).status).not.toBe('OCCUPIED');
+        for (const [concern, expected] of [
+          ['SALES', { recordType: 'INVOICE', orderId: order.id, finalAmount: Number(paid.finalAmount) }],
+          ['GOODS', { recordType: 'SALE_ITEM', orderId: order.id, quantity: 3 }],
+        ]) {
+          const report = await request.get('/api/reports/end-of-day', {
+            headers: audit, params: { concern: String(concern), search: order.code },
+          });
+          expect(report.status()).toBe(200);
+          expect((await report.json()).data.rows).toEqual([expect.objectContaining(expected)]);
+        }
+        const reopen = await request.patch(lockPath, { headers: audit, data: { locked: false } });
+        expect(reopen.status()).toBe(200);
+        locked = false;
+        expect((await request.get('/api/auth/me', { headers: cashier })).status()).toBe(401);
+        await signIn(pos, 'cashier');
+        await expect(pos.getByTestId('tab-tables')).toBeVisible();
+      } finally {
+        if (locked) await request.patch(lockPath, { headers: audit, data: { locked: false } });
+      }
+    }
+
     await admin.getByTestId('reports-workspace-end-of-day').click();
     await admin.getByTestId('concern-CANCELLED_ITEMS').click();
     await admin.getByTestId('view-HORIZONTAL').click();

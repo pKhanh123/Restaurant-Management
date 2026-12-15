@@ -114,4 +114,32 @@ describe('Independent settlement and fulfillment', () => {
     await request(app).patch(`/api/orders/${id}/status`).set('Authorization', jwtFor('admin'))
       .send({ status: 'PREPARING' }).expect(200);
   });
+
+  it('C05: separates invoice, served goods and cash receipts across Vietnamese midnight', async () => {
+    const created = await pos(tableIds[0]).expect(201);
+    const { id, code } = created.body.data.order;
+    await pay(id).expect(200);
+    for (const status of ['PREPARING', 'READY', 'COMPLETED']) await kitchen(id, status).expect(200);
+    const beforeMidnight = new Date('2026-10-03T16:59:59.000Z');
+    const midnight = new Date('2026-10-03T17:00:00.000Z');
+    await prismaTest.order.update({ where: { id }, data: {
+      createdAt: new Date('2026-10-03T16:30:00.000Z'), paidAt: beforeMidnight,
+      preparingAt: beforeMidnight, readyAt: midnight, completedAt: midnight,
+    } });
+    expect((await prismaTest.orderPaymentTransaction.updateMany({
+      where: { orderId: id, status: 'SUCCESS' }, data: { confirmedAt: beforeMidnight },
+    })).count).toBe(1);
+    const report = async (date: string, concern: string) => {
+      const result = await request(app).get('/api/reports/end-of-day').set('Authorization', jwtFor('admin'))
+        .query({ date, concern, search: code }).expect(200);
+      return result.body.data.rows;
+    };
+    expect(await report('2026-10-03', 'SALES')).toEqual([expect.objectContaining({ orderId: id, recordType: 'INVOICE' })]);
+    expect(await report('2026-10-04', 'SALES')).toEqual([]);
+    expect(await report('2026-10-03', 'GOODS')).toEqual([]);
+    expect(await report('2026-10-04', 'GOODS')).toEqual([expect.objectContaining({ orderId: id, quantity: 1 })]);
+    expect(await report('2026-10-03', 'CASHFLOW')).toEqual([expect.objectContaining({ documentCode: code, sourceType: 'ORDER_PAYMENT' })]);
+    expect(await report('2026-10-04', 'CASHFLOW')).toEqual([]);
+  });
+
 });

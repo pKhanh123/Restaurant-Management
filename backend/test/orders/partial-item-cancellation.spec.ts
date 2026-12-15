@@ -90,4 +90,27 @@ describe('POS partial item cancellation', () => {
     expect((await cancel(discounted)).status).toBe(409);
     expect(await prismaTest.orderItemCancellation.count({ where: { orderId: { in: [paid.id, discounted.id] } } })).toBe(0);
   });
+
+  it('C04: serializes payment and partial cancellation without invoice drift', async () => {
+    for (let run = 0; run < 3; run++) {
+      const order = await makeOrder();
+      const payment = () => request(app).post(`/api/orders/${order.id}/pay`)
+        .set('Authorization', authorization('cashier')).send({ paymentMethod: 'CASH' });
+      const [paid, cancelled] = run % 2 === 0
+        ? await Promise.all([payment(), cancel(order)])
+        : await Promise.all([cancel(order), payment()]).then(([c, p]) => [p, c] as const);
+      expect(paid.status, JSON.stringify(paid.body)).toBe(200);
+      expect([200, 409]).toContain(cancelled.status);
+      const saved = await prismaTest.order.findUniqueOrThrow({ where: { id: order.id }, include: { items: true } });
+      const applied = cancelled.status === 200;
+      expect(saved).toMatchObject({ status: 'PENDING', paymentStatus: 'PAID', completedAt: null });
+      expect(saved.items[0].quantity).toBe(applied ? 2 : 3);
+      expect(Number(saved.totalAmount)).toBe(applied ? 24002 : 36003);
+      expect(Number(paid.body.data.order.finalAmount)).toBe(Number(saved.finalAmount));
+      expect(await prismaTest.orderItemCancellation.count({ where: { orderId: order.id } })).toBe(applied ? 1 : 0);
+      expect(await prismaTest.orderPaymentTransaction.count({ where: { orderId: order.id } })).toBe(1);
+      expect((await payment()).status).toBe(409);
+    }
+  });
+
 });

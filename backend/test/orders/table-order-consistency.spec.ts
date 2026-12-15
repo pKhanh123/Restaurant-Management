@@ -100,7 +100,7 @@ describe('multiple unpaid orders on one table', () => {
   it('keeps the table occupied and points at another unpaid order after payment', async () => {
     const transactionEvents: string[] = [];
     const tableUpdates: Array<Record<string, unknown>> = [];
-    const orderUpdate = vi.fn().mockResolvedValue({ ...unpaidOrder(1), paymentStatus: 'PAID' });
+    const orderUpdate = vi.fn(async ({ data }: { data: Record<string, unknown> }) => ({ ...unpaidOrder(1), ...data, updatedAt: new Date() }));
     vi.mocked(prisma.order.findUnique).mockResolvedValue(unpaidOrder(1) as never);
     (prisma.$transaction as any).mockImplementation(async (callback: (client: any) => Promise<unknown>) => {
       const tx = {
@@ -111,13 +111,14 @@ describe('multiple unpaid orders on one table', () => {
             transactionEvents.push('read-order');
             return unpaidOrder(1);
           }),
-          update: vi.fn(async (...args) => {
+          update: vi.fn(async (args: { data: Record<string, unknown> }) => {
             transactionEvents.push('pay-order');
-            return orderUpdate(...args);
+            return orderUpdate(args);
           }),
           findFirst: vi.fn().mockResolvedValue(unpaidOrder(2))
         },
         diningTable: {
+          findUniqueOrThrow: vi.fn().mockResolvedValue({ id: 1, tableNumber: 1, status: 'OCCUPIED' }),
           update: vi.fn(async ({ data }) => {
             tableUpdates.push(data);
             return { id: 1, tableNumber: 1, ...data };
@@ -173,19 +174,21 @@ describe('multiple unpaid orders on one table', () => {
     expect(transactionEvents).toEqual(['lock-table', 'create-order', 'update-table']);
   });
 
-  it('releases the table only after its last unpaid order is paid', async () => {
+  it('releases the table after its last already served order is paid', async () => {
+    const servedOrder = { ...unpaidOrder(1), status: 'COMPLETED' };
     const tableUpdates: Array<Record<string, unknown>> = [];
-    vi.mocked(prisma.order.findUnique).mockResolvedValue(unpaidOrder(1) as never);
+    vi.mocked(prisma.order.findUnique).mockResolvedValue(servedOrder as never);
     (prisma.$transaction as any).mockImplementation(async (callback: (client: any) => Promise<unknown>) => {
       const tx = {
         $queryRaw: mockRawQueries(),
         ...cashbookDependencies(),
         order: {
-          findUnique: vi.fn().mockResolvedValue(unpaidOrder(1)),
-          update: vi.fn().mockResolvedValue({ ...unpaidOrder(1), paymentStatus: 'PAID' }),
+          findUnique: vi.fn().mockResolvedValue(servedOrder),
+          update: vi.fn(async ({ data }: { data: Record<string, unknown> }) => ({ ...servedOrder, ...data, updatedAt: new Date() })),
           findFirst: vi.fn().mockResolvedValue(null)
         },
         diningTable: {
+          findUniqueOrThrow: vi.fn().mockResolvedValue({ id: 1, tableNumber: 1, status: 'OCCUPIED' }),
           update: vi.fn(async ({ data }) => {
             tableUpdates.push(data);
             return { id: 1, tableNumber: 1, ...data };

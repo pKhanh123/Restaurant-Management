@@ -5,12 +5,19 @@ const dishName = 'Gà Rán Giòn Cay (3 Miếng)';
 function assertTestDatabase() {
   const development = process.env.DATABASE_URL;
   const testUrl = process.env.TEST_DATABASE_URL;
-  if (!development || !testUrl || development !== testUrl || new URL(testUrl).pathname !== '/crispy_bite_test') {
+  const parsed = testUrl ? new URL(testUrl) : null;
+  const expected = process.env.PLAYWRIGHT_INTEGRATION_TEST === '1'
+    ? '/crispy_bite_dot_integration_browser_test' : '/crispy_bite_test';
+  if (!development || !testUrl || development !== testUrl || parsed?.pathname !== expected ||
+      (expected !== '/crispy_bite_test' && parsed.hostname !== '127.0.0.1')) {
     throw new Error('QR E2E chỉ được chạy với DATABASE_URL trỏ tới crispy_bite_test');
   }
 }
 
-test('khách QR đặt món sau check-in, bếp chỉ nhận sau xác nhận thanh toán', async ({ page, request }) => {
+test('khách QR đặt món sau check-in, bếp chỉ nhận sau xác nhận thanh toán', async ({ page, request, baseURL }) => {
+  if (process.env.PLAYWRIGHT_INTEGRATION_TEST === '1') await page.addInitScript(origin => {
+    if (location.origin === origin) localStorage.setItem('@crispy_bite_custom_server_host', origin);
+  }, new URL(baseURL!).origin);
   test.setTimeout(90_000);
   assertTestDatabase();
   const cashierLogin = await request.post('/api/auth/login', { data: { username: 'cashier', password: 'cashier123' } });

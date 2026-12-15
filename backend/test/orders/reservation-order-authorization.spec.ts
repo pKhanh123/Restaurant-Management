@@ -275,7 +275,7 @@ describe('reservation order authorization and prepayment gate', () => {
     expect(await prismaTest.inventoryTransaction.count({ where: { orderId: depositOrderId, type: 'AUTO_DEDUCT' } })).toBe(cheapBoms.length);
   });
 
-  it('does not over-restore tracked MenuItem stock when voiding or auto-cancelling unconfirmed guest QR orders', async () => {
+  it('preserves stock on QR void and retains declared payments pending reconciliation', async () => {
     // 1. Rejects guest QR order upfront if requested quantity exceeds current tracked stock
     const ctxReject = await reservationContext();
     const scarceItem = await eligibleItem(); // stockQuantity = 10
@@ -296,7 +296,7 @@ describe('reservation order authorization and prepayment gate', () => {
     const voidCancelRows = await prismaTest.orderItemCancellation.findMany({ where: { orderId: unconfirmedVoid.body.data.order.id } });
     expect(voidCancelRows).toEqual([expect.objectContaining({ inventoryEffect: 'NONE' })]);
 
-    // 3. Auto-cancel timeout on WAITING_CONFIRMATION guest QR order keeps stock at 10
+    // 3. A declared payment is held for reconciliation; timeout changes neither order nor stock
     const ctxTimeout = await reservationContext();
     await prismaTest.menuItem.update({ where: { id: voidItem.id }, data: { trackStock: true, stockQuantity: 10 } });
     const waitingRes = await request(app).post('/api/orders').send({
@@ -311,10 +311,13 @@ describe('reservation order authorization and prepayment gate', () => {
     await prismaTest.order.update({ where: { id: waitingOrderId }, data: { createdAt: expiredAt, updatedAt: expiredAt } });
 
     const autoCancelled = await OrdersService.autoCancelExpiredOrders(60);
-    expect(autoCancelled.cancelledOrderIds).toContain(waitingOrderId);
+    expect(autoCancelled.cancelledOrderIds).not.toContain(waitingOrderId);
+    expect(await prismaTest.order.findUniqueOrThrow({ where: { id: waitingOrderId } })).toMatchObject({
+      status: 'PENDING', paymentStatus: 'WAITING_CONFIRMATION', cancelledAt: null,
+    });
     expect((await prismaTest.menuItem.findUniqueOrThrow({ where: { id: voidItem.id } })).stockQuantity).toBe(10);
     const timeoutCancelRows = await prismaTest.orderItemCancellation.findMany({ where: { orderId: waitingOrderId } });
-    expect(timeoutCancelRows).toEqual([expect.objectContaining({ inventoryEffect: 'NONE' })]);
+    expect(timeoutCancelRows).toEqual([]);
 
     // 4. Voiding a pay-later authorized guest QR order DOES restore reserved stock back to 10
     const ctxPayLater = await reservationContext();
