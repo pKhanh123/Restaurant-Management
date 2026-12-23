@@ -13,7 +13,8 @@ import {
 } from './inventory.schemas';
 import {
   calculateNewWeightedAverageCost,
-  calculateRecipeCost
+  calculateRecipeCost,
+  grossQuantityRequired
 } from './inventory.math';
 import {
   parseExcelBuffer,
@@ -21,6 +22,7 @@ import {
   exportInventoryWorkbook
 } from './inventory.excel';
 import { lockCurrentIngredients } from './ingredient-stock-lock';
+import { checkOrderIngredientStock } from './order-ingredient-stock';
 import { emitInventoryChanged } from './inventory.events';
 
 export interface IngredientFilter {
@@ -542,6 +544,7 @@ export class InventoryService {
 
     const bomForCalculation = items.map(i => ({
       quantityRequired: i.quantityRequired,
+      yieldPercent: i.yieldPercent,
       costPerUnit: i.ingredient.costPerUnit
     }));
 
@@ -563,8 +566,10 @@ export class InventoryService {
         name: i.ingredient.name,
         unit: i.ingredient.unit,
         quantityRequired: i.quantityRequired,
+        yieldPercent: i.yieldPercent,
+        grossQuantity: grossQuantityRequired(i.quantityRequired, i.yieldPercent),
         costPerUnit: i.ingredient.costPerUnit,
-        itemCost: Math.round(i.quantityRequired * i.ingredient.costPerUnit)
+        itemCost: Math.round(grossQuantityRequired(i.quantityRequired, i.yieldPercent) * i.ingredient.costPerUnit)
       }))
     };
   }
@@ -574,7 +579,7 @@ export class InventoryService {
    */
   static async updateRecipe(
     menuItemId: number,
-    ingredients: Array<{ ingredientId: number; quantityRequired: number }>,
+    ingredients: Array<{ ingredientId: number; quantityRequired: number; yieldPercent?: number }>,
     userId?: number,
     userName?: string,
     db: PrismaClient = defaultPrisma
@@ -585,6 +590,12 @@ export class InventoryService {
         throw ApiError.notFound('Món ăn không tồn tại');
       }
 
+      const previousIngredients = await tx.menuItemIngredient.findMany({
+        where: { menuItemId },
+        select: { ingredientId: true, quantityRequired: true, yieldPercent: true },
+        orderBy: { ingredientId: 'asc' }
+      });
+
       // Xoa BOM cu
       await tx.menuItemIngredient.deleteMany({
         where: { menuItemId }
@@ -593,17 +604,22 @@ export class InventoryService {
       // Tao BOM moi
       for (const item of ingredients) {
         if (item.quantityRequired <= 0) continue;
+        const yieldPercent = item.yieldPercent ?? 100;
+        if (!Number.isFinite(item.quantityRequired) || !Number.isFinite(yieldPercent) || yieldPercent <= 0 || yieldPercent > 100 || !Number.isFinite(item.quantityRequired * 100 / yieldPercent)) {
+          throw ApiError.badRequest('Định lượng hoặc tỷ lệ thu hồi không hợp lệ');
+        }
 
         await tx.menuItemIngredient.create({
           data: {
             menuItemId,
             ingredientId: item.ingredientId,
-            quantityRequired: item.quantityRequired
+            quantityRequired: item.quantityRequired,
+            yieldPercent
           }
         });
       }
 
-      await AuditService.log({
+      await AuditService.logInTransaction(tx, {
         action: 'MENU_RECIPE_UPDATED',
         targetType: 'MenuItem',
         targetId: menuItemId,
@@ -612,7 +628,13 @@ export class InventoryService {
         metadata: {
           menuItemId,
           menuItemName: menuItem.name,
-          ingredientsCount: ingredients.filter((i) => i.quantityRequired > 0).length
+          ingredientsCount: ingredients.filter((i) => i.quantityRequired > 0).length,
+          previousIngredients,
+          nextIngredients: ingredients.filter((i) => i.quantityRequired > 0).map(item => ({
+            ingredientId: item.ingredientId,
+            quantityRequired: item.quantityRequired,
+            yieldPercent: item.yieldPercent ?? 100
+          }))
         }
       });
 
@@ -654,61 +676,38 @@ export class InventoryService {
   static async deductInventoryForOrder(
     tx: Prisma.TransactionClient,
     orderId: number,
-    orderItems: Array<{ menuItemId: number; quantity: number }>
+    orderItems: Array<{ menuItemId: number; quantity: number }>,
+    publicOrder = false
   ): Promise<{ totalOrderCogs: number; ingredientIds: number[] }> {
+    const plan = await checkOrderIngredientStock(tx, orderItems, { forDeduction: true, publicOrder });
     let totalOrderCogs = 0;
-    const ingredientIds = new Set<number>();
 
-    for (const orderItem of orderItems) {
-      const boms = await tx.menuItemIngredient.findMany({
-        where: { menuItemId: orderItem.menuItemId },
-        include: { ingredient: true }
+    for (const ingredientId of plan.ingredientIds) {
+      const updatedIng = await tx.ingredient.update({
+        where: { id: ingredientId },
+        data: { currentStock: plan.remaining.get(ingredientId)! }
       });
-
-      for (const bom of boms) {
-        const qtyNeeded = bom.quantityRequired * orderItem.quantity;
-        const ing = bom.ingredient;
-
-        // Cho phep ban am (Q3 Rule) bang thao tac nguyen tu decrement
-        const itemCogs = Math.round(qtyNeeded * ing.costPerUnit);
-        totalOrderCogs += itemCogs;
-        ingredientIds.add(ing.id);
-
-        const updatedIng = await tx.ingredient.update({
-          where: { id: ing.id },
-          data: {
-            currentStock: {
-              decrement: qtyNeeded
-            }
-          }
-        });
-
-        if (updatedIng.minThreshold > 0 && updatedIng.currentStock <= updatedIng.minThreshold) {
-          emitToRoom('restaurant:kds', 'inventory:lowStockAlert', {
-            id: updatedIng.id,
-            sku: updatedIng.sku,
-            name: updatedIng.name,
-            unit: updatedIng.unit,
-            currentStock: updatedIng.currentStock,
-            minThreshold: updatedIng.minThreshold,
-            isDepleted: updatedIng.currentStock <= 0
-          });
-        }
-
-        await tx.inventoryTransaction.create({
-          data: {
-            ingredientId: ing.id,
-            type: 'AUTO_DEDUCT',
-            quantity: -qtyNeeded,
-            costAmount: itemCogs,
-            orderId: orderId,
-            note: `Tự động trừ kho cho Đơn #${orderId}`
-          }
+      if (updatedIng.minThreshold > 0 && updatedIng.currentStock <= updatedIng.minThreshold) {
+        emitToRoom('restaurant:kds', 'inventory:lowStockAlert', {
+          id: updatedIng.id, sku: updatedIng.sku, name: updatedIng.name, unit: updatedIng.unit,
+          currentStock: updatedIng.currentStock, minThreshold: updatedIng.minThreshold,
+          isDepleted: updatedIng.currentStock <= 0
         });
       }
     }
 
-    return { totalOrderCogs, ingredientIds: [...ingredientIds].sort((left, right) => left - right) };
+    for (const use of plan.uses) {
+      const itemCogs = Math.round(use.quantity * plan.ingredients.get(use.ingredientId)!.costPerUnit);
+      totalOrderCogs += itemCogs;
+      await tx.inventoryTransaction.create({
+        data: {
+          ingredientId: use.ingredientId, type: 'AUTO_DEDUCT', quantity: -use.quantity,
+          costAmount: itemCogs, orderId, note: `Tự động trừ kho cho Đơn #${orderId}`
+        }
+      });
+    }
+
+    return { totalOrderCogs, ingredientIds: plan.ingredientIds };
   }
 
   /**
@@ -807,7 +806,7 @@ export class InventoryService {
         }
 
         for (const bom of menuItem.menuItemIngredients) {
-          const qtyNeeded = bom.quantityRequired * dto.quantity;
+          const qtyNeeded = grossQuantityRequired(bom.quantityRequired, bom.yieldPercent) * dto.quantity;
           const costAmount = Math.round(qtyNeeded * bom.ingredient.costPerUnit);
           totalCostAmount += costAmount;
 

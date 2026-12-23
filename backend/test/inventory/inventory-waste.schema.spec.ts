@@ -8,6 +8,11 @@ import {
 } from '../../src/modules/inventory/inventory-waste.schemas';
 
 describe('inventory waste schemas', () => {
+  it('phân loại hao hụt môi trường riêng và chặn mã nguyên nhân không hợp lệ', () => {
+    expect(createInventoryWasteSchema.parse({ reasonCode: 'ENVIRONMENT', note: 'Bay hơi do bảo quản' }).reasonCode).toBe('ENVIRONMENT');
+    expect(inventoryWasteListQuerySchema.parse({ reasonCode: 'ENVIRONMENT' }).reasonCode).toBe('ENVIRONMENT');
+    expect(() => createInventoryWasteSchema.parse({ reasonCode: 'UNKNOWN' })).toThrow();
+  });
   it('accepts an empty draft and valid positive quantities', () => {
     expect(createInventoryWasteSchema.parse({})).toEqual({ lines: [] });
     expect(inventoryWasteLineInputSchema.parse({ ingredientId: 1, quantity: 0.25 }))

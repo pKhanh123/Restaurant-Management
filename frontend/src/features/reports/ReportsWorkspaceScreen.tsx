@@ -6,17 +6,13 @@ import { ForecastScreen } from './ForecastScreen';
 import { DashboardScreen } from './DashboardScreen';
 import { EndOfDayReportScreen } from './EndOfDayReportScreen';
 
-export type ReportsWorkspaceSection = 'end-of-day' | 'sales' | 'forecast' | 'goods' | 'customers' | 'suppliers' | 'employees' | 'channels' | 'finance';
-const sections: { key: ReportsWorkspaceSection; label: string; disabled: boolean }[] = [
-  { key: 'end-of-day', label: 'Cuối ngày', disabled: false },
-  { key: 'sales', label: 'Bán hàng', disabled: false },
-  { key: 'forecast', label: 'Dự báo 7 ngày', disabled: false },
-  { key: 'goods', label: 'Hàng hóa', disabled: true },
-  { key: 'customers', label: 'Khách hàng', disabled: true },
-  { key: 'suppliers', label: 'Nhà cung cấp', disabled: true },
-  { key: 'employees', label: 'Nhân viên', disabled: true },
-  { key: 'channels', label: 'Kênh bán hàng', disabled: true },
-  { key: 'finance', label: 'Tài chính', disabled: true }
+export type ReportsWorkspaceSection = 'end-of-day' | 'sales' | 'forecast' | 'goods' | 'finance';
+const sections: { key: ReportsWorkspaceSection; label: string }[] = [
+  { key: 'end-of-day', label: 'Cuối ngày' },
+  { key: 'sales', label: 'Bán hàng' },
+  { key: 'forecast', label: 'Dự báo 7 ngày' },
+  { key: 'goods', label: 'Hàng hóa' },
+  { key: 'finance', label: 'Thu chi' }
 ];
 
 export const ReportsWorkspaceScreen: React.FC = () => {
@@ -30,18 +26,18 @@ export const ReportsWorkspaceScreen: React.FC = () => {
           testID={`reports-workspace-${item.key}`}
           accessibilityRole="tab"
           accessibilityLabel={item.label}
-          accessibilityHint={item.disabled ? 'Chưa khả dụng' : undefined}
-          accessibilityState={{ selected: section === item.key, disabled: item.disabled }}
-          disabled={item.disabled}
-          onPress={item.disabled ? undefined : () => setSection(item.key)}
-          style={[styles.tab, item.disabled && styles.disabled, section === item.key && { backgroundColor: theme.interactiveSecondary, borderBottomColor: theme.primary }]}
+          accessibilityState={{ selected: section === item.key }}
+          onPress={() => setSection(item.key)}
+          style={[styles.tab, section === item.key && { backgroundColor: theme.interactiveSecondary, borderBottomColor: theme.primary }]}
         >
           <Text style={[styles.tabText, { color: section === item.key ? theme.textPrimary : theme.textSecondary }]}>{item.label}</Text>
         </Pressable>)}
       </View>
     </ScrollView>
     <View style={styles.content}>
-      {section === 'sales' ? <DashboardScreen /> : section === 'forecast' ? <ForecastScreen /> : <EndOfDayReportScreen />}
+      {section === 'sales' ? <DashboardScreen /> : section === 'forecast' ? <ForecastScreen /> : <EndOfDayReportScreen key={section}
+        initialFilter={section === 'goods' ? { concern: 'GOODS', view: 'VERTICAL' } : section === 'finance' ? { concern: 'CASHFLOW', view: 'VERTICAL' } : undefined}
+        fixedConcern={section === 'goods' || section === 'finance'} />}
     </View>
   </View>;
 };
@@ -52,7 +48,6 @@ const styles = StyleSheet.create({
   tabs: { paddingHorizontal: spacing.lg },
   tablist: { flexDirection: 'row' },
   tab: { justifyContent: 'center', minHeight: 52, paddingHorizontal: spacing.lg, borderBottomWidth: 3, borderBottomColor: 'transparent', borderTopLeftRadius: radii.sm, borderTopRightRadius: radii.sm },
-  disabled: { opacity: 0.5 },
   tabText: { fontFamily: typography.families.bodySemibold, fontSize: typography.sizes.sm },
   content: { flex: 1, minHeight: 0 },
 });

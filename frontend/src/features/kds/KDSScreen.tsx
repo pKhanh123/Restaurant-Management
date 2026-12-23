@@ -350,10 +350,10 @@ export const KDSScreen: React.FC = () => {
       <Modal visible={isLowStockModalOpen} transparent animationType="fade" onRequestClose={() => setIsLowStockModalOpen(false)}>
         <View style={[styles.modalBackdrop, { backgroundColor: theme.overlay }]}>
           <Surface level="raised" style={[styles.soldOutModal, { backgroundColor: theme.surfaceBase, maxWidth: 520, borderRadius: radii.md, padding: spacing.lg }]}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: spacing.md }}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm }}>
+            <View style={[styles.alertModalHeading, { marginBottom: spacing.md }]}>
+              <View style={styles.alertModalTitleGroup}>
                 <AppIcon icon={AlertTriangle} color={theme.warning} size={22} />
-                <Text style={[styles.modalTitle, { color: theme.textPrimary }]}>Cảnh Báo Tồn Kho Thấp ⚠️</Text>
+                <Text style={[styles.modalTitle, styles.alertModalTitle, { color: theme.textPrimary }]}>Cảnh Báo Tồn Kho Thấp ⚠️</Text>
               </View>
               <Pressable accessibilityRole="button" accessibilityLabel="Đóng" onPress={() => setIsLowStockModalOpen(false)} style={styles.modalClose}>
                 <AppIcon icon={X} color={theme.textSecondary} size={22} />
@@ -378,11 +378,11 @@ export const KDSScreen: React.FC = () => {
               ))}
             </ScrollView>
 
-            <View style={{ flexDirection: 'row', gap: spacing.sm, marginTop: spacing.lg }}>
-              <View style={{ flex: 1 }}>
+            <View style={[styles.alertModalActions, width < 400 && styles.alertModalActionsNarrow]}>
+              <View style={width >= 400 ? { flex: 1 } : undefined}>
                 <Button variant="secondary" label="Báo hết món liên quan" icon={PackageX} onPress={() => { setIsLowStockModalOpen(false); openSoldOutModal(); }} />
               </View>
-              <View style={{ width: 100 }}>
+              <View style={width >= 400 ? { width: 100 } : undefined}>
                 <Button variant="primary" label="Đã hiểu" onPress={() => setIsLowStockModalOpen(false)} />
               </View>
             </View>
@@ -394,10 +394,10 @@ export const KDSScreen: React.FC = () => {
       <Modal visible={isWasteModalOpen} transparent animationType="fade" onRequestClose={() => setIsWasteModalOpen(false)}>
         <View style={[styles.modalBackdrop, { backgroundColor: theme.overlay }]}>
           <Surface level="raised" style={[styles.soldOutModal, { backgroundColor: theme.surfaceBase, maxWidth: 540, borderRadius: radii.md, padding: spacing.lg }]}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: spacing.md }}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm }}>
+            <View style={[styles.alertModalHeading, { marginBottom: spacing.md }]}>
+              <View style={styles.alertModalTitleGroup}>
                 <AppIcon icon={Trash2} color={theme.danger} size={22} />
-                <Text style={[styles.modalTitle, { color: theme.textPrimary }]}>Ghi Nhận Hao Hụt Bếp 🗑️</Text>
+                <Text style={[styles.modalTitle, styles.alertModalTitle, { color: theme.textPrimary }]}>Ghi Nhận Hao Hụt Bếp 🗑️</Text>
               </View>
               <Pressable accessibilityRole="button" accessibilityLabel="Đóng" onPress={() => setIsWasteModalOpen(false)} style={styles.modalClose}>
                 <AppIcon icon={X} color={theme.textSecondary} size={22} />
@@ -426,7 +426,7 @@ export const KDSScreen: React.FC = () => {
               </Pressable>
             </View>
 
-            <ScrollView style={{ maxHeight: 280 }}>
+            <ScrollView style={{ maxHeight: 280, flexShrink: 1 }} keyboardShouldPersistTaps="handled">
               {wasteType === 'MENU_ITEM' ? (
                 <View style={{ gap: spacing.xs, marginBottom: spacing.md }}>
                   <Text style={{ fontFamily: typography.families.bodySemibold, color: theme.textPrimary, fontSize: typography.sizes.xs }}>Chọn món ăn bị hỏng:</Text>
@@ -517,6 +517,7 @@ export const KDSScreen: React.FC = () => {
               <View style={{ gap: spacing.xs, marginTop: spacing.sm }}>
                 <Text style={{ fontFamily: typography.families.bodySemibold, color: theme.textPrimary, fontSize: typography.sizes.xs }}>Ghi chú thêm (tùy chọn):</Text>
                 <TextInput
+                  accessibilityLabel="Ghi chú thêm (tùy chọn)"
                   style={[styles.wasteInput, { backgroundColor: theme.surfaceSunken, borderColor: theme.borderSubtle, color: theme.textPrimary }]}
                   placeholder="Ghi chú chi tiết cho quản lý..."
                   placeholderTextColor={theme.textSecondary}
@@ -528,11 +529,11 @@ export const KDSScreen: React.FC = () => {
 
             {wasteError && <View style={{ marginTop: spacing.xs }}><InlineAlert message={wasteError} /></View>}
 
-            <View style={{ flexDirection: 'row', gap: spacing.sm, marginTop: spacing.lg }}>
-              <View style={{ flex: 1 }}>
+            <View style={[styles.alertModalActions, width < 400 && styles.alertModalActionsNarrow]}>
+              <View style={width >= 400 ? { flex: 1 } : undefined}>
                 <Button variant="quiet" label="Hủy bỏ" disabled={isSubmittingWaste} onPress={() => setIsWasteModalOpen(false)} />
               </View>
-              <View style={{ flex: 2 }}>
+              <View style={width >= 400 ? { flex: 2 } : undefined}>
                 <Button
                   testID="btn-confirm-submit-waste"
                   variant="danger"
@@ -566,6 +567,11 @@ const styles = StyleSheet.create({
   modalSafeArea: { flexShrink: 1 },
   modalHeader: { alignItems: 'center', borderBottomWidth: 1, flexDirection: 'row', gap: spacing.md, padding: spacing.lg },
   modalTitleGroup: { flex: 1, gap: spacing.xs },
+  alertModalHeading: { alignItems: 'flex-start', flexDirection: 'row', gap: spacing.sm, justifyContent: 'space-between' },
+  alertModalTitleGroup: { alignItems: 'center', flexDirection: 'row', flex: 1, gap: spacing.sm, minWidth: 0 },
+  alertModalTitle: { flexShrink: 1, minWidth: 0 },
+  alertModalActions: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.lg },
+  alertModalActionsNarrow: { flexDirection: 'column' },
   modalTitle: { fontFamily: typography.families.operationalBold, fontSize: typography.sizes.xl },
   modalDescription: { fontFamily: typography.families.body, fontSize: typography.sizes.sm, lineHeight: typography.lineHeights.sm },
   modalClose: { alignItems: 'center', borderRadius: radii.sm, height: 44, justifyContent: 'center', width: 44 },

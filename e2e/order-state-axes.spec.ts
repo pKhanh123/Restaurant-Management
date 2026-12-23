@@ -10,7 +10,7 @@ async function login(page: Page, role: 'cashier' | 'kitchen' | 'admin') {
   return (await result.json()).data.token as string;
 }
 function auth(token: string) { return { Authorization: `Bearer ${token}` }; }
-test('pay before serving and serve before payment remain independent across staff and reports', async ({ browser, request, baseURL }, testInfo) => {
+test('default prepay and manager-approved pay later preserve separate payment and service states', async ({ browser, request, baseURL }, testInfo) => {
   test.skip(process.env.PLAYWRIGHT_ORDER_FSM_TEST !== '1', 'Requires isolated order-state E2E DB');
   test.setTimeout(90_000);
   const dbUrl = new URL(process.env.DATABASE_URL!);
@@ -65,7 +65,12 @@ test('pay before serving and serve before payment remain independent across staf
 
     const paidFirst = await make(tables[0].id);
     const ticket = kds.getByTestId(`kds-card-${paidFirst.code}`);
-    await expect(ticket).toBeVisible();
+    await expect(ticket).toHaveCount(0);
+    const earlyCook = await request.patch('/api/orders/' + paidFirst.id + '/status', {
+      headers: auth(kitchen), data: { status: 'PREPARING' },
+    });
+    expect(earlyCook.status()).toBe(409);
+    expect((await db.order.findUniqueOrThrow({ where: { id: paidFirst.id } })).status).toBe('PENDING');
     const paid = await pay(paidFirst.id);
     expect(paid).toMatchObject({ status: 'PENDING', paymentStatus: 'PAID', completedAt: null });
     expect((await db.diningTable.findUniqueOrThrow({ where: { id: tables[0].id } })).status).toBe('OCCUPIED');
@@ -80,6 +85,30 @@ test('pay before serving and serve before payment remain independent across staf
     expect((await db.diningTable.findUniqueOrThrow({ where: { id: tables[0].id } })).status).toBe('OCCUPIED');
 
     const servedFirst = await make(tables[1].id);
+    const exceptionTicket = kds.getByTestId('kds-card-' + servedFirst.code);
+    const approval = '/api/orders/' + servedFirst.id + '/pay-later';
+    await expect(exceptionTicket).toHaveCount(0);
+    const rejected = await request.post(approval, {
+      headers: auth(cashier), data: { reason: 'Kiểm thử quyền duyệt trả sau' },
+    });
+    expect(rejected.status()).toBe(403);
+    await admin.getByTestId('tab-tables').click();
+    await admin.getByTestId('table-card-' + tables[1].tableNumber).click();
+    const review = admin.getByTestId('table-detail-modal');
+    await review.getByTestId('open-pay-later').click();
+    const approvalButton = review.getByTestId('confirm-pay-later');
+    await expect(approvalButton).toBeDisabled();
+    const reason = 'Quản lý duyệt ngoại lệ cho khách tại bàn';
+    await review.getByTestId('pay-later-reason').fill(reason);
+    const approving = admin.waitForResponse(r => r.url().endsWith(approval) && r.request().method() === 'POST');
+    await approvalButton.click();
+    const approved = await approving;
+    expect(approved.status(), await approved.text()).toBe(200);
+    expect(await db.auditLog.findFirst({ where: { targetType: 'Order', targetId: servedFirst.id, action: 'ORDER_PAY_LATER_AUTHORIZED' } }))
+      .toMatchObject({ metadata: expect.objectContaining({ reason }) });
+    expect(await db.order.findUniqueOrThrow({ where: { id: servedFirst.id } }))
+      .toMatchObject({ payLaterAuthorized: true, paymentStatus: 'UNPAID', paidAt: null });
+    await expect(exceptionTicket).toBeVisible();
     const served = await serve(servedFirst.id);
     expect(served).toMatchObject({ status: 'COMPLETED', paymentStatus: 'UNPAID' });
     expect((await db.diningTable.findUniqueOrThrow({ where: { id: tables[1].id } })).status).toBe('OCCUPIED');

@@ -1,6 +1,7 @@
 /** Advisory quantities only. No purchase receipt or stock mutation. */
+import { grossQuantityRequired } from '../inventory/inventory.math';
 export type PortionForecast = { date: string; menuItemId: number; portions: number };
-export type RecipeLine = { menuItemId: number; ingredientId: number; quantityRequired: number };
+export type RecipeLine = { menuItemId: number; ingredientId: number; quantityRequired: number; yieldPercent?: number };
 export type IngredientPosition = { id: number; name: string; unit: string; currentStock: number; minThreshold: number };
 
 export type IngredientSuggestion = {
@@ -32,6 +33,7 @@ export function suggestPurchases(
   const recipeByItem = new Map<number, RecipeLine[]>();
   for (const line of recipes) {
     if (!Number.isFinite(line.quantityRequired) || line.quantityRequired <= 0) throw new Error('Invalid recipe quantity');
+    if (line.yieldPercent !== undefined && (!Number.isFinite(line.yieldPercent) || line.yieldPercent <= 0 || line.yieldPercent > 100)) throw new Error('Invalid recipe yield');
     recipeByItem.set(line.menuItemId, [...(recipeByItem.get(line.menuItemId) ?? []), line]);
   }
   const missingRecipeItemIds = [...new Set(forecasts.filter(row => row.portions > 0 && !recipeByItem.has(row.menuItemId)).map(row => row.menuItemId))].sort((a, b) => a - b);
@@ -41,7 +43,7 @@ export function suggestPurchases(
   for (const row of forecasts) {
     for (const recipe of recipeByItem.get(row.menuItemId) ?? []) {
       if (!ingredientById.has(recipe.ingredientId)) throw new Error(`Missing ingredient ${recipe.ingredientId}`);
-      const quantity = row.portions * recipe.quantityRequired;
+      const quantity = row.portions * grossQuantityRequired(recipe.quantityRequired, recipe.yieldPercent);
       demand.set(recipe.ingredientId, (demand.get(recipe.ingredientId) ?? 0) + quantity);
       if (dates.indexOf(row.date) < leadDays) preArrivalDemand.set(recipe.ingredientId, (preArrivalDemand.get(recipe.ingredientId) ?? 0) + quantity);
     }

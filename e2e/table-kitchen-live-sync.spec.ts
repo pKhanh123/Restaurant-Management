@@ -49,8 +49,7 @@ test('a cashier watching a table and the kitchen see the same dish and changes w
     expect(create.status(), await create.text()).toBe(201);
     const { data: { order } } = await create.json();
     const ticket = kds.getByTestId(`kds-card-${order.code}`);
-    await expect(ticket).toContainText(name);
-    await expect(ticket).toContainText(preparationNote);
+    await expect(ticket).toHaveCount(0);
     await expect(detail).toContainText(preparationNote);
     await expect(detail).toContainText(order.code);
     await expect(detail).toContainText(`5 × ${name}`);
@@ -59,10 +58,13 @@ test('a cashier watching a table and the kitchen see the same dish and changes w
     });
     expect(partial.status(), await partial.text()).toBe(200);
     await expect(detail).toContainText(`3 × ${name}`);
-    await expect(ticket).toContainText(/3\s*[x\u00d7]/);
+    await expect(ticket).toHaveCount(0);
     const pay=await request.post(`/api/orders/${order.id}/pay`, { headers: auth, data: { paymentMethod: 'CASH' } });
     expect(pay.status(), await pay.text()).toBe(200);
     await expect(ticket).toContainText('Đã thanh toán');
+    await expect(ticket).toContainText(name);
+    await expect(ticket).toContainText(preparationNote);
+    await expect(ticket).toContainText(/3\s*[x\u00d7]/);
     await expect(card).toContainText('1 đơn đã thanh toán');
     await expect(card).not.toContainText('đơn chưa thanh toán');
     await expect(card).toContainText('1 đơn chưa phục vụ');

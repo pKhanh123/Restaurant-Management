@@ -11,13 +11,13 @@ vi.mock('lucide-react-native', () => { const Icon = native('Icon'); return { Dow
 vi.mock('../../contexts/AuthContext', () => ({ useAuth: () => ({ token: 'token', user: { role: 'ADMIN' } }) }));
 vi.mock('../../contexts/RestaurantContext', () => ({ useRestaurant: () => ({ cashbookRevision: 0 }) }));
 vi.mock('../../contexts/ThemeContext', () => ({ useTheme: () => ({ theme: { surfaceCanvas: '#f4f3f0', surfaceBase: '#fff', surfaceRaised: '#fff', surfaceSunken: '#eee', borderSubtle: '#ddd', textPrimary: '#222', textSecondary: '#555', primary: '#b42318', secondary: '#c66a15', success: '#15803d', danger: '#b42318', interactiveQuiet: '#f4f3f0', interactiveSecondary: '#eee' } }) }));
-vi.mock('../../ui', () => ({ Button: ({ label, onPress, disabled, testID }: any) => React.createElement('Button', { label, onPress, disabled, testID }, label), EmptyState: ({ title, description }: any) => React.createElement('EmptyState', null, `${title} ${description}`), Field: ({ label, value }: any) => React.createElement('Field', { label, value }), InlineAlert: ({ message }: any) => React.createElement('InlineAlert', null, message), ScreenHeader: ({ title, actions }: any) => React.createElement('ScreenHeader', null, title, actions), Surface: ({ children }: any) => React.createElement('Surface', null, children) }));
+vi.mock('../../ui', () => ({ Button: ({ label, onPress, disabled, testID }: any) => React.createElement('Button', { label, onPress, disabled, testID }, label), EmptyState: ({ title, description }: any) => React.createElement('EmptyState', null, `${title} ${description}`), Field: ({ label, value, onChangeText }: any) => React.createElement('Field', { label, value, onChangeText }), InlineAlert: ({ message }: any) => React.createElement('InlineAlert', null, message), ScreenHeader: ({ title, actions }: any) => React.createElement('ScreenHeader', null, title, actions), Surface: ({ children }: any) => React.createElement('Surface', null, children) }));
 vi.mock('../../api/cashbook', () => ({
   activateCashbookApi: vi.fn(), cancelCashVoucherApi: vi.fn(), createCashbookAccountApi: vi.fn(), createCashFlowCategoryApi: vi.fn(), createCashVoucherApi: vi.fn(), downloadCashbookExportApi: vi.fn(),
   fetchCashbookApi: vi.fn(async () => response.current), fetchCashbookSettingsApi: vi.fn(async () => ({ activatedAt: '2026-10-01T00:00:00.000Z', activatedByUserId: 1, accounts: [], categories: [] }))
 }));
 import { CashbookScreen } from './CashbookScreen';
-import { fetchCashbookApi } from '../../api/cashbook';
+import { createCashVoucherApi, fetchCashbookApi, fetchCashbookSettingsApi } from '../../api/cashbook';
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 describe('CashbookScreen', () => {
@@ -61,6 +61,40 @@ describe('CashbookScreen', () => {
     const button = screen.root.findAllByProps({ label: 'Tải lại' })[0];
     await act(async () => { button.props.onPress(); await Promise.resolve(); });
     expect(fetchCashbookApi).toHaveBeenCalledTimes(2);
+    await act(async () => screen.unmount());
+  });
+
+  it('explains why a zero-amount voucher cannot be posted', async () => {
+    let screen: any;
+    await act(async () => { screen = create(<CashbookScreen />); await Promise.resolve(); });
+    await act(async () => { screen.root.findByProps({ label: 'Lập phiếu' }).props.onPress(); });
+    await act(async () => { screen.root.findByProps({ label: 'Số tiền (VND)' }).props.onChangeText('0'); });
+    await act(async () => { screen.root.findByProps({ label: 'Ghi sổ' }).props.onPress(); });
+    const serialized = JSON.stringify(screen.toJSON());
+    expect(serialized).toContain('Số tiền phải là số nguyên');
+    expect(serialized).toContain('Chưa có danh mục phiếu thu đang hoạt động');
+    expect(createCashVoucherApi).not.toHaveBeenCalled();
+    await act(async () => screen.unmount());
+  });
+
+  it('keeps a valid draft open and shows the server error inside the form', async () => {
+    vi.mocked(fetchCashbookSettingsApi).mockResolvedValueOnce({
+      activatedAt: '2026-10-01T00:00:00.000Z', activatedByUserId: 1,
+      accounts: [{ id: 1, name: 'Tiền mặt', type: 'CASH', isDefault: true, isActive: true }],
+      categories: [{ id: 2, name: 'Thu khác', direction: 'RECEIPT', isSystem: false, isActive: true }]
+    } as any);
+    vi.mocked(createCashVoucherApi).mockRejectedValueOnce(new Error('Máy chủ từ chối ghi sổ'));
+    let screen: any;
+    await act(async () => { screen = create(<CashbookScreen />); await Promise.resolve(); });
+    await act(async () => { screen.root.findByProps({ label: 'Lập phiếu' }).props.onPress(); });
+    await act(async () => { screen.root.findByProps({ label: 'Số tiền (VND)' }).props.onChangeText('1000'); });
+    const category = screen.root.findAllByType('Pressable').find((item: any) => item.findAllByType('Text').some((text: any) => text.children.includes('Chọn danh mục')));
+    await act(async () => category.props.onPress());
+    const option = screen.root.findAllByType('Pressable').find((item: any) => item.findAllByType('Text').some((text: any) => text.children.includes('Thu khác')));
+    await act(async () => option.props.onPress());
+    await act(async () => { screen.root.findByProps({ label: 'Ghi sổ' }).props.onPress(); await Promise.resolve(); });
+    expect(JSON.stringify(screen.toJSON())).toContain('Máy chủ từ chối ghi sổ');
+    expect(screen.root.findByProps({ label: 'Số tiền (VND)' }).props.value).toBe('1000');
     await act(async () => screen.unmount());
   });
 });

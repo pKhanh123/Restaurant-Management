@@ -275,10 +275,10 @@ export const EmployeeScheduleModal: React.FC<EmployeeScheduleModalProps> = ({
           {showNewShift && <View style={[styles.newShiftPanel, { backgroundColor: theme.surfaceSunken }]}>
             <Text style={[styles.sectionTitle, { color: theme.textPrimary }]}>Tạo ca mới</Text>
             <View style={styles.newShiftFields}>
-              <Field testID="schedule-new-shift-code" label="Mã ca" value={newShiftCode} onChangeText={setNewShiftCode} placeholder="VD: CA_TRE" />
-              <Field testID="schedule-new-shift-name" label="Tên ca" value={newShiftName} onChangeText={setNewShiftName} placeholder="Ca trễ" />
-              <Field testID="schedule-new-shift-start" label="Bắt đầu" value={newShiftStart} onChangeText={setNewShiftStart} placeholder="08:00" />
-              <Field testID="schedule-new-shift-end" label="Kết thúc" value={newShiftEnd} onChangeText={setNewShiftEnd} placeholder="12:00" />
+              <View style={styles.newShiftField}><Field testID="schedule-new-shift-code" label="Mã ca" value={newShiftCode} onChangeText={setNewShiftCode} placeholder="VD: CA_TRE" /></View>
+              <View style={styles.newShiftField}><Field testID="schedule-new-shift-name" label="Tên ca" value={newShiftName} onChangeText={setNewShiftName} placeholder="Ca trễ" /></View>
+              <View style={styles.newShiftField}><Field testID="schedule-new-shift-start" label="Bắt đầu" value={newShiftStart} onChangeText={setNewShiftStart} placeholder="08:00" /></View>
+              <View style={styles.newShiftField}><Field testID="schedule-new-shift-end" label="Kết thúc" value={newShiftEnd} onChangeText={setNewShiftEnd} placeholder="12:00" /></View>
             </View>
             <Button testID="schedule-create-shift" label="Lưu ca" onPress={() => void createShift()} loading={savingShift} />
           </View>}
@@ -352,7 +352,7 @@ const styles = StyleSheet.create({
   shiftName: { fontFamily: typography.families.bodySemibold, fontSize: typography.sizes.sm },
   shiftTime: { fontFamily: typography.families.operational, fontSize: typography.sizes.md },
   newShiftPanel: { borderRadius: radii.md, gap: spacing.md, padding: spacing.md },
-  newShiftFields: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md },
+  newShiftFields: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md }, newShiftField: { flexBasis: 145, flexGrow: 1, flexShrink: 1, minWidth: 0 },
   toggleRow: { alignItems: 'center', flexDirection: 'row', gap: spacing.md, justifyContent: 'space-between', minHeight: 52 },
   toggleCopy: { flex: 1, gap: spacing.xs },
   toggle: { borderRadius: radii.pill, height: 26, justifyContent: 'center', padding: 3, width: 46 },
@@ -365,5 +365,5 @@ const styles = StyleSheet.create({
   deleteArea: { alignItems: 'flex-start' },
   deleteConfirm: { alignSelf: 'stretch', borderRadius: radii.md, gap: spacing.sm, padding: spacing.md },
   warningBox: { borderRadius: radii.md, borderWidth: 1, gap: spacing.sm, padding: spacing.md },
-  footer: { alignItems: 'center', borderTopWidth: 1, flexDirection: 'row', gap: spacing.sm, justifyContent: 'flex-end', padding: spacing.md },
+  footer: { alignItems: 'center', borderTopWidth: 1, flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, justifyContent: 'flex-end', padding: spacing.md },
 });

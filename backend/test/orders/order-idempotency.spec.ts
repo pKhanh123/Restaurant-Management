@@ -51,6 +51,7 @@ describe('atomic order idempotency', () => {
           return { id: 10, ...data, items: [] };
         })
       },
+      menuItemIngredient: { findMany: vi.fn().mockResolvedValue([]) },
       diningTable: { update: vi.fn() }
     }));
 
@@ -74,6 +75,7 @@ describe('atomic order idempotency', () => {
             return { id: 10, ...data, items: [] };
           })
         },
+        menuItemIngredient: { findMany: vi.fn().mockResolvedValue([]) },
         diningTable: { update: vi.fn() }
       }))
       .mockImplementationOnce(async (callback: (tx: any) => Promise<unknown>) => callback({

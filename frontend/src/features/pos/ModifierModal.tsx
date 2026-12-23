@@ -6,6 +6,8 @@ import { useTheme } from '../../contexts/ThemeContext';
 import { useToast } from '../../contexts/ToastContext';
 import { elevation, radii, spacing, typography } from '../../theme';
 import { AppIcon, Button, Field, InlineAlert, StatusBadge } from '../../ui';
+import { OrderQuantityInput } from '../../ui/OrderQuantityInput';
+import { MAX_ORDER_LINE_QUANTITY } from '../../lib/orderQuantity';
 
 interface Props {
   visible: boolean;
@@ -198,11 +200,11 @@ export const ModifierModal: React.FC<Props> = ({ visible, item, onClose, onAddTo
                 >
                   <AppIcon icon={Minus} color={theme.textPrimary} size={18} />
                 </Pressable>
-                <Text style={[styles.quantityValue, { color: theme.textPrimary }]}>{quantity}</Text>
+                <OrderQuantityInput quantity={quantity} onChange={setQuantity} label={`Số lượng ${item.name}`} testID="modifier-quantity" />
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel="Tăng số lượng"
-                  onPress={() => setQuantity((current) => current + 1)}
+                  onPress={() => setQuantity((current) => Math.min(MAX_ORDER_LINE_QUANTITY, current + 1))}
                   style={({ pressed }) => [styles.quantityButton, { backgroundColor: pressed ? theme.surfaceSunken : theme.interactiveQuiet, borderColor: theme.borderSubtle }]}
                 >
                   <AppIcon icon={Plus} color={theme.textPrimary} size={18} />
@@ -258,7 +260,6 @@ const styles = StyleSheet.create({
   quantityUnitPrice: { fontFamily: typography.families.body, fontSize: typography.sizes.xs, fontVariant: [...typography.numeric.fontVariant] },
   quantityControls: { alignItems: 'center', flexDirection: 'row', gap: spacing.sm },
   quantityButton: { alignItems: 'center', borderRadius: radii.sm, borderWidth: 1, height: 44, justifyContent: 'center', width: 44 },
-  quantityValue: { fontFamily: typography.families.operationalBold, fontSize: typography.sizes.xl, minWidth: 32, textAlign: 'center' },
   footer: { alignItems: 'center', borderTopWidth: 1, flexDirection: 'row', gap: spacing.lg, justifyContent: 'space-between', padding: spacing.lg },
   footerTotal: { gap: 2 },
   footerLabel: { fontFamily: typography.families.body, fontSize: typography.sizes.xs },

@@ -85,7 +85,7 @@ const styles = StyleSheet.create({
     borderWidth: 2,
     justifyContent: 'center'
   },
-  content: { alignItems: 'center', flexDirection: 'row', gap: 8, justifyContent: 'center' },
-  label: { fontFamily: typography.families.bodySemibold, fontSize: typography.sizes.md },
+  content: { alignItems: 'center', flexDirection: 'row', gap: 8, justifyContent: 'center', maxWidth: '100%' },
+  label: { flexShrink: 1, minWidth: 0, textAlign: 'center', fontFamily: typography.families.bodySemibold, fontSize: typography.sizes.md },
   disabled: { opacity: 0.55 }
 });

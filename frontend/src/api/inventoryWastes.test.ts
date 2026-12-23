@@ -19,6 +19,7 @@ describe('inventory waste API helpers', () => {
   it('builds a filtered waste list query', async () => {
     await fetchInventoryWastesApi('token', {
       statuses: ['DRAFT', 'COMPLETED'],
+      reasonCode: 'ENVIRONMENT',
       from: '2026-09-01',
       to: '2026-09-30',
       search: 'XH',
@@ -26,7 +27,7 @@ describe('inventory waste API helpers', () => {
       pageSize: 20
     });
 
-    expect(fetchMock.mock.calls[0][0]).toBe('https://api.example.test/api/inventory/wastes?statuses=DRAFT%2CCOMPLETED&from=2026-09-01&to=2026-09-30&search=XH&page=2&pageSize=20');
+    expect(fetchMock.mock.calls[0][0]).toBe('https://api.example.test/api/inventory/wastes?statuses=DRAFT%2CCOMPLETED&reasonCode=ENVIRONMENT&from=2026-09-01&to=2026-09-30&search=XH&page=2&pageSize=20');
   });
 
   it('uses the waste draft and completion command endpoints', async () => {

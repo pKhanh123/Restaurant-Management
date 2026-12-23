@@ -20,7 +20,7 @@ const { native, reservation, api } = vi.hoisted(() => {
   };
 });
 
-vi.mock('react-native', () => ({ ActivityIndicator: native('ActivityIndicator'), Modal: native('Modal'), Pressable: native('Pressable'), ScrollView: native('ScrollView'), StyleSheet: { create: (value: any) => value }, Text: native('Text'), TextInput: native('TextInput'), View: native('View') }));
+vi.mock('react-native', () => ({ useWindowDimensions: () => ({ width: 1024, height: 768, scale: 1, fontScale: 1 }), ActivityIndicator: native('ActivityIndicator'), Modal: native('Modal'), Pressable: native('Pressable'), ScrollView: native('ScrollView'), StyleSheet: { create: (value: any) => value }, Text: native('Text'), TextInput: native('TextInput'), View: native('View') }));
 vi.mock('lucide-react-native', () => ({ Check: native('Icon'), RefreshCw: native('Icon'), Search: native('Icon'), X: native('Icon') }));
 vi.mock('../../contexts/AuthContext', () => ({ useAuth: () => ({ token: 'staff-token' }) }));
 vi.mock('../../contexts/ThemeContext', () => ({ useTheme: () => ({ theme: { surfaceBase: '#fff', surfaceCanvas: '#f5f7fa', surfaceRaised: '#fff', surfaceSunken: '#f4f6f8', textPrimary: '#172033', textSecondary: '#667085', textInverse: '#fff', borderSubtle: '#dfe7f1', primary: '#0b74e5', interactiveSecondary: '#eaf3ff', interactiveQuiet: '#f3f6fa', warning: '#a86100', danger: '#b42318', success: '#15803d' } }) }));

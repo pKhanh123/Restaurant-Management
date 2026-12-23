@@ -57,18 +57,27 @@ export function calculateNewWeightedAverageCost(params: WeightedAverageParams): 
   };
 }
 
-/**
- * Tinh tong chi phi gia von (COGS) cua 1 don vi mon an dua tren danh sach dinh luong BOM
- */
+/** Convert usable recipe quantity into raw stock quantity for one portion. */
+export function grossQuantityRequired(quantityRequired: number, yieldPercent = 100): number {
+  if (!Number.isFinite(quantityRequired) || quantityRequired <= 0 ||
+      !Number.isFinite(yieldPercent) || yieldPercent <= 0 || yieldPercent > 100) {
+    throw new Error('Định lượng hoặc tỷ lệ thu hồi không hợp lệ');
+  }
+  const gross = quantityRequired * 100 / yieldPercent;
+  if (!Number.isFinite(gross) || gross <= 0) throw new Error('Lượng xuất kho sau quy đổi không hợp lệ');
+  return gross;
+}
+
+/** Cost one menu portion using raw stock quantities after processing yield. */
 export function calculateRecipeCost(
-  bom: Array<{ quantityRequired: number; costPerUnit: number }>
+  bom: Array<{ quantityRequired: number; yieldPercent?: number; costPerUnit: number }>
 ): number {
   if (!bom || bom.length === 0) {
     return 0;
   }
 
   const total = bom.reduce((sum, item) => {
-    return sum + item.quantityRequired * item.costPerUnit;
+    return sum + grossQuantityRequired(item.quantityRequired, item.yieldPercent) * item.costPerUnit;
   }, 0);
 
   return Math.round(total);
@@ -79,7 +88,7 @@ export function calculateRecipeCost(
  * Catalog va bang gia dung null de hien thi mon chua co du lieu BOM.
  */
 export function calculateRecipeCostOrNull(
-  bom: Array<{ quantityRequired: number; costPerUnit: number }>
+  bom: Array<{ quantityRequired: number; yieldPercent?: number; costPerUnit: number }>
 ): number | null {
   if (!bom || bom.length === 0) {
     return null;

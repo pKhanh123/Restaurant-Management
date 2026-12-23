@@ -20,7 +20,7 @@ async function getPrisma(): Promise<PrismaClient> {
 }
 
 export type OrderInvoiceListItem = {
-  id: number; code: string; createdAt: Date; orderType: OrderType; status: OrderStatus; paymentStatus: PaymentStatus;
+  id: number; code: string; createdAt: Date; orderType: OrderType; status: OrderStatus; paymentStatus: PaymentStatus; payLaterAuthorized: boolean;
   paymentMethod: string | null; customerName: string | null; tableNumber: number | null;
   totalGoods: number; discountAmount: number; totalAfterDiscount: number; vatAmount: number; finalAmount: number; paidAmount: number; itemCount: number;
 };
@@ -64,7 +64,7 @@ function whereFromQuery(query: OrderInvoiceQuery): Prisma.OrderWhereInput {
 function mapListItem(order: InvoiceRecord): OrderInvoiceListItem {
   return {
     id: order.id, code: order.code, createdAt: order.createdAt, orderType: order.orderType, status: order.status,
-    paymentStatus: order.paymentStatus, paymentMethod: order.paymentMethod, customerName: order.customer?.name ?? null,
+    paymentStatus: order.paymentStatus, payLaterAuthorized: order.payLaterAuthorized, paymentMethod: order.paymentMethod, customerName: order.customer?.name ?? null,
     tableNumber: order.table?.tableNumber ?? null, totalGoods: order.totalAmount, discountAmount: order.discountAmount,
     totalAfterDiscount: Math.max(0, order.totalAmount - order.discountAmount), vatAmount: order.vatAmount, finalAmount: order.finalAmount,
     paidAmount: order.paymentStatus === PaymentStatus.PAID ? order.finalAmount : 0, itemCount: order.items.length

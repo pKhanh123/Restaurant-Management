@@ -81,6 +81,17 @@ describe('InventoryWasteService', () => {
       .resolves.toMatchObject({ actorId: actor.id, metadata: expect.objectContaining({ wasteCode: 'XH000001', totalValue: 24000 }) });
   });
 
+  it('ghi hao hụt môi trường vào phiếu riêng và lọc theo nguyên nhân', async () => {
+    const draft = await InventoryWasteService.create({
+      reasonCode: 'ENVIRONMENT', note: 'Rau mất nước trong kho mát', lines: [{ ingredientId, quantity: 0.5 }]
+    }, actor);
+    const completed = await InventoryWasteService.complete(draft.id, actor);
+    expect(completed.reasonCode).toBe('ENVIRONMENT');
+    expect((await InventoryWasteService.list({ page: 1, pageSize: 10, reasonCode: 'ENVIRONMENT' })).items.map(item => item.id)).toContain(draft.id);
+    expect((await prismaTest.ingredient.findUniqueOrThrow({ where: { id: ingredientId } })).currentStock).toBe(9.5);
+    expect((await prismaTest.inventoryTransaction.findFirstOrThrow({ where: { inventoryWasteId: draft.id } })).note).toContain('ENVIRONMENT');
+  });
+
   it('requires a note and at least one line before a draft can complete', async () => {
     const missingNote = await InventoryWasteService.create({
       lines: [{ ingredientId, quantity: 1 }]

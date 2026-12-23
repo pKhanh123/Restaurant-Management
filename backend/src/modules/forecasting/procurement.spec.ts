@@ -6,6 +6,12 @@ const forecasts: PortionForecast[] = Array.from({ length: 7 }, (_, index) => ({
 }));
 
 describe('advisory procurement', () => {
+  it('dự báo nhu cầu theo lượng nguyên liệu thô sau quy đổi thu hồi', () => {
+    const result = suggestPurchases(forecasts, [{ menuItemId: 1, ingredientId: 3, quantityRequired: 0.1, yieldPercent: 80 }], [
+      { id: 3, name: 'Rau thô', unit: 'kg', currentStock: 0, minThreshold: 0 }
+    ], 0);
+    expect(result.suggestions[0].demandSevenDays).toBe(1.75);
+  });
   it('converts portions through the current recipe and explains the order quantity', () => {
     const result = suggestPurchases(forecasts, [{ menuItemId: 1, ingredientId: 3, quantityRequired: 0.5 }], [
       { id: 3, name: 'Gà', unit: 'kg', currentStock: 2, minThreshold: 1 },

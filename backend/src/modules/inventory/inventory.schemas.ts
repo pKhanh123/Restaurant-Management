@@ -26,7 +26,10 @@ export const stockInSchema = z.object({
 
 export const updateRecipeItemSchema = z.object({
   ingredientId: z.number().int().positive('ID nguyên liệu không hợp lệ'),
-  quantityRequired: z.number().positive('Định lượng phải lớn hơn 0')
+  quantityRequired: z.number().finite().positive('Định lượng phải lớn hơn 0'),
+  yieldPercent: z.number().finite().gt(0, 'Tỷ lệ thu hồi phải lớn hơn 0').max(100, 'Tỷ lệ thu hồi không được quá 100%').default(100)
+}).refine(item => Number.isFinite(item.quantityRequired * 100 / item.yieldPercent), {
+  message: 'Lượng xuất kho sau quy đổi quá lớn', path: ['yieldPercent']
 });
 
 export const updateRecipeSchema = z.object({

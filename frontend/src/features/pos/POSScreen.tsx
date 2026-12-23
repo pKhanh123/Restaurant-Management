@@ -1,4 +1,6 @@
 import React, { useEffect, useState } from 'react';
+import { OrderQuantityInput } from '../../ui/OrderQuantityInput';
+import { MAX_ORDER_LINE_QUANTITY } from '../../lib/orderQuantity';
 import {
   ActivityIndicator,
   FlatList,
@@ -27,10 +29,13 @@ import {
   X
 } from 'lucide-react-native';
 import { MenuItemDto, OrderDto, OrderType, VoucherValidationResultDto } from '../../api/contracts';
-import { validateVoucherApi } from '../../api/vouchers';
 import { DeliveryPartnerDto, fetchSelectableDeliveryPartnersApi } from '../../api/deliveryPartners';
 import { fetchCommissionAssigneesApi, type CommissionAssigneeDto } from '../../api/employeeCommissions';
 import { fetchSelectableCustomersApi, SelectableCustomerDto } from '../../api/customers';
+import { orderWorkflowLabel } from '../../lib/orderWorkflow';
+import { CashbookAccountChoice } from '../cashbook/CashbookAccountChoice';
+import { PayLaterApproval } from './PayLaterApproval';
+import type { PaymentMethod } from '../../api/contracts';
 import { useAuth } from '../../contexts/AuthContext';
 import { CartItem, useRestaurant } from '../../contexts/RestaurantContext';
 import { useTheme } from '../../contexts/ThemeContext';
@@ -41,9 +46,11 @@ import { MenuCategoryPills } from './MenuCategoryPills';
 import { MenuItemCard } from './MenuItemCard';
 import { ModifierModal } from './ModifierModal';
 import { ReceiptModal } from './ReceiptModal';
-import { deliveryOrderTotal, validateDeliveryDraft } from '../orders/deliveryPartnerViewModel';
+import { validateDeliveryDraft } from '../orders/deliveryPartnerViewModel';
 import { CommissionAssigneePicker } from './CommissionAssigneePicker';
 import { matchesPosMenuQuery, posWorkspaceLayout } from './posWorkspaceLayout';
+import { useCartVoucher } from './useCartVoucher';
+import { posCartTotal, posCheckoutTotal } from './posTotals';
 
 const formatVND = (amount: number) =>
   new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(amount);
@@ -55,7 +62,10 @@ interface CartPanelProps {
   cartVat: number;
   cartTotal: number;
   appliedVoucher: VoucherValidationResultDto | null;
-  onApplyVoucher: (voucher: VoucherValidationResultDto | null) => void;
+  voucherPending: boolean;
+  voucherError: string | null;
+  onApplyVoucher: (code: string) => void;
+  onRemoveVoucher: () => void;
   onClear: () => void;
   onCheckout: () => void;
   onRemove: (index: number) => void;
@@ -73,7 +83,10 @@ const CartPanel: React.FC<CartPanelProps> = ({
   cartVat,
   cartTotal,
   appliedVoucher,
+  voucherPending,
+  voucherError,
   onApplyVoucher,
+  onRemoveVoucher,
   onClear,
   onCheckout,
   onRemove,
@@ -85,23 +98,11 @@ const CartPanel: React.FC<CartPanelProps> = ({
 }) => {
   const { theme } = useTheme();
   const [voucherInput, setVoucherInput] = useState('');
-  const [voucherError, setVoucherError] = useState<string | null>(null);
-  const [isCheckingVoucher, setIsCheckingVoucher] = useState(false);
-
-  const handleApplyVoucher = async () => {
+  const handleApplyVoucher = () => {
     const code = voucherInput.trim().toUpperCase();
     if (!code) return;
-    setIsCheckingVoucher(true);
-    setVoucherError(null);
-    try {
-      const result = await validateVoucherApi(code, cartSubtotal);
-      onApplyVoucher(result);
-      setVoucherInput('');
-    } catch (err: any) {
-      setVoucherError(err.message || 'Mã voucher không hợp lệ');
-    } finally {
-      setIsCheckingVoucher(false);
-    }
+    onApplyVoucher(code);
+    setVoucherInput('');
   };
 
   return (
@@ -121,7 +122,7 @@ const CartPanel: React.FC<CartPanelProps> = ({
       {cart.length === 0 ? (
         <EmptyState title="Giỏ hàng trống" description="Chọn một món trong thực đơn để bắt đầu tạo đơn." />
       ) : (
-        <ScrollView style={styles.cartItems} contentContainerStyle={styles.cartItemsContent}>
+        <ScrollView keyboardShouldPersistTaps="handled" style={styles.cartItems} contentContainerStyle={styles.cartItemsContent}>
           {cart.map((item, index) => (
             <View key={`${item.menuItem.id}-${index}`} style={[styles.cartItem, { borderBottomColor: theme.borderSubtle }]}>
               <View style={styles.cartItemTop}>
@@ -154,11 +155,11 @@ const CartPanel: React.FC<CartPanelProps> = ({
                   >
                     <AppIcon icon={Minus} color={theme.textPrimary} size={16} />
                   </Pressable>
-                  <Text style={[styles.quantityValue, { color: theme.textPrimary }]}>{item.quantity}</Text>
+                  <OrderQuantityInput quantity={item.quantity} onChange={value => onUpdateQuantity(index, value)} label={`Số lượng ${item.menuItem.name}`} testID={`pos-quantity-${index}`} />
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel={`Tăng số lượng ${item.menuItem.name}`}
-                    onPress={() => onUpdateQuantity(index, item.quantity + 1)}
+                    onPress={() => onUpdateQuantity(index, Math.min(MAX_ORDER_LINE_QUANTITY, item.quantity + 1))}
                     style={({ pressed }) => [styles.quantityButton, { backgroundColor: pressed ? theme.surfaceSunken : theme.interactiveQuiet, borderColor: theme.borderSubtle }]}
                   >
                     <AppIcon icon={Plus} color={theme.textPrimary} size={16} />
@@ -186,12 +187,14 @@ const CartPanel: React.FC<CartPanelProps> = ({
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Gỡ voucher"
-              onPress={() => onApplyVoucher(null)}
+              onPress={onRemoveVoucher}
               style={styles.posVoucherRemoveBtn}
             >
               <AppIcon icon={X} color={theme.danger} size={16} />
             </Pressable>
           </View>
+        ) : voucherPending ? (
+          <Text accessibilityLiveRegion="polite" style={{ color: theme.textSecondary }}>Đang kiểm tra voucher...</Text>
         ) : (
           <View style={styles.posVoucherInputRow}>
             <TextInput
@@ -209,14 +212,13 @@ const CartPanel: React.FC<CartPanelProps> = ({
               value={voucherInput}
               onChangeText={(t: string) => {
                 setVoucherInput(t.toUpperCase());
-                if (voucherError) setVoucherError(null);
               }}
               autoCapitalize="characters"
             />
             <Button
               variant="secondary"
-              label={isCheckingVoucher ? '...' : 'Áp dụng'}
-              disabled={!voucherInput.trim() || isCheckingVoucher}
+              label="Áp dụng"
+              disabled={!voucherInput.trim() || cart.length === 0}
               onPress={handleApplyVoucher}
             />
           </View>
@@ -244,16 +246,16 @@ const CartPanel: React.FC<CartPanelProps> = ({
         <View style={styles.totalRow}>
           <Text style={[styles.totalLabel, { color: theme.textSecondary }]}>VAT 8%</Text>
           <Text style={[styles.totalValue, { color: theme.textPrimary }]}>
-            {formatVND(appliedVoucher ? appliedVoucher.vatAmount : cartVat)}
+            {voucherPending ? 'Đang tính...' : formatVND(appliedVoucher ? appliedVoucher.vatAmount : cartVat)}
           </Text>
         </View>
         <View style={styles.grandTotalRow}>
           <Text style={[styles.grandTotalLabel, { color: theme.textPrimary }]}>Tổng thanh toán</Text>
           <Text testID="pos-cart-total" accessibilityLiveRegion="polite" style={[styles.grandTotalValue, { color: theme.primary }]}>
-            {formatVND(appliedVoucher ? appliedVoucher.finalAmount : cartTotal)}
+            {voucherPending ? 'Đang tính...' : formatVND(posCartTotal(cartTotal, appliedVoucher))}
           </Text>
         </View>
-        <Button testID="btn-open-checkout" variant="primary" label="Xác nhận đơn" disabled={cart.length === 0} onPress={onCheckout} />
+        <Button testID="btn-open-checkout" variant="primary" label="Xác nhận đơn" disabled={cart.length === 0 || voucherPending} onPress={onCheckout} />
       </View>
     </Surface>
   );
@@ -292,13 +294,13 @@ export const POSScreen: React.FC = () => {
     removeFromCart,
     clearCart,
     tables,
-    createOrder
+    createOrder, payOrder
   } = useRestaurant();
 
   const [isConfirmModalOpen, setIsConfirmModalOpen] = useState(false);
   const [orderType, setOrderType] = useState<OrderType>('DINE_IN');
   const [selectedTableId, setSelectedTableId] = useState<number | null>(null);
-  const [appliedVoucher, setAppliedVoucher] = useState<VoucherValidationResultDto | null>(null);
+  const { appliedVoucher, pending: voucherPending, error: voucherError, apply: applyVoucher, clear: clearVoucher } = useCartVoucher(cartSubtotal, cart.length > 0);
   const [deliveryPartners, setDeliveryPartners] = useState<DeliveryPartnerDto[]>([]);
   const [selectedDeliveryPartnerId, setSelectedDeliveryPartnerId] = useState<number | null>(null);
   const [deliveryAddress, setDeliveryAddress] = useState('');
@@ -310,6 +312,24 @@ export const POSScreen: React.FC = () => {
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [successOrderCode, setSuccessOrderCode] = useState<string | null>(null);
   const [createdOrder, setCreatedOrder] = useState<OrderDto | null>(null);
+  const [collectionMethod, setCollectionMethod] = useState<PaymentMethod>('CASH');
+  const [collectionAccountId, setCollectionAccountId] = useState<number | null>(null);
+  const [isCollecting, setIsCollecting] = useState(false);
+
+  const collectCreatedOrder = async () => {
+    if (!createdOrder || createdOrder.paymentStatus !== 'UNPAID' || isCollecting) return;
+    setIsCollecting(true); setSubmitError(null);
+    try {
+      const result = await payOrder(createdOrder.id, collectionMethod, collectionAccountId);
+      if (!result.success || !result.order) {
+        setSubmitError(result.error || 'Không thể ghi nhận thanh toán.');
+        return;
+      }
+      setCreatedOrder(result.order);
+    } catch (error) {
+      setSubmitError(error instanceof Error ? error.message : 'Không thể ghi nhận thanh toán.');
+    } finally { setIsCollecting(false); }
+  };
   const [isReceiptModalOpen, setIsReceiptModalOpen] = useState(false);
   const [commissionAssignees, setCommissionAssignees] = useState<CommissionAssigneeDto[]>([]);
   const [safeDefaultCommissionEmployeeId, setSafeDefaultCommissionEmployeeId] = useState<number | null>(null);
@@ -342,7 +362,7 @@ export const POSScreen: React.FC = () => {
 
   const selectableTables = tables.filter((table) => table.status !== 'NEED_CLEANING');
   const deliveryFee = Number(deliveryFeeText || 0);
-  const checkoutTotal = orderType === 'DELIVERY' ? deliveryOrderTotal(cartSubtotal, Number.isFinite(deliveryFee) ? deliveryFee : 0).finalAmount : cartTotal;
+  const checkoutTotal = posCheckoutTotal(cartTotal, appliedVoucher, orderType, deliveryFee);
 
   useEffect(() => {
     if (!isConfirmModalOpen || orderType !== 'DELIVERY') return;
@@ -360,6 +380,7 @@ export const POSScreen: React.FC = () => {
   }, [customerSearch, isConfirmModalOpen, token]);
 
   const handleOpenConfirmModal = () => {
+    if (cart.length === 0 || voucherPending) return;
     setSubmitError(null);
     setSuccessOrderCode(null);
     const firstAvailable = selectableTables.find((table) => table.status === 'AVAILABLE');
@@ -368,6 +389,10 @@ export const POSScreen: React.FC = () => {
   };
 
   const handleConfirmOrder = async () => {
+    if (cart.length === 0 || voucherPending) {
+      setSubmitError('Vui lòng chờ tính lại voucher trước khi xác nhận đơn.');
+      return;
+    }
     if (orderType === 'DINE_IN' && !selectedTableId) {
       setSubmitError('Vui lòng chọn bàn ăn cho đơn phục vụ tại chỗ.');
       return;
@@ -391,15 +416,16 @@ export const POSScreen: React.FC = () => {
     setIsSubmitting(false);
 
     if (result.success && result.order) {
+      setCollectionMethod('CASH');
+      setCollectionAccountId(null);
       setSuccessOrderCode(result.order.code);
       setCreatedOrder(result.order);
-      setAppliedVoucher(null);
+      clearVoucher();
       setSelectedCustomer(null); setCustomerSearch('');
-      const chosenTable = tables.find((t) => t.id === selectedTableId);
       showToast({
         type: 'success',
         title: 'Tạo đơn thành công! 🎉',
-        message: `Đơn ${result.order.code} (${orderType === 'DINE_IN' ? `Bàn ${chosenTable?.tableNumber ?? ''}` : orderType === 'DELIVERY' ? 'Giao hàng' : 'Mang đi'}) đã được gửi xuống bếp.`
+        message: orderWorkflowLabel(result.order.status, result.order.paymentStatus, result.order.payLaterAuthorized, result.order.orderType !== 'DELIVERY')
       });
     } else {
       setSubmitError(result.error || 'Gửi đơn thất bại. Vui lòng thử lại.');
@@ -412,7 +438,7 @@ export const POSScreen: React.FC = () => {
   };
 
   const handleCloseConfirmModal = () => {
-    if (isSubmitting) return;
+    if (isSubmitting || isCollecting) return;
     setIsConfirmModalOpen(false);
     setSuccessOrderCode(null);
     setSubmitError(null);
@@ -490,10 +516,13 @@ export const POSScreen: React.FC = () => {
             cartVat={cartVat}
             cartTotal={cartTotal}
             appliedVoucher={appliedVoucher}
-            onApplyVoucher={setAppliedVoucher}
+            voucherPending={voucherPending}
+            voucherError={voucherError}
+            onApplyVoucher={applyVoucher}
+            onRemoveVoucher={clearVoucher}
             onClear={() => {
               clearCart();
-              setAppliedVoucher(null);
+              clearVoucher();
             }}
             onCheckout={handleOpenConfirmModal}
             onRemove={removeFromCart}
@@ -509,11 +538,11 @@ export const POSScreen: React.FC = () => {
           <View testID="pos-cart-summary" style={styles.mobileCartSummaryCopy}>
             <Text style={[styles.mobileCartLabel, { color: theme.textPrimary }]}>Giỏ hàng · {cartItemCount} món</Text>
             <Text testID="pos-cart-total" accessibilityLiveRegion="polite" style={[styles.mobileCartTotal, { color: theme.textPrimary }]}>
-              {formatVND(appliedVoucher ? appliedVoucher.finalAmount : cartTotal)}
+              {voucherPending ? 'Đang tính...' : formatVND(posCartTotal(cartTotal, appliedVoucher))}
             </Text>
           </View>
           <Button testID="pos-open-mobile-cart" variant={cartItemCount > 0 ? 'primary' : 'secondary'} label="Xem giỏ" onPress={() => setShowMobileCart(true)} />
-          {cartItemCount > 0 && <Button testID="btn-open-checkout" variant="secondary" label="Xác nhận" onPress={handleOpenConfirmModal} />}
+          {cartItemCount > 0 && <Button testID="btn-open-checkout" variant="secondary" label="Xác nhận" disabled={voucherPending} onPress={handleOpenConfirmModal} />}
         </Surface>
       )}
       <Modal visible={isConfirmModalOpen} transparent animationType="slide" onRequestClose={handleCloseConfirmModal}>
@@ -522,7 +551,7 @@ export const POSScreen: React.FC = () => {
             <View style={[styles.modalHeader, { borderBottomColor: theme.borderSubtle }]}>
               <View style={styles.modalHeadingCopy}>
                 <Text accessibilityRole="header" style={[styles.modalTitle, { color: theme.textPrimary }]}>Xác nhận đơn</Text>
-                <Text style={[styles.modalSubtitle, { color: theme.textSecondary }]}>{cartItemCount} món · {formatVND(checkoutTotal)}</Text>
+                <Text testID="pos-checkout-total" style={[styles.modalSubtitle, { color: theme.textSecondary }]}>{cartItemCount} món · {voucherPending ? 'Đang tính...' : formatVND(checkoutTotal)}</Text>
               </View>
               <Pressable
                 accessibilityRole="button"
@@ -535,17 +564,30 @@ export const POSScreen: React.FC = () => {
             </View>
 
             {successOrderCode ? (
-              <View style={styles.successPanel}>
+              <ScrollView contentContainerStyle={styles.successPanel} keyboardShouldPersistTaps="handled">
                 <AppIcon icon={CheckCircle2} color={theme.success} size={40} />
-                <Text style={[styles.successTitle, { color: theme.textPrimary }]}>Đơn {successOrderCode} đã gửi xuống bếp</Text>
+                <Text style={[styles.successTitle, { color: theme.textPrimary }]}>Đã tạo đơn {successOrderCode}</Text>
+                {createdOrder && <Text testID="pos-created-order-status" style={[styles.successDescription, { color: theme.textSecondary }]}>{orderWorkflowLabel(createdOrder.status, createdOrder.paymentStatus, createdOrder.payLaterAuthorized, createdOrder.orderType !== 'DELIVERY')}</Text>}
+                {submitError && <Text accessibilityRole="alert" style={{ color: theme.danger }}>{submitError}</Text>}
+                {createdOrder?.paymentStatus === 'UNPAID' && createdOrder.orderType !== 'DELIVERY' && <View style={{ gap: 8 }}>
+                  <Text style={{ color: theme.textPrimary }}>Chỉ xác nhận khi đã nhận đủ tiền.</Text>
+                  <View accessibilityRole="radiogroup" style={styles.successActionsRow}>
+                    {(['CASH', 'BANK_TRANSFER', 'E_WALLET'] as const).map(method => <Pressable key={method} accessibilityRole="radio" accessibilityState={{ checked: collectionMethod === method, disabled: isCollecting }} disabled={isCollecting} onPress={() => { setCollectionMethod(method); setCollectionAccountId(null); }}>
+                      <Text style={{ color: collectionMethod === method ? theme.primary : theme.textSecondary }}>{method === 'CASH' ? 'Tiền mặt' : method === 'BANK_TRANSFER' ? 'Chuyển khoản' : 'Ví điện tử'}</Text>
+                    </Pressable>)}
+                  </View>
+                  <CashbookAccountChoice token={token} paymentMethod={collectionMethod} value={collectionAccountId} onChange={setCollectionAccountId} />
+                  <Button testID="pos-collect-created-order" label="Xác nhận đã nhận tiền" loading={isCollecting} onPress={() => void collectCreatedOrder()} />
+                  <PayLaterApproval key={createdOrder.id} order={createdOrder} disabled={isCollecting} onApproved={() => setCreatedOrder(order => order ? { ...order, payLaterAuthorized: true } : order)} />
+                </View>}
                 <Text style={[styles.successDescription, { color: theme.textSecondary }]}>Bạn có thể xem hóa đơn hoặc hoàn tất để tạo đơn mới.</Text>
                 <View style={styles.successActionsRow}>
                   <Button testID="btn-view-receipt" variant="primary" label="Xem hóa đơn" icon={FileText} onPress={() => setIsReceiptModalOpen(true)} />
                   <Button testID="btn-done-order" variant="secondary" label="Hoàn tất" onPress={handleCloseConfirmModal} />
                 </View>
-              </View>
+              </ScrollView>
             ) : (
-              <ScrollView contentContainerStyle={styles.checkoutBody}>
+              <ScrollView contentContainerStyle={styles.checkoutBody} keyboardShouldPersistTaps="handled">
                 <View style={styles.checkoutSection}>
                   <Text style={[styles.sectionTitle, { color: theme.textPrimary }]}>Hình thức phục vụ</Text>
                   <View style={styles.orderTypeRow}>
@@ -645,12 +687,13 @@ export const POSScreen: React.FC = () => {
                     {deliveryPartners.length === 0 && <InlineAlert message="Chưa có đối tác giao hàng đang hoạt động." tone="warning" />}
                     <TextInput accessibilityLabel="Địa chỉ giao hàng" value={deliveryAddress} onChangeText={setDeliveryAddress} placeholder="Địa chỉ giao hàng" placeholderTextColor={theme.textSecondary} style={[styles.deliveryInput, { color: theme.textPrimary, borderColor: theme.borderSubtle }]} />
                     <TextInput accessibilityLabel="Phí giao hàng" value={deliveryFeeText} onChangeText={value => setDeliveryFeeText(value.replace(/[^0-9]/g, ''))} keyboardType="numeric" placeholder="Phí giao hàng" placeholderTextColor={theme.textSecondary} style={[styles.deliveryInput, { color: theme.textPrimary, borderColor: theme.borderSubtle }]} />
-                    <Text style={[styles.tableStatus, { color: theme.textSecondary }]}>Tổng đơn giao: {formatVND(checkoutTotal)} (VAT chỉ tính trên tiền món)</Text>
+                    <Text style={[styles.tableStatus, { color: theme.textSecondary }]}>Tổng đơn giao: {voucherPending ? 'Đang tính...' : formatVND(checkoutTotal)} (VAT chỉ tính trên tiền món)</Text>
                   </View>
                 )}
 
+                {voucherError && <InlineAlert title="Voucher không còn hợp lệ" message={voucherError} tone="warning" />}
                 {submitError && <InlineAlert title="Chưa thể gửi đơn" message={submitError} />}
-                <Button testID="btn-confirm-order" variant="primary" label="Gửi đơn xuống bếp" loading={isSubmitting} onPress={() => void handleConfirmOrder()} />
+                <Button testID="btn-confirm-order" variant="primary" label="Gửi đơn xuống bếp" loading={isSubmitting} disabled={voucherPending || cart.length === 0} onPress={() => void handleConfirmOrder()} />
               </ScrollView>
             )}
           </Surface>
@@ -690,10 +733,9 @@ const styles = StyleSheet.create({
   cartItemName: { fontFamily: typography.families.bodySemibold, fontSize: typography.sizes.sm },
   cartItemMeta: { fontFamily: typography.families.body, fontSize: typography.sizes.xs, lineHeight: typography.lineHeights.xs },
   iconAction: { alignItems: 'center', borderRadius: radii.sm, height: 44, justifyContent: 'center', width: 44 },
-  cartItemBottom: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' },
+  cartItemBottom: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs, justifyContent: 'space-between' },
   quantityControls: { alignItems: 'center', flexDirection: 'row', gap: spacing.sm },
   quantityButton: { alignItems: 'center', borderRadius: radii.sm, borderWidth: 1, height: 44, justifyContent: 'center', width: 44 },
-  quantityValue: { fontFamily: typography.families.bodySemibold, fontSize: typography.sizes.md, minWidth: 24, textAlign: 'center' },
   cartItemPrice: { fontFamily: typography.families.bodySemibold, fontSize: typography.sizes.sm, fontVariant: [...typography.numeric.fontVariant] },
   cartTotals: { borderTopWidth: 1, gap: spacing.sm, padding: spacing.lg },
   totalRow: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' },

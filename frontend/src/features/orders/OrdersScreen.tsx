@@ -1,6 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { Check, ChevronLeft, ChevronRight, Download, FileSpreadsheet, Printer, ReceiptText, RefreshCw, Search, X } from 'lucide-react-native';
+import { PayLaterApproval } from '../pos/PayLaterApproval';
+import { CashbookAccountChoice } from '../cashbook/CashbookAccountChoice';
+import { canCollectOrderPayment, orderWorkflowLabel } from '../../lib/orderWorkflow';
+import type { PaymentMethod } from '../../api/contracts';
 import { useAuth } from '../../contexts/AuthContext';
 import { useRestaurant } from '../../contexts/RestaurantContext';
 import { useTheme } from '../../contexts/ThemeContext';
@@ -8,7 +12,7 @@ import type { OrderInvoiceDetailDto, OrderInvoiceFilter, OrderInvoiceListItemDto
 import { downloadOrderInvoiceExportApi, fetchOrderInvoiceDetailApi, fetchOrderInvoicesApi } from '../../api/orderInvoices';
 import { radii, spacing, typography } from '../../theme';
 import { AppIcon, Button, EmptyState, InlineAlert, ScreenHeader, StatusBadge, Surface } from '../../ui';
-import { formatInvoiceDate, formatInvoiceMoney, getInvoiceCustomerLabel, getOrderStatusPresentation, getPaymentStatusLabel } from './invoiceViewModel';
+import { canVoidUnpaidInvoice, formatInvoiceDate, formatInvoiceMoney, getInvoiceCustomerLabel, getOrderStatusPresentation, getPaymentStatusLabel } from './invoiceViewModel';
 import { SalesReturnListScreen } from './SalesReturnListScreen';
 import { DeliveryPartnersScreen } from './DeliveryPartnersScreen';
 import { createOrderInvoicePdfHtml } from '../pos/receiptPdf';
@@ -47,26 +51,56 @@ function InvoiceRow({ item, onPress }: { item: OrderInvoiceListItemDto; onPress:
     <Text style={[styles.moneyCell, { color: theme.textSecondary }]}>{formatInvoiceMoney(item.discountAmount)}</Text>
     <Text style={[styles.moneyCell, { color: theme.textPrimary }]}>{formatInvoiceMoney(item.totalAfterDiscount)}</Text>
     <Text style={[styles.moneyCell, { color: item.paidAmount ? theme.success : theme.textSecondary }]}>{formatInvoiceMoney(item.paidAmount)}</Text>
-    <View style={styles.statusCell}><StatusBadge tone={status.tone} label={status.label} /></View>
+    <View style={styles.statusCell}><StatusBadge tone={status.tone} label={orderWorkflowLabel(item.status, item.paymentStatus, item.payLaterAuthorized, item.orderType !== 'DELIVERY')} /></View>
   </Pressable>;
 }
 
 export const OrdersScreen: React.FC = () => {
-  const { theme } = useTheme(); const { token } = useAuth(); const { latestOrderStatusChanged } = useRestaurant(); const { width } = useWindowDimensions();
+  const { theme } = useTheme(); const { token, user } = useAuth(); const { latestOrderStatusChanged, latestOrderPaymentChanged, payOrder, voidOrder } = useRestaurant(); const { width } = useWindowDimensions();
   const compact = width < 980;
+  const [method, setMethod] = useState<PaymentMethod>('CASH');
+  const [accountId, setAccountId] = useState<number | null>(null);
+  const [collecting, setCollecting] = useState(false);
+  const [voiding, setVoiding] = useState(false);
+  const [showVoidConfirm, setShowVoidConfirm] = useState(false);
+  const [voidReason, setVoidReason] = useState('');
   const [activeSection, setActiveSection] = useState<'invoices' | 'returns' | 'partners'>('invoices');
   const [filter, setFilter] = useState<OrderInvoiceFilter>(initialFilter); const [search, setSearch] = useState(''); const [from, setFrom] = useState(''); const [to, setTo] = useState('');
   const [data, setData] = useState<Awaited<ReturnType<typeof fetchOrderInvoicesApi>> | null>(null); const [detail, setDetail] = useState<OrderInvoiceDetailDto | null>(null);
   const [loading, setLoading] = useState(true); const [error, setError] = useState<string | null>(null); const [detailError, setDetailError] = useState<string | null>(null); const [exporting, setExporting] = useState<'csv' | 'xlsx' | 'pdf' | null>(null);
   const query = useMemo(() => ({ ...filter, search, from: from || undefined, to: to || undefined }), [filter, from, search, to]);
   const load = useCallback(async () => { setLoading(true); setError(null); try { setData(await fetchOrderInvoicesApi(token, query)); } catch (e: any) { setError(e.message || 'Không thể tải danh sách hóa đơn'); } finally { setLoading(false); } }, [query, token]);
-  useEffect(() => { void load(); }, [load, latestOrderStatusChanged]);
+  useEffect(() => { void load(); }, [load, latestOrderStatusChanged, latestOrderPaymentChanged]);
   const setFilterPatch = (patch: Partial<OrderInvoiceFilter>) => setFilter(current => ({ ...current, ...patch, page: 1 }));
   const toggle = <T extends string>(field: 'statuses' | 'paymentStatuses', value: T) => {
     const selected = (filter[field] || []) as T[]; setFilterPatch({ [field]: selected.includes(value) ? selected.filter(item => item !== value) : [...selected, value] } as Partial<OrderInvoiceFilter>);
   };
-  const openDetail = async (id: number) => { setDetailError(null); try { setDetail(await fetchOrderInvoiceDetailApi(token, id)); } catch (e: any) { setError(e.message || 'Không thể tải chi tiết hóa đơn'); } };
+  const openDetail = async (id: number) => { setDetailError(null); setMethod('CASH'); setAccountId(null); setShowVoidConfirm(false); setVoidReason(''); try { setDetail(await fetchOrderInvoiceDetailApi(token, id)); } catch (e: any) { setError(e.message || 'Không thể tải chi tiết hóa đơn'); } };
   const exportFile = async (format: 'csv' | 'xlsx') => { setExporting(format); try { const blob = await downloadOrderInvoiceExportApi(token, query, format); if (!triggerDownload(blob, `Hoa_don_${new Date().toISOString().slice(0, 10)}.${format}`)) setError('File đã được tạo. Tải file hiện hỗ trợ trên giao diện Web.'); } catch (e: any) { setError(e.message || 'Không thể xuất hóa đơn'); } finally { setExporting(null); } };
+  const collectTakeaway = async () => {
+    if (!detail || collecting || voiding || showVoidConfirm || !canCollectOrderPayment(user?.role, detail.status, detail.paymentStatus)) return;
+    setCollecting(true); setDetailError(null);
+    try {
+      const result = await payOrder(detail.id, method, accountId);
+      if (!result.success || !result.order) { setDetailError(result.error || 'Không thể ghi nhận thanh toán.'); return; }
+      setDetail(current => current?.id === detail.id ? { ...current, paymentStatus: result.order!.paymentStatus, paidAmount: result.order!.finalAmount, paymentMethod: result.order!.paymentMethod || method } : current);
+      void load();
+    } catch (e) { setDetailError(e instanceof Error ? e.message : 'Không thể ghi nhận thanh toán.'); }
+    finally { setCollecting(false); }
+  };
+  const voidUnpaidInvoice = async () => {
+    if (!detail || voiding || collecting || !canVoidUnpaidInvoice(user?.role, detail)) return;
+    if (voidReason.trim().length < 3) { setDetailError('Lý do hủy đơn phải có ít nhất 3 ký tự.'); return; }
+    setVoiding(true); setDetailError(null);
+    try {
+      const result = await voidOrder(detail.id, voidReason.trim());
+      if (!result.success || !result.order) { setDetailError(result.error || 'Không thể hủy đơn.'); return; }
+      setDetail(current => current?.id === detail.id ? { ...current, status: result.order!.status, paymentStatus: result.order!.paymentStatus, voidReason: result.order!.voidReason ?? voidReason.trim(), paidAmount: 0 } : current);
+      setShowVoidConfirm(false);
+      void load();
+    } catch (cause) { setDetailError(cause instanceof Error ? cause.message : 'Không thể hủy đơn.'); }
+    finally { setVoiding(false); }
+  };
   const exportDetailPdf = async () => { if (!detail || exporting) return; setDetailError(null); setExporting('pdf'); try { await exportHtmlAsPdf(createOrderInvoicePdfHtml(detail), `Hoa_don_${detail.code}.pdf`); } catch (e) { setDetailError(e instanceof Error ? e.message : 'Không thể xuất hóa đơn PDF.'); } finally { setExporting(null); } };
   const items = data?.items || [];
   return <ScrollView style={[styles.screen, { backgroundColor: theme.surfaceCanvas }]} contentContainerStyle={styles.content}>
@@ -99,14 +133,34 @@ export const OrdersScreen: React.FC = () => {
       <View style={[styles.modalBackdrop, { backgroundColor: theme.overlay }]}>
         <Surface level="raised" style={styles.detailCard}>
           <View style={[styles.detailHeader, { borderBottomColor: theme.borderSubtle }]}>
-            <View>
+            <View style={styles.detailHeaderCopy}>
               <Text style={[styles.detailTitle, { color: theme.textPrimary }]}>{detail?.code}</Text>
               <Text style={[styles.muted, { color: theme.textSecondary }]}>{detail ? formatInvoiceDate(detail.createdAt) : ''}</Text>
             </View>
-            <Pressable accessibilityLabel="Đóng chi tiết hóa đơn" onPress={() => setDetail(null)}><AppIcon icon={X} color={theme.textPrimary} /></Pressable>
+            <Pressable accessibilityRole="button" style={styles.closeButton} accessibilityLabel="Đóng chi tiết hóa đơn" onPress={() => setDetail(null)}><AppIcon icon={X} color={theme.textPrimary} /></Pressable>
           </View>
-          {detailError ? <InlineAlert title="Không thể xuất hóa đơn PDF" message={detailError} /> : null}
-          {detail && <ScrollView contentContainerStyle={styles.detailContent}>
+          {detail && <ScrollView style={styles.detailScroll} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.detailContent}>
+            {detailError ? <InlineAlert title="Không thể xử lý hóa đơn" message={detailError} /> : null}
+                        {detail.orderType === 'TAKE_AWAY' && canCollectOrderPayment(user?.role, detail.status, detail.paymentStatus) && <View style={{ gap: spacing.sm }}>
+              <Text style={{ color: theme.textPrimary }}>{orderWorkflowLabel(detail.status, detail.paymentStatus, detail.payLaterAuthorized)}</Text>
+              <View accessibilityRole="radiogroup" style={styles.detailMethods}>
+                {(['CASH', 'BANK_TRANSFER', 'E_WALLET'] as const).map(value => <Pressable key={value} accessibilityRole="radio" accessibilityState={{ checked: method === value }} disabled={collecting} onPress={() => { setMethod(value); setAccountId(null); }}>
+                  <Text style={{ color: value === method ? theme.primary : theme.textSecondary }}>{value === 'CASH' ? 'Tiền mặt' : value === 'BANK_TRANSFER' ? 'Chuyển khoản' : 'Ví điện tử'}</Text>
+                </Pressable>)}
+              </View>
+              <CashbookAccountChoice token={token} paymentMethod={method} value={accountId} onChange={setAccountId} />
+              <Button testID="invoice-collect-takeaway" label="Xác nhận đã nhận tiền" loading={collecting} disabled={voiding || showVoidConfirm} onPress={() => void collectTakeaway()} />
+              <PayLaterApproval key={detail.id} order={detail} disabled={collecting} onApproved={() => {
+                setDetail(current => current ? { ...current, payLaterAuthorized: true } : current); void load();
+              }} />
+            </View>}
+            {canVoidUnpaidInvoice(user?.role, detail) && <View style={{ gap: spacing.sm }}>
+              {!showVoidConfirm ? <Button testID="invoice-open-void" variant="danger" label="Hủy đơn chưa thanh toán" disabled={collecting || voiding} onPress={() => { setDetailError(null); setShowVoidConfirm(true); }} /> : <Surface level="sunken" style={{ gap: spacing.sm, padding: spacing.md }}>
+                <Text style={{ color: theme.textPrimary }}>Xác nhận hủy đơn {detail.code}. Thao tác sẽ lưu lý do và hoàn tác đơn chưa thanh toán.</Text>
+                <TextInput testID="invoice-void-reason" accessibilityLabel="Lý do hủy đơn" value={voidReason} onChangeText={setVoidReason} placeholder="Lý do hủy đơn" placeholderTextColor={theme.textSecondary} style={[styles.dateInput, { color: theme.textPrimary, borderColor: theme.borderSubtle }]} />
+                <View style={styles.detailActions}><Button variant="quiet" label="Giữ đơn" disabled={voiding} onPress={() => { setShowVoidConfirm(false); setVoidReason(''); setDetailError(null); }} /><Button testID="invoice-confirm-void" variant="danger" label="Xác nhận hủy đơn" loading={voiding} onPress={() => void voidUnpaidInvoice()} /></View>
+              </Surface>}
+            </View>}
             <View style={styles.detailMeta}>
               <Text style={[styles.detailLabel, { color: theme.textSecondary }]}>Trạng thái đơn</Text>
               <StatusBadge tone={getOrderStatusPresentation(detail.status).tone} label={getOrderStatusPresentation(detail.status).label} />
@@ -147,8 +201,12 @@ export const OrdersScreen: React.FC = () => {
 };
 
 const styles = StyleSheet.create({
+  closeButton: { alignItems: 'center', justifyContent: 'center', minHeight: 44, minWidth: 44 },
+  detailHeaderCopy: { flex: 1, minWidth: 0 },
+  detailScroll: { flexShrink: 1, minHeight: 0 },
+  detailMethods: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   detailBreakdown: { borderTopColor: '#E2E8F0', borderTopWidth: 1, marginTop: spacing.lg, paddingTop: spacing.sm },
-  detailSummaryRow: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', paddingVertical: spacing.xs },
-  detailActions: { borderTopWidth: 1, flexDirection: 'row', gap: spacing.sm, justifyContent: 'flex-end', padding: spacing.lg },
-  screen: { flex: 1 }, content: { gap: spacing.lg, padding: spacing.lg }, headerMark: { alignItems: 'center', borderRadius: radii.md, height: 44, justifyContent: 'center', width: 44 }, headerActions: { flexDirection: 'row', gap: spacing.sm }, subNav: { alignItems: 'center', borderBottomWidth: 1, flexDirection: 'row', gap: spacing.lg }, subNavItem: { alignItems: 'center', flexDirection: 'row', gap: spacing.xs, minHeight: 38, paddingHorizontal: spacing.sm }, subNavItemActive: { borderBottomWidth: 2 }, subNavText: { fontFamily: typography.families.bodySemibold, fontSize: typography.sizes.sm }, comingSoon: { fontFamily: typography.families.body, fontSize: typography.sizes.xs }, layout: { flexDirection: 'row', gap: spacing.lg }, layoutCompact: { flexDirection: 'column' }, filters: { borderRadius: radii.md, borderWidth: 1, gap: spacing.sm, padding: spacing.md, width: 260 }, filtersCompact: { width: '100%' }, panelTitle: { fontFamily: typography.families.bodySemibold, fontSize: typography.sizes.md, marginBottom: spacing.xs }, filterLabel: { fontFamily: typography.families.bodySemibold, fontSize: typography.sizes.sm, marginTop: spacing.sm }, dateRow: { flexDirection: 'row', gap: spacing.xs }, dateInput: { borderRadius: radii.sm, borderWidth: 1, flex: 1, minHeight: spacing.touchTargetMobile, minWidth: 0, paddingHorizontal: spacing.sm }, choice: { alignItems: 'center', flexDirection: 'row', gap: spacing.sm, minHeight: 32 }, checkbox: { alignItems: 'center', borderRadius: 4, borderWidth: 1, height: 19, justifyContent: 'center', width: 19 }, choiceText: { fontFamily: typography.families.body, fontSize: typography.sizes.sm }, futureNote: { borderTopWidth: 1, fontFamily: typography.families.body, fontSize: typography.sizes.xs, lineHeight: 18, marginTop: spacing.md, paddingTop: spacing.md }, tableSurface: { flex: 1, minWidth: 0, overflow: 'hidden' }, toolbar: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, justifyContent: 'space-between', padding: spacing.md }, searchBox: { alignItems: 'center', borderRadius: radii.md, borderWidth: 1, flex: 1, flexDirection: 'row', gap: spacing.sm, maxWidth: 520, minHeight: 44, paddingHorizontal: spacing.md }, searchInput: { flex: 1, fontFamily: typography.families.body, fontSize: typography.sizes.md, minHeight: 40 }, state: { alignItems: 'center', gap: spacing.md, justifyContent: 'center', minHeight: 360 }, muted: { fontFamily: typography.families.body, fontSize: typography.sizes.sm }, tableMinWidth: { minWidth: 1250 }, headerRow: { borderBottomWidth: 1, flexDirection: 'row', minHeight: 44, paddingHorizontal: spacing.md, paddingVertical: spacing.sm }, headerText: { fontFamily: typography.families.bodySemibold, fontSize: typography.sizes.xs }, row: { alignItems: 'center', borderBottomWidth: 1, flexDirection: 'row', minHeight: 58, paddingHorizontal: spacing.md, paddingVertical: spacing.sm }, codeCell: { width: 145 }, timeCell: { width: 155 }, customerCell: { paddingHorizontal: spacing.sm, width: 170 }, moneyCell: { textAlign: 'right', width: 155 }, statusCell: { alignItems: 'flex-start', paddingLeft: spacing.sm, width: 150 }, summary: { alignItems: 'center', borderTopWidth: 1, flexDirection: 'row', gap: spacing.sm, flexWrap: 'wrap', justifyContent: 'flex-end', padding: spacing.md }, summaryValue: { fontFamily: typography.families.operationalBold, fontSize: typography.sizes.lg, fontVariant: [...typography.numeric.fontVariant] }, pagination: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', padding: spacing.md }, paginationActions: { flexDirection: 'row', gap: spacing.sm }, modalBackdrop: { alignItems: 'center', flex: 1, justifyContent: 'center', padding: spacing.lg }, detailCard: { maxHeight: '88%', maxWidth: 720, width: '100%' }, detailHeader: { alignItems: 'center', borderBottomWidth: 1, flexDirection: 'row', justifyContent: 'space-between', padding: spacing.lg }, detailTitle: { fontFamily: typography.families.operationalBold, fontSize: typography.sizes.xl }, detailContent: { padding: spacing.lg }, detailMeta: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginBottom: spacing.lg }, detailLabel: { fontFamily: typography.families.bodyMedium, fontSize: typography.sizes.sm, marginLeft: spacing.md }, detailValue: { fontFamily: typography.families.bodySemibold, fontSize: typography.sizes.md }, detailRow: { alignItems: 'center', borderBottomWidth: 1, flexDirection: 'row', justifyContent: 'space-between', paddingVertical: spacing.md }, detailItem: { flex: 1, gap: 3 }, detailTotal: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', paddingTop: spacing.lg }
+  detailSummaryRow: { flexWrap: 'wrap', columnGap: spacing.sm, alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', paddingVertical: spacing.xs },
+  detailActions: { flexWrap: 'wrap', flexShrink: 0, borderTopWidth: 1, flexDirection: 'row', gap: spacing.sm, justifyContent: 'flex-end', padding: spacing.lg },
+  screen: { flex: 1 }, content: { gap: spacing.lg, padding: spacing.lg }, headerMark: { alignItems: 'center', borderRadius: radii.md, height: 44, justifyContent: 'center', width: 44 }, headerActions: { flexDirection: 'row', gap: spacing.sm }, subNav: { alignItems: 'center', borderBottomWidth: 1, flexDirection: 'row', gap: spacing.lg }, subNavItem: { alignItems: 'center', flexDirection: 'row', gap: spacing.xs, minHeight: 38, paddingHorizontal: spacing.sm }, subNavItemActive: { borderBottomWidth: 2 }, subNavText: { fontFamily: typography.families.bodySemibold, fontSize: typography.sizes.sm }, comingSoon: { fontFamily: typography.families.body, fontSize: typography.sizes.xs }, layout: { flexDirection: 'row', gap: spacing.lg }, layoutCompact: { flexDirection: 'column' }, filters: { borderRadius: radii.md, borderWidth: 1, gap: spacing.sm, padding: spacing.md, width: 260 }, filtersCompact: { width: '100%' }, panelTitle: { fontFamily: typography.families.bodySemibold, fontSize: typography.sizes.md, marginBottom: spacing.xs }, filterLabel: { fontFamily: typography.families.bodySemibold, fontSize: typography.sizes.sm, marginTop: spacing.sm }, dateRow: { flexDirection: 'row', gap: spacing.xs }, dateInput: { borderRadius: radii.sm, borderWidth: 1, flex: 1, minHeight: spacing.touchTargetMobile, minWidth: 0, paddingHorizontal: spacing.sm }, choice: { alignItems: 'center', flexDirection: 'row', gap: spacing.sm, minHeight: 32 }, checkbox: { alignItems: 'center', borderRadius: 4, borderWidth: 1, height: 19, justifyContent: 'center', width: 19 }, choiceText: { fontFamily: typography.families.body, fontSize: typography.sizes.sm }, futureNote: { borderTopWidth: 1, fontFamily: typography.families.body, fontSize: typography.sizes.xs, lineHeight: 18, marginTop: spacing.md, paddingTop: spacing.md }, tableSurface: { flex: 1, minWidth: 0, overflow: 'hidden' }, toolbar: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, justifyContent: 'space-between', padding: spacing.md }, searchBox: { alignItems: 'center', borderRadius: radii.md, borderWidth: 1, flex: 1, flexDirection: 'row', gap: spacing.sm, maxWidth: 520, minHeight: 44, paddingHorizontal: spacing.md }, searchInput: { flex: 1, fontFamily: typography.families.body, fontSize: typography.sizes.md, minHeight: 40 }, state: { alignItems: 'center', gap: spacing.md, justifyContent: 'center', minHeight: 360 }, muted: { fontFamily: typography.families.body, fontSize: typography.sizes.sm }, tableMinWidth: { minWidth: 1250 }, headerRow: { borderBottomWidth: 1, flexDirection: 'row', minHeight: 44, paddingHorizontal: spacing.md, paddingVertical: spacing.sm }, headerText: { fontFamily: typography.families.bodySemibold, fontSize: typography.sizes.xs }, row: { alignItems: 'center', borderBottomWidth: 1, flexDirection: 'row', minHeight: 58, paddingHorizontal: spacing.md, paddingVertical: spacing.sm }, codeCell: { width: 145 }, timeCell: { width: 155 }, customerCell: { paddingHorizontal: spacing.sm, width: 170 }, moneyCell: { textAlign: 'right', width: 155 }, statusCell: { alignItems: 'flex-start', paddingLeft: spacing.sm, width: 150 }, summary: { alignItems: 'center', borderTopWidth: 1, flexDirection: 'row', gap: spacing.sm, flexWrap: 'wrap', justifyContent: 'flex-end', padding: spacing.md }, summaryValue: { fontFamily: typography.families.operationalBold, fontSize: typography.sizes.lg, fontVariant: [...typography.numeric.fontVariant] }, pagination: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', padding: spacing.md }, paginationActions: { flexDirection: 'row', gap: spacing.sm }, modalBackdrop: { alignItems: 'center', flex: 1, justifyContent: 'center', padding: spacing.lg }, detailCard: { maxHeight: '88%', maxWidth: 720, width: '100%' }, detailHeader: { gap: spacing.sm, flexShrink: 0, alignItems: 'center', borderBottomWidth: 1, flexDirection: 'row', justifyContent: 'space-between', padding: spacing.lg }, detailTitle: { fontFamily: typography.families.operationalBold, fontSize: typography.sizes.xl }, detailContent: { padding: spacing.lg }, detailMeta: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginBottom: spacing.lg }, detailLabel: { fontFamily: typography.families.bodyMedium, fontSize: typography.sizes.sm, marginLeft: spacing.md }, detailValue: { fontFamily: typography.families.bodySemibold, fontSize: typography.sizes.md }, detailRow: { gap: spacing.sm, flexWrap: 'wrap', alignItems: 'center', borderBottomWidth: 1, flexDirection: 'row', justifyContent: 'space-between', paddingVertical: spacing.md }, detailItem: { flexGrow: 1, flexBasis: 118, minWidth: 0, gap: 3 }, detailTotal: { flexWrap: 'wrap', columnGap: spacing.sm, alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', paddingTop: spacing.lg }
 });

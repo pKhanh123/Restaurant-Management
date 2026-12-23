@@ -22,6 +22,7 @@ test.describe('E2E Flow: Cashier to Kitchen Lifecycle', () => {
     await expect(page.getByTestId('pos-cart-summary')).toContainText('Giỏ hàng');
 
     // 2. Select first combo menu item (requires modifiers)
+    await page.getByRole('tab', { name: /^Combo Tiết Kiệm/ }).click();
     const firstMenuItem = page.getByRole('button', { name: /Combo 1 Người: Gà Giòn/ });
     await expect(firstMenuItem).toBeVisible({ timeout: 8000 });
     await firstMenuItem.click();
@@ -65,7 +66,15 @@ test.describe('E2E Flow: Cashier to Kitchen Lifecycle', () => {
     await expect(confirmOrderBtn).toBeVisible();
     await confirmOrderBtn.click();
 
-    // 7. Verify success panel and view receipt
+    // 7. First create an unpaid order, then explicitly collect before it reaches the kitchen.
+    const pendingStatus = page.getByTestId('pos-created-order-status');
+    await expect(pendingStatus).toContainText('Chưa thanh toán');
+    await expect(pendingStatus).toContainText('Chưa gửi bếp');
+    const paidResponse = page.waitForResponse(r => r.request().method() === 'POST' && /\/api\/orders\/\d+\/pay$/.test(r.url()));
+    await page.getByTestId('pos-collect-created-order').click();
+    const receiptResponse = await paidResponse;
+    expect(receiptResponse.status(), await receiptResponse.text()).toBe(200);
+    await expect(pendingStatus).toContainText('Đã thanh toán');
     const viewReceiptBtn = page.getByTestId('btn-view-receipt');
     await expect(viewReceiptBtn).toBeVisible({ timeout: 8000 });
     await viewReceiptBtn.click();

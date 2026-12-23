@@ -52,6 +52,7 @@ function isWasteCodeConflict(error: unknown): boolean {
 function wasteWhere(query: InventoryWasteListQuery): Prisma.InventoryWasteWhereInput {
   const where: Prisma.InventoryWasteWhereInput = {};
   if (query.statuses?.length) where.status = { in: query.statuses };
+  if (query.reasonCode) where.reasonCode = query.reasonCode;
   if (query.from || query.to) {
     const wastedAt: Prisma.DateTimeFilter = {};
     if (query.from) {
@@ -83,6 +84,7 @@ function toDto(waste: WasteRecord, recentWastes?: InventoryWasteDto[]): Inventor
     id: waste.id,
     wasteCode: waste.wasteCode,
     status: waste.status,
+    reasonCode: waste.reasonCode,
     wastedAt: waste.wastedAt,
     completedAt: waste.completedAt,
     note: waste.note,
@@ -115,6 +117,7 @@ function toExportRow(waste: WasteRecord): InventoryWasteExportRow {
     wastedAt: waste.wastedAt,
     creatorName: waste.createdByUserId === null ? '' : 'Người dùng #' + waste.createdByUserId,
     totalValue: waste.totalValue,
+    reasonCode: waste.reasonCode,
     note: waste.note ?? '',
     status: waste.status
   };
@@ -197,7 +200,7 @@ export class InventoryWasteService {
           const lines = await snapshotLines(tx, input.lines);
           const wasteCode = await generateNextWasteCode(tx);
           return tx.inventoryWaste.create({
-            data: { wasteCode, note: input.note ?? null, createdByUserId: actor.id, lines: { create: lines } },
+            data: { wasteCode, note: input.note ?? null, reasonCode: input.reasonCode ?? 'OTHER', createdByUserId: actor.id, lines: { create: lines } },
             include: wasteInclude
           });
         });
@@ -208,7 +211,7 @@ export class InventoryWasteService {
           targetId: dto.id,
           actorId: actor.id,
           actorName: actor.name,
-          metadata: { wasteCode: dto.wasteCode, lineCount: dto.lines.length }
+          metadata: { wasteCode: dto.wasteCode, reasonCode: dto.reasonCode, lineCount: dto.lines.length }
         });
         return dto;
       } catch (error) {
@@ -241,6 +244,7 @@ export class InventoryWasteService {
         where: { id },
         data: {
           note: input.note,
+          reasonCode: input.reasonCode,
           lines: input.lines === undefined ? undefined : { deleteMany: {}, create: lines }
         }
       });
@@ -255,7 +259,7 @@ export class InventoryWasteService {
       targetId: dto.id,
       actorId: actor.id,
       actorName: actor.name,
-      metadata: { wasteCode: dto.wasteCode, updatedFields: Object.keys(input) }
+      metadata: { wasteCode: dto.wasteCode, reasonCode: dto.reasonCode, updatedFields: Object.keys(input) }
     });
     return dto;
   }
@@ -308,7 +312,7 @@ export class InventoryWasteService {
             type: 'KITCHEN_WASTE',
             quantity: -calculated.quantity,
             costAmount: -calculated.lineValue,
-            note: 'Xuất hủy ' + current.wasteCode,
+            note: 'Xuất hủy ' + current.wasteCode + ' [' + current.reasonCode + ']',
             createdByUserId: actor.id
           }
         });
@@ -334,7 +338,7 @@ export class InventoryWasteService {
       targetId: dto.id,
       actorId: actor.id,
       actorName: actor.name,
-      metadata: { wasteCode: dto.wasteCode, totalValue: dto.totalValue, lineCount: dto.lines.length }
+      metadata: { wasteCode: dto.wasteCode, reasonCode: dto.reasonCode, totalValue: dto.totalValue, lineCount: dto.lines.length }
     });
     emitInventoryChanged({
       sourceType: 'INGREDIENT',

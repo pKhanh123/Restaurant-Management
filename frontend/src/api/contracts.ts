@@ -461,6 +461,7 @@ export interface OrderInvoiceListItemDto {
   orderType: OrderType;
   status: OrderStatus;
   paymentStatus: PaymentStatus;
+  payLaterAuthorized?: boolean;
   paymentMethod: PaymentMethod | null;
   customerName: string | null;
   tableNumber: number | null;
@@ -1032,6 +1033,7 @@ export interface InventoryCheckImportPreviewDto {
 export type InventoryCheckExportFormat = 'csv' | 'xlsx';
 
 export type InventoryWasteStatus = 'DRAFT' | 'COMPLETED' | 'CANCELLED';
+export type InventoryWasteReason = 'ENVIRONMENT' | 'SPOILAGE' | 'EXPIRED' | 'SPILL' | 'OTHER';
 
 export interface InventoryWasteLineDto {
   id: number;
@@ -1049,6 +1051,7 @@ export interface InventoryWasteDto {
   id: number;
   wasteCode: string;
   status: InventoryWasteStatus;
+  reasonCode: InventoryWasteReason;
   wastedAt: string;
   completedAt: string | null;
   note: string | null;
@@ -1074,6 +1077,7 @@ export interface InventoryWasteListDataDto {
 
 export interface InventoryWasteListFilter {
   statuses?: InventoryWasteStatus[];
+  reasonCode?: InventoryWasteReason;
   from?: string;
   to?: string;
   search?: string;
@@ -1088,6 +1092,7 @@ export interface InventoryWasteLineInput {
 
 export interface InventoryWasteDraftInput {
   note?: string | null;
+  reasonCode?: InventoryWasteReason;
   lines: InventoryWasteLineInput[];
 }
 
@@ -1212,6 +1217,8 @@ export interface RecipeIngredientDto {
   name: string;
   unit: string;
   quantityRequired: number;
+  yieldPercent: number;
+  grossQuantity: number;
   costPerUnit: number;
   itemCost: number;
 }

@@ -61,17 +61,18 @@ import { PurchaseReturnListScreen } from './PurchaseReturnListScreen';
 import { PurchaseReturnComposerScreen } from './PurchaseReturnComposerScreen';
 import { SupplierListScreen } from './SupplierListScreen';
 
+type LegacyInventoryAction = 'create-ingredient' | 'import-ingredients';
 type ActiveTab = 'inventory' | 'bom';
 type StockFilter = 'ALL' | 'LOW' | 'NEGATIVE';
 
-const LegacyInventoryOperations: React.FC<{ initialTab?: ActiveTab; initialMenuItemId?: number }> = ({
+const LegacyInventoryOperations: React.FC<{ initialTab?: ActiveTab; initialMenuItemId?: number; initialAction?: LegacyInventoryAction }> = ({
   initialTab = 'inventory',
-  initialMenuItemId
+  initialMenuItemId, initialAction
 }) => {
   const { theme } = useTheme();
   const { token } = useAuth();
   const { allMenuItems } = useRestaurant();
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
   const isMobile = width < 768;
 
   const [activeTab, setActiveTab] = useState<ActiveTab>(initialTab);
@@ -83,7 +84,7 @@ const LegacyInventoryOperations: React.FC<{ initialTab?: ActiveTab; initialMenuI
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
   // Modal 1: Create / Edit Ingredient
-  const [isIngModalOpen, setIsIngModalOpen] = useState<boolean>(false);
+  const [isIngModalOpen, setIsIngModalOpen] = useState<boolean>(initialAction === 'create-ingredient');
   const [editingIng, setEditingIng] = useState<IngredientDto | null>(null);
   const [ingSku, setIngSku] = useState<string>('');
   const [ingName, setIngName] = useState<string>('');
@@ -102,7 +103,7 @@ const LegacyInventoryOperations: React.FC<{ initialTab?: ActiveTab; initialMenuI
   const [isProcessingStockIn, setIsProcessingStockIn] = useState<boolean>(false);
 
   // Modal 3: Excel Import & Preview
-  const [isExcelModalOpen, setIsExcelModalOpen] = useState<boolean>(false);
+  const [isExcelModalOpen, setIsExcelModalOpen] = useState<boolean>(initialAction === 'import-ingredients');
   const [isParsingExcel, setIsParsingExcel] = useState<boolean>(false);
   const [excelPreview, setExcelPreview] = useState<ExcelPreviewResultDto | null>(null);
   const [isCommittingExcel, setIsCommittingExcel] = useState<boolean>(false);
@@ -113,7 +114,7 @@ const LegacyInventoryOperations: React.FC<{ initialTab?: ActiveTab; initialMenuI
   const [currentRecipe, setCurrentRecipe] = useState<MenuItemRecipeDto | null>(null);
   const [isLoadingRecipe, setIsLoadingRecipe] = useState<boolean>(false);
   const [isSavingRecipe, setIsSavingRecipe] = useState<boolean>(false);
-  const [recipeItems, setRecipeItems] = useState<Array<{ ingredientId: number; quantityRequired: number }>>([]);
+  const [recipeItems, setRecipeItems] = useState<Array<{ ingredientId: number; quantityRequired: number; yieldPercent: number }>>([]);
 
   // Load Ingredients List
   const loadIngredients = useCallback(async () => {
@@ -152,7 +153,8 @@ const LegacyInventoryOperations: React.FC<{ initialTab?: ActiveTab; initialMenuI
       setRecipeItems(
         recipe.ingredients.map((i) => ({
           ingredientId: i.ingredientId,
-          quantityRequired: i.quantityRequired
+          quantityRequired: i.quantityRequired,
+          yieldPercent: i.yieldPercent ?? 100
         }))
       );
     } catch (err: any) {
@@ -646,7 +648,7 @@ const LegacyInventoryOperations: React.FC<{ initialTab?: ActiveTab; initialMenuI
                 description="Thêm nguyên liệu mới hoặc nhập hàng từ file Excel để bắt đầu theo dõi tồn kho."
               />
             ) : (
-              <View>
+              <ScrollView horizontal={isMobile} contentContainerStyle={isMobile ? styles.inventoryTableNarrow : styles.inventoryTableWide}>
                 {/* Table Header */}
                 <View style={[styles.tableHeaderRow, { borderBottomColor: theme.borderSubtle }]}>
                   <Text style={[styles.colHeader, { flex: 1.2, color: theme.textSecondary }]}>MÃ SKU</Text>
@@ -735,7 +737,7 @@ const LegacyInventoryOperations: React.FC<{ initialTab?: ActiveTab; initialMenuI
                     </View>
                   );
                 })}
-              </View>
+              </ScrollView>
             )}
           </Surface>
         </ScrollView>
@@ -821,12 +823,16 @@ const LegacyInventoryOperations: React.FC<{ initialTab?: ActiveTab; initialMenuI
 
                 {/* Recipe Ingredients Table */}
                 <Text style={[styles.sectionHeading, { color: theme.textPrimary }]}>
-                  Thành phần tiêu hao cho 1 suất món ăn:
+                  Định lượng dùng được cho 1 suất; tỷ lệ thu hồi quy đổi sang lượng xuất kho nguyên liệu thô:
+                </Text>
+                <Text style={{ color: theme.textSecondary, marginBottom: spacing.sm }}>
+                  Ví dụ: cần 100 g dùng được, thu hồi 80% thì xuất 125 g thô. Với công thức cũ đã nhập 125 g thô, hãy đổi định lượng thành 100 g khi đặt thu hồi 80% để tránh trừ kho hai lần. Hư hỏng do môi trường ghi riêng bằng phiếu xuất hủy.
                 </Text>
 
                 {recipeItems.map((item, idx) => {
                   const ing = ingredients.find((i) => i.id === item.ingredientId);
-                  const itemCost = ing ? Math.round(item.quantityRequired * ing.costPerUnit) : 0;
+                  const grossQuantity = item.yieldPercent > 0 ? item.quantityRequired * 100 / item.yieldPercent : 0;
+                  const itemCost = ing ? Math.round(grossQuantity * ing.costPerUnit) : 0;
 
                   return (
                     <View key={idx} style={[styles.recipeItemRow, { borderColor: theme.borderSubtle }]}>
@@ -836,6 +842,9 @@ const LegacyInventoryOperations: React.FC<{ initialTab?: ActiveTab; initialMenuI
                         </Text>
                         <Text style={{ fontSize: 11, color: theme.textSecondary }}>
                           Đơn giá: {ing?.costPerUnit.toLocaleString('vi-VN')} đ / {ing?.unit}
+                        </Text>
+                        <Text style={{ fontSize: 11, color: theme.textSecondary }}>
+                          Xuất kho: {grossQuantity.toLocaleString('vi-VN', { maximumFractionDigits: 4 })} {ing?.unit} / suất
                         </Text>
                       </View>
 
@@ -852,6 +861,20 @@ const LegacyInventoryOperations: React.FC<{ initialTab?: ActiveTab; initialMenuI
                           style={[styles.qtyInput, { color: theme.textPrimary, borderColor: theme.borderSubtle }]}
                         />
                         <Text style={{ color: theme.textSecondary }}>{ing?.unit}</Text>
+                      </View>
+
+                      <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                        <TextInput
+                          accessibilityLabel={`Tỷ lệ thu hồi ${ing?.name || item.ingredientId}`}
+                          value={String(item.yieldPercent)}
+                          onChangeText={(val) => {
+                            const yieldPercent = parseFloat(val) || 0;
+                            setRecipeItems((prev) => prev.map((it, i) => (i === idx ? { ...it, yieldPercent } : it)));
+                          }}
+                          keyboardType="numeric"
+                          style={[styles.qtyInput, { color: theme.textPrimary, borderColor: theme.borderSubtle }]}
+                        />
+                        <Text style={{ color: theme.textSecondary }}>% thu hồi</Text>
                       </View>
 
                       <View style={{ flex: 1.5, alignItems: 'flex-end' }}>
@@ -885,7 +908,7 @@ const LegacyInventoryOperations: React.FC<{ initialTab?: ActiveTab; initialMenuI
                       if (available) {
                         setRecipeItems((prev) => [
                           ...prev,
-                          { ingredientId: available.id, quantityRequired: 1 }
+                          { ingredientId: available.id, quantityRequired: 1, yieldPercent: 100 }
                         ]);
                       } else {
                         setErrorMessage('Đã thêm tất cả nguyên liệu vào công thức');
@@ -909,9 +932,10 @@ const LegacyInventoryOperations: React.FC<{ initialTab?: ActiveTab; initialMenuI
       )}
 
       {/* MODAL 1: CREATE / EDIT INGREDIENT */}
-      <Modal visible={isIngModalOpen} transparent animationType="fade">
+      <Modal visible={isIngModalOpen} transparent animationType="fade" onRequestClose={() => { if (!isSavingIng) setIsIngModalOpen(false); }}>
         <View style={styles.modalBackdrop}>
-          <Surface level="raised" style={styles.modalBox}>
+          <Surface level="raised" style={[styles.modalBox, { maxHeight: Math.max(1, height - 24) }]}>
+            <ScrollView testID="inventory-ingredient-modal-scroll" keyboardShouldPersistTaps="handled" style={styles.modalScroll} contentContainerStyle={styles.modalBody}>
             <Text style={[styles.modalTitle, { color: theme.textPrimary }]}>
               {editingIng ? 'Chỉnh Sửa Nguyên Liệu' : 'Thêm Nguyên Liệu Mới'}
             </Text>
@@ -1002,14 +1026,16 @@ const LegacyInventoryOperations: React.FC<{ initialTab?: ActiveTab; initialMenuI
                 onPress={handleSaveIngredient}
               />
             </View>
+            </ScrollView>
           </Surface>
         </View>
       </Modal>
 
       {/* MODAL 2: MANUAL STOCK-IN */}
-      <Modal visible={isStockInModalOpen} transparent animationType="fade">
+      <Modal visible={isStockInModalOpen} transparent animationType="fade" onRequestClose={() => { if (!isProcessingStockIn) setIsStockInModalOpen(false); }}>
         <View style={styles.modalBackdrop}>
-          <Surface level="raised" style={styles.modalBox}>
+          <Surface level="raised" style={[styles.modalBox, { maxHeight: Math.max(1, height - 24) }]}>
+            <ScrollView testID="inventory-stock-in-modal-scroll" keyboardShouldPersistTaps="handled" style={styles.modalScroll} contentContainerStyle={styles.modalBody}>
             <Text style={[styles.modalTitle, { color: theme.textPrimary }]}>
               Nhập Kho: {stockInTarget?.name}
             </Text>
@@ -1081,14 +1107,16 @@ const LegacyInventoryOperations: React.FC<{ initialTab?: ActiveTab; initialMenuI
                 onPress={handleStockInSubmit}
               />
             </View>
+            </ScrollView>
           </Surface>
         </View>
       </Modal>
 
       {/* MODAL 3: EXCEL PREVIEW & COMMIT */}
-      <Modal visible={isExcelModalOpen} transparent animationType="fade">
+      <Modal visible={isExcelModalOpen} transparent animationType="fade" onRequestClose={() => { if (!isCommittingExcel && !isParsingExcel) setIsExcelModalOpen(false); }}>
         <View style={styles.modalBackdrop}>
-          <Surface level="raised" style={[styles.modalBox, { width: '90%', maxWidth: 900 }]}>
+          <Surface level="raised" style={[styles.modalBox, { maxHeight: Math.max(1, height - 24), maxWidth: 900 }]}>
+            <ScrollView testID="inventory-excel-modal-scroll" keyboardShouldPersistTaps="handled" style={styles.modalScroll} contentContainerStyle={styles.modalBody}>
             <Text style={[styles.modalTitle, { color: theme.textPrimary }]}>
               Đối Soát & Nhập Kho Từ File Excel
             </Text>
@@ -1178,7 +1206,13 @@ const LegacyInventoryOperations: React.FC<{ initialTab?: ActiveTab; initialMenuI
                   )}
                 </View>
               </View>
-            ) : null}
+            ) : <View style={{ gap: spacing.md }}>
+              <Text style={{ color: theme.textSecondary }}>Chọn tệp Excel để xem trước dữ liệu trước khi nhập. Chưa có thay đổi tồn kho.</Text>
+              <Button variant="primary" label="Chọn tệp Excel" onPress={handlePickExcelFile} disabled={Platform.OS !== 'web'} />
+              {Platform.OS !== 'web' && <Text style={{ color: theme.textSecondary }}>Mở giao diện web để chọn tệp Excel.</Text>}
+              <Button variant="quiet" label="Đóng" onPress={() => setIsExcelModalOpen(false)} />
+            </View>}
+            </ScrollView>
           </Surface>
         </View>
       </Modal>
@@ -1189,6 +1223,7 @@ const LegacyInventoryOperations: React.FC<{ initialTab?: ActiveTab; initialMenuI
 export const InventoryScreen: React.FC = () => {
   const { theme } = useTheme();
   const [section, setSection] = useState<'catalog' | 'operations' | 'receipts' | 'receipt-composer' | 'checks' | 'check-composer' | 'wastes' | 'waste-composer' | 'returns' | 'return-composer' | 'suppliers'>('catalog');
+  const [legacyAction, setLegacyAction] = useState<LegacyInventoryAction>();
   const [legacyTab, setLegacyTab] = useState<ActiveTab>('inventory');
   const [legacyMenuItemId, setLegacyMenuItemId] = useState<number | undefined>();
   const [receiptComposer, setReceiptComposer] = useState<{ mode: 'create' | 'edit'; id: number | null } | null>(null);
@@ -1196,7 +1231,8 @@ export const InventoryScreen: React.FC = () => {
   const [wasteComposer, setWasteComposer] = useState<{ mode: 'create' | 'edit'; id: number | null } | null>(null);
   const [returnComposer, setReturnComposer] = useState<{ mode: 'create' | 'edit'; id: number | null } | null>(null);
 
-  const openLegacyOperations = (row?: InventoryCatalogRowDto) => {
+  const openLegacyOperations = (row?: InventoryCatalogRowDto, action?: LegacyInventoryAction) => {
+    setLegacyAction(action);
     setLegacyTab(row?.sourceType === 'MENU_ITEM' ? 'bom' : 'inventory');
     setLegacyMenuItemId(row?.sourceType === 'MENU_ITEM' ? row.sourceId : undefined);
     setSection('operations');
@@ -1283,7 +1319,7 @@ export const InventoryScreen: React.FC = () => {
 
   return (
     <View style={[shellStyles.container, { backgroundColor: theme.surfaceCanvas }]}>
-      <View style={[shellStyles.sectionNav, { borderBottomColor: theme.borderSubtle, backgroundColor: theme.surfaceBase }]}>
+      <ScrollView horizontal style={[shellStyles.sectionRail, { borderBottomColor: theme.borderSubtle, backgroundColor: theme.surfaceBase }]} contentContainerStyle={shellStyles.sectionNav}>
         <Pressable onPress={() => setSection('catalog')} style={[shellStyles.sectionButton, section === 'catalog' && { backgroundColor: theme.interactiveSecondary, borderColor: theme.primary }]}>
           <Text style={[shellStyles.sectionButtonText, { color: section === 'catalog' ? theme.primary : theme.textSecondary }]}>Danh sách kho hàng</Text>
         </Pressable>
@@ -1305,13 +1341,13 @@ export const InventoryScreen: React.FC = () => {
         <Pressable onPress={() => setSection('suppliers')} style={[shellStyles.sectionButton, section === 'suppliers' && { backgroundColor: theme.interactiveSecondary, borderColor: theme.primary }]}>
           <Text style={[shellStyles.sectionButtonText, { color: section === 'suppliers' ? theme.primary : theme.textSecondary }]}>Nhà cung cấp</Text>
         </Pressable>
-      </View>
+      </ScrollView>
       {section === 'catalog'
-        ? <InventoryCatalogScreen onOpenLegacyOperations={openLegacyOperations} onOpenPurchaseReceipts={openPurchaseReceipts} onOpenInventoryChecks={openInventoryChecks} onOpenInventoryWastes={openInventoryWastes} onOpenPurchaseReturns={openPurchaseReturns} onOpenSuppliers={() => setSection('suppliers')} />
+        ? <InventoryCatalogScreen onOpenLegacyOperations={openLegacyOperations} onCreateIngredient={() => openLegacyOperations(undefined, 'create-ingredient')} onImportIngredients={() => openLegacyOperations(undefined, 'import-ingredients')} onOpenPurchaseReceipts={openPurchaseReceipts} onOpenInventoryChecks={openInventoryChecks} onOpenInventoryWastes={openInventoryWastes} onOpenPurchaseReturns={openPurchaseReturns} onOpenSuppliers={() => setSection('suppliers')} />
         : section === 'suppliers'
           ? <SupplierListScreen onOpenReceipt={openPurchaseReceipt} />
         : section === 'operations'
-          ? <LegacyInventoryOperations initialTab={legacyTab} initialMenuItemId={legacyMenuItemId} />
+          ? <LegacyInventoryOperations initialAction={legacyAction} initialTab={legacyTab} initialMenuItemId={legacyMenuItemId} />
           : section === 'receipts'
             ? <PurchaseReceiptListScreen onCreateReceipt={createPurchaseReceipt} onOpenReceipt={openPurchaseReceipt} />
             : section === 'checks'
@@ -1340,7 +1376,8 @@ export const InventoryScreen: React.FC = () => {
 
 const shellStyles = StyleSheet.create({
   container: { flex: 1 },
-  sectionNav: { borderBottomWidth: 1, flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs, paddingHorizontal: spacing.lg, paddingVertical: spacing.sm },
+  sectionRail: { flexGrow: 0, flexShrink: 0, borderBottomWidth: 1 },
+  sectionNav: { flexDirection: 'row', gap: spacing.xs, paddingHorizontal: spacing.lg, paddingVertical: spacing.sm },
   sectionButton: { borderColor: 'transparent', borderRadius: radii.md, borderWidth: 1, minHeight: 44, justifyContent: 'center', paddingHorizontal: spacing.md },
   sectionButtonText: { fontFamily: typography.families.bodySemibold, fontSize: typography.sizes.sm }
 });
@@ -1612,14 +1649,19 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0,0,0,0.5)',
     justifyContent: 'center',
     alignItems: 'center',
-    padding: 20
+    padding: 12
   },
   modalBox: {
     width: '100%',
     maxWidth: 520,
     borderRadius: radii.lg,
-    padding: spacing.xl
+    flexShrink: 1,
+    overflow: 'hidden'
   },
+  inventoryTableNarrow: { minWidth: 760 },
+  inventoryTableWide: { flexGrow: 1 },
+  modalScroll: { flexGrow: 0, flexShrink: 1, minHeight: 0 },
+  modalBody: { padding: spacing.lg },
   modalTitle: {
     fontSize: 18,
     fontWeight: '800',
@@ -1647,6 +1689,7 @@ const styles = StyleSheet.create({
   },
   modalActions: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     justifyContent: 'flex-end',
     gap: 10,
     marginTop: 18

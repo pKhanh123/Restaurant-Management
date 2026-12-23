@@ -2,6 +2,7 @@ import type {
   InventoryWasteDraftInput,
   InventoryWasteLineDto,
   InventoryWasteLineInput,
+  InventoryWasteReason,
   InventoryWasteStatus
 } from '../../api/contracts';
 
@@ -74,11 +75,24 @@ export function validateWasteForCompletion(input: {
   return errors;
 }
 
-export function toInventoryWasteDraftInput(note: string, lines: Array<Pick<InventoryWasteComposerLine, 'ingredientId' | 'quantity'>>): InventoryWasteDraftInput {
+export function toInventoryWasteDraftInput(note: string, lines: Array<Pick<InventoryWasteComposerLine, 'ingredientId' | 'quantity'>>, reasonCode?: InventoryWasteReason): InventoryWasteDraftInput {
   return {
     note: note.trim() || null,
+    ...(reasonCode ? { reasonCode } : {}),
     lines: lines.map(line => ({ ingredientId: line.ingredientId, quantity: line.quantity } satisfies InventoryWasteLineInput))
   };
+}
+
+export const inventoryWasteReasons: Array<{ value: InventoryWasteReason; label: string }> = [
+  { value: 'ENVIRONMENT', label: 'Môi trường/bảo quản' },
+  { value: 'SPOILAGE', label: 'Hư hỏng' },
+  { value: 'EXPIRED', label: 'Hết hạn' },
+  { value: 'SPILL', label: 'Đổ vỡ' },
+  { value: 'OTHER', label: 'Khác' }
+];
+
+export function inventoryWasteReasonLabel(reason: InventoryWasteReason): string {
+  return inventoryWasteReasons.find(item => item.value === reason)?.label ?? 'Khác';
 }
 
 export function getInventoryWasteStatusPresentation(status: InventoryWasteStatus): InventoryWasteStatusPresentation {

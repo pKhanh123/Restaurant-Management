@@ -13,6 +13,7 @@ vi.mock('../../contexts/ThemeContext', () => ({ useTheme: () => ({ theme: { surf
 // The legacy Dashboard fetches daily data and subscribes to sockets; keep those outside shell tests.
 vi.mock('./DashboardScreen', () => ({ DashboardScreen: () => React.createElement('Text', null, 'Legacy sales dashboard') }));
 vi.mock('../../api/forecasting', () => ({ fetchWeeklyForecast: vi.fn() }));
+import { fetchEndOfDayReportApi } from '../../api/endOfDayReports';
 import { fetchWeeklyForecast } from '../../api/forecasting';
 import { DashboardScreen } from './DashboardScreen';
 import { ReportsWorkspaceScreen } from './ReportsWorkspaceScreen';
@@ -65,18 +66,18 @@ describe('Reports workspace', () => {
     await act(async () => screen.unmount());
   });
 
-  it('accessibly disables the remaining six sections', async () => {
+  it('opens real goods and cashflow report filters instead of disabled tabs', async () => {
     let screen: any;
     await act(async () => { screen = create(<ReportsWorkspaceScreen />); });
-    expect(screen.root.findAllByProps({ accessibilityRole: 'tab' })).toHaveLength(9);
-    for (const [key, label] of [['goods', 'Hàng hóa'], ['customers', 'Khách hàng'], ['suppliers', 'Nhà cung cấp'], ['employees', 'Nhân viên'], ['channels', 'Kênh bán hàng'], ['finance', 'Tài chính']]) {
-      const tab = screen.root.findByProps({ testID: `reports-workspace-${key}` });
-      expect(tab.props.disabled).toBe(true);
-      expect(tab.props.accessibilityState).toEqual({ selected: false, disabled: true });
-      expect(tab.props.accessibilityLabel).toBe(label);
-      expect(tab.props.accessibilityHint).toContain('Chưa khả dụng');
-      expect(tab.props.onPress).toBeUndefined();
+    expect(screen.root.findAllByProps({ accessibilityRole: 'tab' })).toHaveLength(5);
+    for (const [key, concern] of [['goods', 'GOODS'], ['finance', 'CASHFLOW']]) {
+      await act(async () => { screen.root.findByProps({ testID: 'reports-workspace-' + key }).props.onPress(); });
+      expect(screen.root.findByProps({ testID: 'reports-workspace-' + key }).props.accessibilityState.selected).toBe(true);
+      expect(fetchEndOfDayReportApi).toHaveBeenLastCalledWith('admin', expect.objectContaining({ concern }));
+      expect(screen.root.findAllByProps({ testID: 'concern-SALES' })).toHaveLength(0);
     }
+    await act(async () => { screen.root.findByProps({ testID: 'reports-workspace-end-of-day' }).props.onPress(); });
+    expect(screen.root.findAllByProps({ testID: 'concern-SALES' }).length).toBeGreaterThan(0);
     await act(async () => screen.unmount());
   });
 });

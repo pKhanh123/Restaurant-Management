@@ -15,11 +15,12 @@ import { escapeHtml } from '../../lib/pdfExport';
 
 export interface EndOfDayReportScreenProps {
   snapshot?: EndOfDayReportResponse;
+  fixedConcern?: boolean;
   initialFilter?: EndOfDayReportFilter;
   onApply?: (filter: EndOfDayReportFilter) => void;
   onPageChange?: (page: number) => void;
 }
-export const EndOfDayReportScreen = ({ snapshot: suppliedSnapshot, initialFilter, onApply, onPageChange }: EndOfDayReportScreenProps) => {
+export const EndOfDayReportScreen = ({ snapshot: suppliedSnapshot, initialFilter, fixedConcern, onApply, onPageChange }: EndOfDayReportScreenProps) => {
   const { token } = useAuth();
   const { theme } = useTheme(); const { width } = useWindowDimensions(); const compact = width < 1024;
   const [filter, setFilter] = useState<EndOfDayReportFilter>(() => initialFilter ?? { concern: 'SALES', view: 'VERTICAL' });
@@ -126,7 +127,7 @@ export const EndOfDayReportScreen = ({ snapshot: suppliedSnapshot, initialFilter
     {actionError ? <InlineAlert testID="report-action-error" message={actionError} /> : null}
     <View testID="report-layout" style={[styles.layout, { flexDirection: compact ? 'column' : 'row' }]}>
       <View testID="report-filter-rail" style={[styles.rail, { width: compact ? '100%' : 272, backgroundColor: theme.surfaceBase, borderColor: theme.borderSubtle }]}>
-        <EndOfDayReportFilters filter={filter} options={snapshot?.metadata.concern === (filter.concern ?? 'SALES') ? snapshot.filterOptions : {}} onChange={setFilter} onApply={apply} />
+        <EndOfDayReportFilters fixedConcern={fixedConcern} filter={filter} options={snapshot?.metadata.concern === (filter.concern ?? 'SALES') ? snapshot.filterOptions : {}} onChange={setFilter} onApply={apply} />
       </View>
       <Surface level="sunken" style={[styles.viewer, { padding: compact ? spacing.sm : spacing.lg }]}>
         {report.loading ? <View testID="report-loading" style={styles.loading}><ActivityIndicator color={theme.primary} /><Text style={{ color: theme.textPrimary }}>Đang tải báo cáo…</Text></View> : null}

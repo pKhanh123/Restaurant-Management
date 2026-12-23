@@ -116,6 +116,7 @@ describe('atomic order cancellation history', () => {
 
   it.each(['PREPARING', 'READY'] as const)('snapshots order preparation state %s without inventing line-level KDS state', async status => {
     const f = await fixture();
+    await OrdersService.authorizeReservationOrderPayLater(f.order.id, { reason: 'Fixture approved pay after service' }, actorId, 'Cancellation Admin');
     await OrdersService.updateOrderStatus(f.order.id, 'PREPARING');
     if (status === 'READY') await OrdersService.updateOrderStatus(f.order.id, 'READY');
     await OrdersService.voidOrder(f.order.id, { reason: 'Kitchen cancellation' }, actorId);

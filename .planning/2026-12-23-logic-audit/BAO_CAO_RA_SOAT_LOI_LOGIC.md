@@ -1,0 +1,21 @@
+# Rà soát logic sau khi khởi chạy
+
+Ngày: 23/12/2026. Phạm vi: POS/giá bán/voucher, trả hàng, kho, nhân viên và xác thực. Các lỗi dưới đây được xác định bằng luồng code và phép thử nhỏ; chưa chạy giao dịch tái hiện trên database test.
+
+## Trạng thái chạy
+
+- MySQL cục bộ cổng 3307 đã kết nối; tạo riêng `crispy_bite_dev`, áp dụng đủ 36 migration và nạp dữ liệu mẫu. Không thay đổi database demo hoặc CI test.
+- Backend `http://127.0.0.1:4000/health` và frontend `http://127.0.0.1:8081` trả HTTP 200. Đăng nhập API bằng tài khoản dev đã cấu hình và 6 API đọc (hồ sơ, hóa đơn, kho, nhân viên, báo cáo ngày, sổ quỹ) đều trả 200.
+- Typecheck backend/frontend đạt; frontend 92 file/338 test đạt; 7 file/72 test backend không cần database đạt. Chưa chạy suite backend có thao tác dọn bảng hoặc Playwright vì `TEST_DATABASE_URL` chưa trỏ tới database test hoạt động riêng.
+
+## Lỗi và hướng khắc phục
+
+| Ưu tiên | Lỗi logic | Bằng chứng và tình huống | Hướng sửa, test cần thêm |
+|---|---|---|---|
+| P1 | **Tiền hoàn trả hàng có thể vượt tiền khách đã trả** | `backend/src/modules/orders/sales-return.service.ts:108-114` lấy `item.subtotal / quantity` rồi hoàn theo giá món gốc; `backend/src/modules/orders/orders.service.ts:392-394` đã trừ voucher và cộng VAT vào `finalAmount`. Một món 100.000đ, voucher 50%: khách trả 54.000đ nhưng trả toàn bộ được tính hoàn 100.000đ. Test hiện có tại `backend/test/orders/sales-return.api.spec.ts:35-57` còn kỳ vọng hoàn 50.000đ cho nửa hóa đơn 108.000đ, chưa đối soát giá đã thanh toán. | Chốt chính sách phân bổ giảm giá, thuế và phí theo dòng; giới hạn tổng hoàn lũy kế không vượt phần đã thu. Thêm test trả một phần/toàn bộ có voucher, VAT, nhiều lần trả và các phương thức thanh toán. |
+| P1 | **Voucher tính trước bảng giá thực bán** | `backend/src/modules/orders/orders.service.ts:384-395` xác thực voucher từ `basePrice`; tới `:443-475` mới thay giá bằng bảng giá/giá nhóm khách, rồi giữ nguyên `voucherDiscount`. Ví dụ món gốc 100.000đ, bảng giá 80.000đ, voucher 10% vẫn trừ 10.000đ thay vì 8.000đ; điều kiện đơn tối thiểu cũng có thể bị áp sai. | Tính giá hiệu lực trước, sau đó kiểm tra và tính lại voucher trong cùng transaction trước khi ghi đơn; test tổ hợp bảng giá thường/nhóm khách với voucher phần trăm, giảm cố định và ngưỡng đơn tối thiểu. |
+| P1 | **Nhân viên nghỉ việc vẫn có thể dùng tài khoản liên kết** | `backend/src/modules/employees/employees.service.ts:230-284` chỉ đổi `Employee.status`; `backend/src/modules/auth/auth.service.ts:44-79` đăng nhập chỉ kiểm tra `User`, còn `backend/src/middlewares/authenticate.ts:25-57` tin vai trò đã lưu trong JWT. Thử middleware bằng JWT hợp lệ của ID không còn trong DB vẫn nhận vai trò `ADMIN` (không kiểm tra DB). | Định nghĩa quy tắc khóa tài khoản khi nhân viên nghỉ; kiểm tra trạng thái user/nhân viên hoặc phiên bản phiên trên request, và vô hiệu hóa token cũ. Test đăng nhập và truy cập sau khi nghỉ/đổi vai trò. |
+| P2 | **Trả hàng hoàn kho theo công thức mới** | Khi thanh toán, `backend/src/modules/inventory/inventory.service.ts:649-678` trừ kho theo BOM tại thời điểm đó; khi trả, `backend/src/modules/orders/sales-return.service.ts:128-137` đọc lại `MenuItemIngredient` hiện tại. Nếu công thức đổi từ 100g lên 120g sau lúc bán, trả 1 phần sẽ nhập lại 120g dù trước đó chỉ trừ 100g. | Ghi snapshot tiêu hao theo dòng bán hoặc đối chiếu giao dịch trừ kho gốc để hoàn đúng lượng; xác định trường hợp nguyên liệu đã chế biến không được nhập lại. Test sửa BOM giữa lúc bán và trả hàng. |
+| P2 | **Cập nhật từng trường của voucher bỏ qua ràng buộc tổng thể** | `backend/src/modules/vouchers/vouchers.schemas.ts:61-87` kiểm tra tỷ lệ ≤100% và thứ tự ngày chỉ trên các trường gửi trong lần PATCH. Phép thử `updateVoucherSchema.safeParse({ discountType: 'PERCENTAGE' })` và cập nhật riêng `startDate` đều được chấp nhận; bản ghi hiện có có thể trở thành phần trăm >100 hoặc ngày bắt đầu sau ngày kết thúc. | Ghép PATCH với bản ghi hiện tại rồi kiểm tra toàn bộ trước khi lưu; test đổi loại giảm giá và sửa từng đầu mốc thời gian. |
+
+**Ưu tiên xử lý:** chốt quy tắc hoàn tiền và kiểm thử P1 trước, vì chúng ảnh hưởng trực tiếp tiền thu/chi và quyền truy cập. Các phép thử backend cần chạy trên database `_test` tách biệt; không dùng `crispy_bite_dev` để chạy suite có dọn bảng.

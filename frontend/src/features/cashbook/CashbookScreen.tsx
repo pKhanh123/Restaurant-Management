@@ -14,6 +14,7 @@ import {
 import { getCashbookSummaryCards, getVoucherRelationshipLabel, getVoucherSourceTypeLabel, getVoucherStatusLabel, formatVnd } from './cashbookViewModel';
 import { ManualVoucherIdempotency } from './manualVoucherIdempotency';
 import { printCashVoucher } from './cashbookPrint';
+import { cashVoucherDraftErrors } from './cashVoucherDraftValidation';
 
 const keyStore = new ManualVoucherIdempotency();
 const dateInput = () => {
@@ -59,10 +60,10 @@ export const CashbookScreen: React.FC = () => {
   useEffect(() => { void reload(); }, [reload, cashbookRevision, refreshIndex]);
 
   const summary = useMemo(() => result ? getCashbookSummaryCards(result.balanceSummary, result.filteredSummary) : [], [result]);
-  const activeAccounts = settings?.accounts.filter(account => account.isActive) ?? [];
+  const activeAccounts = useMemo(() => settings?.accounts.filter(account => account.isActive) ?? [], [settings]);
   const categoriesFor = (direction: CashbookDirection) => settings?.categories.filter(category => category.isActive && !category.isSystem && category.direction === direction) ?? [];
 
-  const submitVoucher = async (input: ManualCashVoucherInput) => {
+  const submitVoucher = async (input: ManualCashVoucherInput): Promise<string | null> => {
     const key = keyStore.get(input);
     setSaving(true); setError('');
     try {
@@ -70,7 +71,12 @@ export const CashbookScreen: React.FC = () => {
       keyStore.complete(key);
       setComposerOpen(false);
       setRefreshIndex(value => value + 1);
-    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Không lưu được phiếu. Có thể thử lại an toàn.'); }
+      return null;
+    } catch (reason) {
+      const message = reason instanceof Error ? reason.message : 'Không lưu được phiếu. Có thể thử lại an toàn.';
+      setError(message);
+      return message;
+    }
     finally { setSaving(false); }
   };
 
@@ -142,15 +148,15 @@ export const CashbookScreen: React.FC = () => {
           <View style={styles.tableHeading}><Text style={[styles.sectionTitle, { color: theme.textPrimary }]}>Chứng từ</Text><Text style={[styles.subtle, { color: theme.textSecondary }]}>{result?.filteredSummary.rowCount ?? 0} dòng phù hợp</Text></View>
           {loading ? <ActivityIndicator color={theme.primary} style={styles.loading} /> : result?.items.length ? result.items.map(voucher => {
             const relationship = getVoucherRelationshipLabel(voucher);
-            return <Pressable key={voucher.id} onPress={() => setSelected(voucher)} style={({ pressed }) => [styles.row, { borderTopColor: theme.borderSubtle, backgroundColor: pressed ? theme.interactiveQuiet : 'transparent' }]}>
-              <View style={styles.rowMain}>
+            return <Pressable key={voucher.id} accessibilityRole="button" testID={"cashbook-voucher-" + voucher.id} onPress={() => setSelected(voucher)} style={({ pressed }) => [styles.row, compact && styles.rowCompact, { borderTopColor: theme.borderSubtle, backgroundColor: pressed ? theme.interactiveQuiet : 'transparent' }]}>
+              <View testID="cashbook-voucher-main" style={[styles.rowMain, compact && styles.rowMainCompact]}>
                 <View style={styles.rowTitleLine}><Text style={[styles.code, { color: theme.textPrimary }]}>{voucher.code}</Text><Text style={[styles.status, { color: voucher.status === 'POSTED' ? theme.success : theme.textSecondary }]}>{getVoucherStatusLabel(voucher.status)}</Text></View>
                 <Text style={[styles.subtle, { color: theme.textSecondary }]}>{new Date(voucher.occurredAt).toLocaleString('vi-VN')} · {voucher.account?.name ?? `Quỹ #${voucher.accountId}`} · {voucher.category?.name ?? `Danh mục #${voucher.categoryId}`}</Text>
                 {voucher.counterpartyName ? <Text style={[styles.subtle, { color: theme.textSecondary }]}>{voucher.counterpartyName}</Text> : null}
                 {voucher.sourceCode || voucher.sourceInvoiceNumber ? <Text style={[styles.subtle, { color: theme.textSecondary }]}>{getVoucherSourceTypeLabel(voucher.sourceType)} · {voucher.sourceCode ?? 'Chưa có mã nguồn'}{voucher.sourceInvoiceNumber ? ` · HĐ ${voucher.sourceInvoiceNumber}` : ''}</Text> : null}
                 {relationship ? <Text style={[styles.relationship, { color: theme.secondary }]}>{relationship}</Text> : null}
               </View>
-              <Text style={[styles.amount, { color: voucher.direction === 'RECEIPT' ? theme.success : theme.danger }]}>{voucher.direction === 'RECEIPT' ? '+' : '−'}{formatVnd(voucher.amount)}</Text>
+              <Text testID="cashbook-voucher-amount" style={[styles.amount, compact && styles.amountCompact, { color: voucher.direction === 'RECEIPT' ? theme.success : theme.danger }]}>{voucher.direction === 'RECEIPT' ? '+' : '−'}{formatVnd(voucher.amount)}</Text>
             </Pressable>;
           }) : <EmptyState title="Chưa có chứng từ" description="Phiếu thu, phiếu chi và các giao dịch tự động sẽ xuất hiện tại đây." />}
           {result && <View style={[styles.pagination, { borderTopColor: theme.borderSubtle }]}>
@@ -183,9 +189,9 @@ export const CashbookScreen: React.FC = () => {
           finally { setSaving(false); }
         }} />
       <Modal visible={Boolean(selected)} transparent animationType="fade" onRequestClose={() => setSelected(null)}>
-        <View style={styles.overlay}><Surface style={styles.dialog}>
+        <View style={styles.overlay}><ScrollView style={styles.voucherScroll} contentContainerStyle={styles.modalScroll}><Surface style={styles.dialog}>
           {selected && <>
-            <View style={styles.dialogHeading}><Text style={[styles.sectionTitle, { color: theme.textPrimary }]}>{selected.code}</Text><Pressable onPress={() => setSelected(null)} accessibilityLabel="Đóng"><X color={theme.textPrimary} /></Pressable></View>
+            <View style={styles.dialogHeading}><Text style={[styles.sectionTitle, styles.dialogTitle, { color: theme.textPrimary }]}>{selected.code}</Text><Pressable accessibilityRole="button" accessibilityLabel="Đóng chi tiết phiếu" style={styles.dialogClose} onPress={() => setSelected(null)}><X color={theme.textPrimary} /></Pressable></View>
             <Text style={[styles.detailAmount, { color: selected.direction === 'RECEIPT' ? theme.success : theme.danger }]}>{formatVnd(selected.amount)}</Text>
             <DetailLine label="Trạng thái" value={getVoucherStatusLabel(selected.status)} />
             <DetailLine label="Ngày ghi nhận" value={new Date(selected.occurredAt).toLocaleString('vi-VN')} />
@@ -202,19 +208,19 @@ export const CashbookScreen: React.FC = () => {
             {isAdmin && selected.status === 'POSTED' && !selected.reversal && !selected.reversalOf && <Button label="Hủy và tạo bút toán đảo" variant="danger" onPress={() => void cancelVoucher(selected)} loading={saving} />}
             <Button label="Đóng" variant="quiet" onPress={() => setSelected(null)} />
           </>}
-        </Surface></View>
+        </Surface></ScrollView></View>
       </Modal>
     </View>
   );
 };
 
-const Choice: React.FC<{ label: string; value: string; options: string[]; onSelect: (value: string) => void }> = ({ label, value, options, onSelect }) => {
+const Choice: React.FC<{ label: string; value: string; options: string[]; onSelect: (value: string) => void; inline?: boolean }> = ({ label, value, options, onSelect, inline = false }) => {
   const { theme } = useTheme();
   const [open, setOpen] = useState(false);
-  return <View style={styles.choice}><Text style={[styles.fieldLabel, { color: theme.textPrimary }]}>{label}</Text><Pressable accessibilityRole="button" onPress={() => setOpen(value => !value)} style={[styles.choiceButton, { backgroundColor: theme.surfaceBase, borderColor: theme.borderSubtle }]}><Text style={{ color: theme.textPrimary }}>{value === 'RECEIPT' ? 'Phiếu thu' : value === 'PAYMENT' ? 'Phiếu chi' : value}</Text></Pressable>{open && <View style={[styles.options, { backgroundColor: theme.surfaceRaised, borderColor: theme.borderSubtle }]}>{options.map(option => <Text key={option} onPress={() => { onSelect(option); setOpen(false); }} style={[styles.option, { color: theme.textPrimary }]}>{option === 'RECEIPT' ? 'Phiếu thu' : option === 'PAYMENT' ? 'Phiếu chi' : option}</Text>)}</View>}</View>;
+  return <View style={[styles.choice, inline ? styles.inlineChoice : styles.filterChoice]}><Text style={[styles.fieldLabel, { color: theme.textPrimary }]}>{label}</Text><Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setOpen(value => !value)} style={[styles.choiceButton, { backgroundColor: theme.surfaceBase, borderColor: theme.borderSubtle }]}><Text style={{ color: theme.textPrimary }}>{value === 'RECEIPT' ? 'Phiếu thu' : value === 'PAYMENT' ? 'Phiếu chi' : value}</Text></Pressable>{open && <View style={[styles.options, inline && styles.inlineOptions, { backgroundColor: theme.surfaceRaised, borderColor: theme.borderSubtle }]}>{options.map(option => <Pressable key={option} accessibilityRole="button" onPress={() => { onSelect(option); setOpen(false); }} style={styles.option}><Text style={{ color: theme.textPrimary }}>{option === 'RECEIPT' ? 'Phiếu thu' : option === 'PAYMENT' ? 'Phiếu chi' : option}</Text></Pressable>)}</View>}</View>;
 };
 
-const VoucherComposer: React.FC<{ visible: boolean; saving: boolean; accounts: CashbookSettingsDto['accounts']; categoriesFor: (direction: CashbookDirection) => CashbookSettingsDto['categories']; isAdmin: boolean; token: string | null; onClose: () => void; onSubmit: (input: ManualCashVoucherInput) => void }> = ({ visible, saving, accounts, categoriesFor, isAdmin, token, onClose, onSubmit }) => {
+const VoucherComposer: React.FC<{ visible: boolean; saving: boolean; accounts: CashbookSettingsDto['accounts']; categoriesFor: (direction: CashbookDirection) => CashbookSettingsDto['categories']; isAdmin: boolean; token: string | null; onClose: () => void; onSubmit: (input: ManualCashVoucherInput) => Promise<string | null> }> = ({ visible, saving, accounts, categoriesFor, isAdmin, token, onClose, onSubmit }) => {
   const { theme } = useTheme();
   const [direction, setDirection] = useState<CashbookDirection>('RECEIPT');
   const [amount, setAmount] = useState('');
@@ -229,10 +235,12 @@ const VoucherComposer: React.FC<{ visible: boolean; saving: boolean; accounts: C
   const [occurredAt, setOccurredAt] = useState(dateInput());
   const [occurrenceTimeEdited, setOccurrenceTimeEdited] = useState(false);
   const [reason, setReason] = useState('');
+  const [attempted, setAttempted] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const categories = categoriesFor(direction);
   const paymentAccountType = paymentMethod === 'CASH' ? 'CASH' : paymentMethod === 'E_WALLET' ? 'E_WALLET' : 'BANK';
   const compatibleAccounts = accounts.filter(account => account.type === paymentAccountType);
-  useEffect(() => { if (!visible) return; setAmount(''); setCounterpartyName(''); setCounterpartyType(null); setCounterpartyId(null); setCounterpartyMatches([]); setNote(''); setCategoryId(null); setOccurredAt(dateInput()); setOccurrenceTimeEdited(false); setReason(''); setAccountId(accounts.find(item => item.isDefault)?.id ?? accounts[0]?.id ?? null); }, [visible, accounts]);
+  useEffect(() => { if (!visible) return; setAmount(''); setCounterpartyName(''); setCounterpartyType(null); setCounterpartyId(null); setCounterpartyMatches([]); setNote(''); setCategoryId(null); setOccurredAt(dateInput()); setOccurrenceTimeEdited(false); setReason(''); setAttempted(false); setSubmitError(null); setAccountId(accounts.find(item => item.isDefault)?.id ?? accounts[0]?.id ?? null); }, [visible, accounts]);
   useEffect(() => {
     if (!visible || compatibleAccounts.some(account => account.id === accountId)) return;
     setAccountId(compatibleAccounts.find(account => account.isDefault)?.id ?? compatibleAccounts[0]?.id ?? null);
@@ -243,20 +251,31 @@ const VoucherComposer: React.FC<{ visible: boolean; saving: boolean; accounts: C
     const timer = setTimeout(() => { void fetchCashbookCounterpartiesApi(token, counterpartyName, 1, 20).then(result => { if (active) setCounterpartyMatches(result.items); }).catch(() => { if (active) setCounterpartyMatches([]); }); }, 180);
     return () => { active = false; clearTimeout(timer); };
   }, [counterpartyId, counterpartyName, token, visible]);
+  const draftErrors = cashVoucherDraftErrors({ amount, accountId, categoryId, categoryCount: categories.length, direction, isAdmin, occurredAt, occurrenceTimeEdited, reason });
+  const handleSubmit = async () => {
+    setAttempted(true);
+    setSubmitError(null);
+    if (draftErrors.length || saving) return;
+    const result = await onSubmit({ direction, amount: Number(amount), accountId: accountId!, categoryId: categoryId!, paymentMethod, counterpartyType, counterpartyId, counterpartyName: counterpartyName.trim() || null, note: note.trim() || null, ...(isAdmin && occurrenceTimeEdited ? { occurredAt: new Date(occurredAt).toISOString(), reason: reason.trim() || undefined } : {}) });
+    if (result) setSubmitError(result);
+  };
   return <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-    <View style={styles.overlay}><ScrollView contentContainerStyle={styles.modalScroll}><Surface style={styles.dialog}>
-      <View style={styles.dialogHeading}><Text style={[styles.sectionTitle, { color: theme.textPrimary }]}>Lập phiếu thu / chi</Text><Pressable onPress={onClose}><X color={theme.textPrimary} /></Pressable></View>
-      <Choice label="Loại phiếu" value={direction} options={['RECEIPT', 'PAYMENT']} onSelect={value => { setDirection(value as CashbookDirection); setCategoryId(null); }} />
+    <View style={styles.overlay}><ScrollView style={styles.voucherScroll} contentContainerStyle={styles.modalScroll} keyboardShouldPersistTaps="handled"><Surface style={styles.dialog}>
+      <View style={styles.dialogHeading}><Text style={[styles.sectionTitle, styles.dialogTitle, { color: theme.textPrimary }]}>Lập phiếu thu / chi</Text><Pressable accessibilityRole="button" accessibilityLabel="Đóng biểu mẫu" style={styles.dialogClose} onPress={onClose}><X color={theme.textPrimary} /></Pressable></View>
+      <Choice inline label="Loại phiếu" value={direction} options={['RECEIPT', 'PAYMENT']} onSelect={value => { setDirection(value as CashbookDirection); setCategoryId(null); }} />
       <Field label="Số tiền (VND)" value={amount} onChangeText={setAmount} keyboardType="numeric" placeholder="Nhập số tiền thực thu / chi" />
-      <Choice label="Tài khoản quỹ" value={compatibleAccounts.find(item => item.id === accountId)?.name ?? 'Chọn tài khoản phù hợp'} options={compatibleAccounts.map(item => item.name)} onSelect={value => setAccountId(compatibleAccounts.find(item => item.name === value)?.id ?? null)} />
-      <Choice label="Danh mục" value={categories.find(item => item.id === categoryId)?.name ?? 'Chọn danh mục'} options={categories.map(item => item.name)} onSelect={value => setCategoryId(categories.find(item => item.name === value)?.id ?? null)} />
-      <Choice label="Phương thức" value={paymentMethod ? paymentMethodLabels[paymentMethod] : 'Chưa chọn'} options={Object.values(paymentMethodLabels)} onSelect={value => setPaymentMethod((Object.keys(paymentMethodLabels) as Array<keyof typeof paymentMethodLabels>).find(method => paymentMethodLabels[method] === value))} />
+      <Choice inline label="Tài khoản quỹ" value={compatibleAccounts.find(item => item.id === accountId)?.name ?? 'Chọn tài khoản phù hợp'} options={compatibleAccounts.map(item => item.name)} onSelect={value => setAccountId(compatibleAccounts.find(item => item.name === value)?.id ?? null)} />
+      <Choice inline label="Danh mục" value={categories.find(item => item.id === categoryId)?.name ?? 'Chọn danh mục'} options={categories.map(item => item.name)} onSelect={value => setCategoryId(categories.find(item => item.name === value)?.id ?? null)} />
+      {categories.length === 0 && <Text style={[styles.subtle, { color: theme.danger }]}>Chưa có danh mục phiếu {direction === 'PAYMENT' ? 'chi' : 'thu'} đang hoạt động. Nhờ quản trị viên tạo danh mục trong Cấu hình Sổ quỹ.</Text>}
+      <Choice inline label="Phương thức" value={paymentMethod ? paymentMethodLabels[paymentMethod] : 'Chưa chọn'} options={Object.values(paymentMethodLabels)} onSelect={value => setPaymentMethod((Object.keys(paymentMethodLabels) as Array<keyof typeof paymentMethodLabels>).find(method => paymentMethodLabels[method] === value))} />
       <Field label="Người nộp / nhận" value={counterpartyName} onChangeText={value => { setCounterpartyName(value); setCounterpartyId(null); setCounterpartyType(null); }} placeholder="Tìm tên, số điện thoại hoặc nhập mới" />
       {!!counterpartyMatches.length && <View style={[styles.counterpartyMatches, { backgroundColor: theme.surfaceRaised, borderColor: theme.borderSubtle }]}>{counterpartyMatches.map(match => <Pressable key={`${match.type}-${match.id}`} onPress={() => { setCounterpartyName(match.name); setCounterpartyId(match.id); setCounterpartyType(match.type); setCounterpartyMatches([]); }} style={[styles.counterpartyOption, { borderBottomColor: theme.borderSubtle }]}><Text style={{ color: theme.textPrimary, fontFamily: typography.families.bodySemibold }}>{match.name}</Text><Text style={[styles.subtle, { color: theme.textSecondary }]}>{match.phone || match.type}</Text></Pressable>)}</View>}
       <Field label="Nội dung" value={note} onChangeText={setNote} placeholder="Diễn giải nghiệp vụ" />
-      {isAdmin && <><Field label="Thời điểm phát sinh" webType="datetime-local" value={occurredAt} onChangeText={value => { setOccurredAt(value); setOccurrenceTimeEdited(true); }} placeholder="YYYY-MM-DDTHH:mm" /><Field label="Lý do ghi nhận" value={reason} onChangeText={setReason} placeholder="Bắt buộc khi ghi lùi thời điểm" /></>}
+      {isAdmin && <><Field label="Thời điểm phát sinh" webType="datetime-local" style={styles.voucherDateInput} value={occurredAt} onChangeText={value => { setOccurredAt(value); setOccurrenceTimeEdited(true); }} placeholder="YYYY-MM-DDTHH:mm" /><Field label="Lý do ghi nhận" value={reason} onChangeText={setReason} placeholder="Bắt buộc khi ghi lùi thời điểm" /></>}
       <Text style={[styles.subtle, { color: theme.textSecondary }]}>Phiếu chỉ được ghi nhận sau khi máy chủ xác nhận; thử lại cùng nội dung sẽ không tạo trùng.</Text>
-      <View style={styles.actions}><Button label="Đóng" variant="quiet" onPress={onClose} /><Button label="Ghi sổ" loading={saving} disabled={!Number(amount) || !accountId || !categoryId || (isAdmin && (!occurredAt || Number.isNaN(new Date(occurredAt).getTime()) || (occurrenceTimeEdited && new Date(occurredAt).getTime() < Date.now() && reason.trim().length < 3)))} onPress={() => onSubmit({ direction, amount: Number(amount), accountId: accountId!, categoryId: categoryId!, paymentMethod, counterpartyType, counterpartyId, counterpartyName: counterpartyName.trim() || null, note: note.trim() || null, ...(isAdmin && occurrenceTimeEdited ? { occurredAt: new Date(occurredAt).toISOString(), reason: reason.trim() || undefined } : {}) })} /></View>
+      {attempted && draftErrors.length > 0 && <Text testID="cashbook-voucher-validation" accessibilityRole="alert" style={[styles.subtle, { color: theme.danger }]}>{draftErrors.join('\n')}</Text>}
+      {submitError && <InlineAlert message={submitError} />}
+      <View style={styles.actions}><Button label="Đóng" variant="quiet" onPress={onClose} /><Button label="Ghi sổ" loading={saving} onPress={() => void handleSubmit()} /></View>
     </Surface></ScrollView></View>
   </Modal>;
 };
@@ -322,7 +341,8 @@ const styles = StyleSheet.create({
   page: { flex: 1 }, content: { gap: spacing.lg, padding: spacing.lg, paddingBottom: spacing.xxl }, actions: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   notice: { gap: spacing.sm, padding: spacing.lg }, noticeTitle: { fontFamily: typography.families.bodySemibold, fontSize: typography.sizes.md }, subtle: { fontFamily: typography.families.body, fontSize: typography.sizes.sm, lineHeight: typography.lineHeights.sm },
   summaryGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md }, summaryGridCompact: { gap: spacing.sm }, summaryCard: { flexBasis: 210, flexGrow: 1, gap: spacing.xs, minWidth: 145, padding: spacing.md }, balanceCard: { borderLeftWidth: 4 }, cardLabel: { fontFamily: typography.families.bodyMedium, fontSize: typography.sizes.sm }, cardAmount: { fontFamily: typography.families.operationalBold, fontSize: typography.sizes.xxl, fontVariant: [...typography.numeric.fontVariant] },
-  filterPanel: { gap: spacing.md, padding: spacing.md }, filterRow: { alignItems: 'flex-end', flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md }, filterColumn: { alignItems: 'stretch', flexDirection: 'column' }, choice: { flex: 1, gap: spacing.xs, minWidth: 140, position: 'relative' }, fieldLabel: { fontFamily: typography.families.bodySemibold, fontSize: typography.sizes.sm }, choiceButton: { borderRadius: radii.md, borderWidth: 1, justifyContent: 'center', minHeight: 44, paddingHorizontal: spacing.md }, options: { borderRadius: radii.md, borderWidth: 1, elevation: 5, position: 'absolute', top: 66, width: '100%', zIndex: 30 }, option: { paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
-  tableSurface: { overflow: 'hidden' }, tableHeading: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', padding: spacing.md }, sectionTitle: { fontFamily: typography.families.operationalBold, fontSize: typography.sizes.lg }, row: { alignItems: 'center', borderTopWidth: 1, flexDirection: 'row', gap: spacing.md, justifyContent: 'space-between', padding: spacing.md }, rowMain: { flex: 1, gap: 3, minWidth: 0 }, rowTitleLine: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs }, code: { fontFamily: typography.families.bodySemibold, fontSize: typography.sizes.md }, status: { fontFamily: typography.families.bodyMedium, fontSize: typography.sizes.xs }, relationship: { fontFamily: typography.families.bodySemibold, fontSize: typography.sizes.xs }, amount: { fontFamily: typography.families.operationalBold, fontSize: typography.sizes.md }, pagination: { alignItems: 'center', borderTopWidth: 1, flexDirection: 'row', justifyContent: 'center', gap: spacing.md, padding: spacing.md }, loading: { padding: spacing.xl },
+  filterPanel: { gap: spacing.md, padding: spacing.md }, filterRow: { alignItems: 'flex-end', flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md }, filterColumn: { alignItems: 'stretch', flexDirection: 'column' }, choice: { gap: spacing.xs, position: 'relative' }, filterChoice: { flex: 1, minWidth: 140 }, fieldLabel: { fontFamily: typography.families.bodySemibold, fontSize: typography.sizes.sm }, choiceButton: { borderRadius: radii.md, borderWidth: 1, justifyContent: 'center', minHeight: 44, paddingHorizontal: spacing.md }, options: { borderRadius: radii.md, borderWidth: 1, elevation: 5, position: 'absolute', top: 66, width: '100%', zIndex: 30 }, option: { paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
+  tableSurface: { overflow: 'hidden' }, tableHeading: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', padding: spacing.md }, sectionTitle: { fontFamily: typography.families.operationalBold, fontSize: typography.sizes.lg }, row: { alignItems: 'center', borderTopWidth: 1, flexDirection: 'row', gap: spacing.md, justifyContent: 'space-between', padding: spacing.md }, rowCompact: { alignItems: 'stretch', flexDirection: 'column', gap: spacing.xs }, rowMain: { flex: 1, gap: 3, minWidth: 0 }, rowMainCompact: { flexGrow: 0, width: '100%' }, rowTitleLine: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs }, code: { flexShrink: 1, minWidth: 0, fontFamily: typography.families.bodySemibold, fontSize: typography.sizes.md }, status: { fontFamily: typography.families.bodyMedium, fontSize: typography.sizes.xs }, relationship: { fontFamily: typography.families.bodySemibold, fontSize: typography.sizes.xs }, amount: { flexShrink: 0, textAlign: 'right', fontFamily: typography.families.operationalBold, fontSize: typography.sizes.md, fontVariant: [...typography.numeric.fontVariant] }, amountCompact: { alignSelf: 'stretch' }, pagination: { alignItems: 'center', borderTopWidth: 1, flexDirection: 'row', justifyContent: 'center', gap: spacing.md, padding: spacing.md }, loading: { padding: spacing.xl },
+  inlineChoice: { alignSelf: 'stretch', flexShrink: 0, minWidth: 0 }, inlineOptions: { elevation: 0, position: 'relative', top: 0, zIndex: 0 }, voucherScroll: { alignSelf: 'stretch', width: '100%' }, voucherDateInput: { minWidth: 0, width: '100%' }, dialogTitle: { flex: 1, minWidth: 0 }, dialogClose: { alignItems: 'center', flexShrink: 0, justifyContent: 'center', minHeight: spacing.touchTargetMobile, minWidth: spacing.touchTargetMobile },
   overlay: { alignItems: 'center', backgroundColor: 'rgba(19, 18, 17, 0.48)', flex: 1, justifyContent: 'center', padding: spacing.md }, modalScroll: { flexGrow: 1, justifyContent: 'center', width: '100%' }, dialog: { alignSelf: 'center', gap: spacing.md, maxWidth: 620, padding: spacing.lg, width: '100%' }, dialogHeading: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' }, detailAmount: { fontFamily: typography.families.operationalBold, fontSize: typography.sizes.xxl }, detailLine: { borderBottomWidth: StyleSheet.hairlineWidth, gap: 2, paddingVertical: spacing.sm }, detailValue: { fontFamily: typography.families.bodySemibold, fontSize: typography.sizes.md }, accountCreatePanel: { borderRadius: radii.md, borderWidth: 1, gap: spacing.md, padding: spacing.md }, defaultToggle: { paddingVertical: spacing.xs }, counterpartyMatches: { borderRadius: radii.md, borderWidth: 1, overflow: 'hidden' }, counterpartyOption: { borderBottomWidth: StyleSheet.hairlineWidth, gap: 2, padding: spacing.sm }
 });

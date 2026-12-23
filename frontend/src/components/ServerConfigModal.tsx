@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import {
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   View,
   Text,
   StyleSheet,
@@ -88,7 +90,7 @@ export const ServerConfigModal: React.FC<ServerConfigModalProps> = ({ visible, o
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <View style={styles.backdrop}>
+      <KeyboardAvoidingView style={styles.backdrop} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <Surface
           level="raised"
           style={[styles.container, isDesktop ? styles.containerDesktop : styles.containerMobile]}
@@ -99,7 +101,7 @@ export const ServerConfigModal: React.FC<ServerConfigModalProps> = ({ visible, o
               <View style={[styles.iconBadge, { backgroundColor: theme.surfaceSunken }]}>
                 <AppIcon icon={Wifi} size={20} color={theme.interactivePrimary} />
               </View>
-              <View>
+              <View style={styles.headerCopy}>
                 <Text style={[styles.title, { color: theme.textPrimary }]}>
                   Kết nối Máy chủ (Wi-Fi)
                 </Text>
@@ -121,7 +123,7 @@ export const ServerConfigModal: React.FC<ServerConfigModalProps> = ({ visible, o
             </Pressable>
           </View>
 
-          <ScrollView style={styles.body} contentContainerStyle={styles.bodyContent}>
+          <ScrollView style={styles.body} contentContainerStyle={styles.bodyContent} keyboardShouldPersistTaps="handled">
             {/* Status Card */}
             <View
               style={[
@@ -311,7 +313,7 @@ export const ServerConfigModal: React.FC<ServerConfigModalProps> = ({ visible, o
             </View>
           </View>
         </Surface>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 };
@@ -345,11 +347,16 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1
   },
   headerTitleRow: {
+    flex: 1,
+    minWidth: 0,
+    marginRight: spacing.sm,
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.md
   },
+  headerCopy: { flex: 1, minWidth: 0 },
   iconBadge: {
+    flexShrink: 0,
     width: 38,
     height: 38,
     borderRadius: radii.pill,
@@ -365,6 +372,7 @@ const styles = StyleSheet.create({
     marginTop: 2
   },
   closeButton: {
+    flexShrink: 0,
     width: 36,
     height: 36,
     borderRadius: radii.pill,
@@ -372,6 +380,8 @@ const styles = StyleSheet.create({
     alignItems: 'center'
   },
   body: {
+    flexShrink: 1,
+    minHeight: 0,
     flexGrow: 1
   },
   bodyContent: {

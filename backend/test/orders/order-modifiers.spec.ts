@@ -66,6 +66,7 @@ describe('OrdersService modifier validation', () => {
         order: {
           create: async ({ data }: { data: Record<string, unknown> }) => ({ id: 42, ...data })
         },
+        menuItemIngredient: { findMany: vi.fn().mockResolvedValue([]) },
         diningTable: { update: vi.fn() }
       };
       return callback(tx);

@@ -44,8 +44,8 @@ export class OrdersController {
         throw ApiError.forbidden('Khách chỉ được tạo đơn tại bàn qua mã QR');
       }
       const createdByUserId = req.user?.id;
-      if (input.payLaterOverride && (!req.user || !['CASHIER', 'ADMIN'].includes(req.user.role))) {
-        throw ApiError.forbidden('Chỉ thu ngân hoặc quản trị viên được cho phép order trả sau');
+      if (input.payLaterOverride && req.user?.role !== 'ADMIN') {
+        throw ApiError.forbidden('Chỉ quản trị viên được duyệt trả sau');
       }
       if (input.orderType === 'DELIVERY' && (!req.user || !['CASHIER', 'ADMIN'].includes(req.user.role))) {
         throw ApiError.forbidden('Chỉ thu ngân hoặc quản trị viên được tạo đơn giao hàng');

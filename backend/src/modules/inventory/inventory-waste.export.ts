@@ -5,6 +5,7 @@ export const inventoryWasteExportHeaders = [
   'Thời gian',
   'Người tạo',
   'Tổng giá trị hủy',
+  'Nguyên nhân',
   'Ghi chú',
   'Trạng thái'
 ] as const;
@@ -14,6 +15,7 @@ export type InventoryWasteExportRow = {
   wastedAt: Date;
   creatorName: string;
   totalValue: number;
+  reasonCode: string;
   note: string;
   status: string;
 };
@@ -24,6 +26,7 @@ function rowValues(row: InventoryWasteExportRow): Array<string | number> {
     row.wastedAt.toISOString(),
     row.creatorName,
     row.totalValue,
+    row.reasonCode,
     row.note,
     row.status
   ];

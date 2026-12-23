@@ -35,6 +35,7 @@ type MenuCatalogRecord = {
   category: { name: string };
   menuItemIngredients: Array<{
     quantityRequired: number;
+    yieldPercent: number;
     ingredient: { costPerUnit: number };
   }>;
 };
@@ -120,6 +121,7 @@ export class InventoryCatalogService {
               menuItemIngredients: {
                 select: {
                   quantityRequired: true,
+                  yieldPercent: true,
                   ingredient: { select: { costPerUnit: true } }
                 }
               }
@@ -154,6 +156,7 @@ export class InventoryCatalogService {
     const sellableRows: InventoryCatalogRowDto[] = menuItems.map((item) => {
       const costPrice = calculateRecipeCostOrNull(item.menuItemIngredients.map((recipe) => ({
         quantityRequired: recipe.quantityRequired,
+        yieldPercent: recipe.yieldPercent,
         costPerUnit: recipe.ingredient.costPerUnit
       })));
       const stockQuantity = item.trackStock ? item.stockQuantity : null;

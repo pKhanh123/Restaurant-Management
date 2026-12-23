@@ -734,7 +734,7 @@ const options: swaggerJSDoc.Options = {
         get: {
           tags: ['Inventory & BOM'],
           summary: 'Xem định lượng BOM của một món ăn (Quyền ADMIN)',
-          description: 'Trả về danh sách nguyên vật liệu và định lượng tiêu hao cho mỗi suất của món ăn.',
+          description: 'quantityRequired là lượng dùng được mỗi suất; grossQuantity = quantityRequired × 100 / yieldPercent là lượng nguyên liệu thô xuất kho.',
           security: [{ bearerAuth: [] }],
           parameters: [
             { name: 'menuItemId', in: 'path', required: true, schema: { type: 'integer' }, example: 1, description: 'ID của món ăn cần xem BOM' }
@@ -748,10 +748,10 @@ const options: swaggerJSDoc.Options = {
                     data: {
                       menuItemId: 1,
                       menuItemName: 'Gà Rán 2 Miếng',
-                      estimatedCostPerServing: 32500,
+                      totalCost: 32500,
                       ingredients: [
-                        { ingredientId: 1, name: 'Gà Điếc', unit: 'kg', qtyPerServing: 0.3, unitCost: 85000, subtotal: 25500 },
-                        { ingredientId: 5, name: 'Bột Chiên Giòn', unit: 'kg', qtyPerServing: 0.1, unitCost: 70000, subtotal: 7000 }
+                        { ingredientId: 1, name: 'Gà', unit: 'kg', quantityRequired: 0.3, yieldPercent: 100, grossQuantity: 0.3, costPerUnit: 85000, itemCost: 25500 },
+                        { ingredientId: 5, name: 'Bột Chiên Giòn', unit: 'kg', quantityRequired: 0.1, yieldPercent: 100, grossQuantity: 0.1, costPerUnit: 70000, itemCost: 7000 }
                       ]
                     }
                   }
@@ -764,7 +764,7 @@ const options: swaggerJSDoc.Options = {
         put: {
           tags: ['Inventory & BOM'],
           summary: 'Cập nhật định lượng BOM cho món ăn (Quyền ADMIN)',
-          description: 'Thay thế toàn bộ BOM của món ăn. Gửi mảng rỗng để xoá hết định lượng.',
+          description: 'Thay thế toàn bộ BOM. quantityRequired là lượng dùng được; yieldPercent mặc định 100 cho công thức cũ. Hao hụt phát sinh ngoài định mức phải ghi phiếu riêng.',
           security: [{ bearerAuth: [] }],
           parameters: [
             { name: 'menuItemId', in: 'path', required: true, schema: { type: 'integer' }, example: 1 }
@@ -782,13 +782,14 @@ const options: swaggerJSDoc.Options = {
                         type: 'object',
                         properties: {
                           ingredientId: { type: 'integer', example: 1 },
-                          qtyPerServing: { type: 'number', example: 0.3, description: 'Định lượng tiêu hao mỗi suất' }
+                          quantityRequired: { type: 'number', example: 0.3, description: 'Lượng dùng được mỗi suất, theo đơn vị tồn kho' },
+                          yieldPercent: { type: 'number', exclusiveMinimum: 0, maximum: 100, default: 100, example: 80, description: 'Tỷ lệ thu hồi sau sơ chế (%)' }
                         },
-                        required: ['ingredientId', 'qtyPerServing']
+                        required: ['ingredientId', 'quantityRequired']
                       },
                       example: [
-                        { ingredientId: 1, qtyPerServing: 0.3 },
-                        { ingredientId: 5, qtyPerServing: 0.1 }
+                        { ingredientId: 1, quantityRequired: 0.3, yieldPercent: 80 },
+                        { ingredientId: 5, quantityRequired: 0.1, yieldPercent: 100 }
                       ]
                     }
                   },

@@ -31,6 +31,7 @@ import {
 } from 'lucide-react-native';
 import type { LucideIcon } from 'lucide-react-native';
 import { DiningTableDto, OrderDto, OrderStatus, PaymentMethod, TableStatus } from '../../api/contracts';
+import { PayLaterApproval } from '../pos/PayLaterApproval';
 import { useAuth } from '../../contexts/AuthContext';
 import { useRestaurant } from '../../contexts/RestaurantContext';
 import { CashbookAccountChoice } from '../cashbook/CashbookAccountChoice';
@@ -402,6 +403,7 @@ export const TableScreen: React.FC = () => {
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: theme.surfaceCanvas }]}>
+      <ScrollView style={styles.tableWorkspaceScroll}>
       {workspaceTabs}
       <View style={[styles.header, { backgroundColor: theme.surfaceBase, borderBottomColor: theme.borderSubtle }]}>
         <ScreenHeader
@@ -447,7 +449,7 @@ export const TableScreen: React.FC = () => {
           <Text style={[styles.loadingText, { color: theme.textSecondary }]}>Đang tải sơ đồ bàn...</Text>
         </View>
       ) : (
-        <ScrollView contentContainerStyle={styles.gridContainer}>
+        <View style={styles.gridContainer}>
           {filteredTables.length === 0 ? (
             <View style={styles.emptyFilter}>
               <EmptyState title="Không có bàn phù hợp" description="Chọn trạng thái khác để xem các bàn đang vận hành." />
@@ -544,10 +546,11 @@ export const TableScreen: React.FC = () => {
               </Pressable>
             );
           })}
-        </ScrollView>
+        </View>
       )}
+      </ScrollView>
 
-      <Modal visible={isDetailModalOpen} transparent animationType="slide" onRequestClose={closeDetailModal}>
+      <Modal visible={isDetailModalOpen && !isVoidModalOpen && !isTransferModalOpen} transparent animationType="slide" onRequestClose={closeDetailModal}>
         <View style={[styles.modalBackdrop, isNarrow && styles.modalBackdropNarrow, { backgroundColor: theme.overlay }]}>
           <SafeAreaView
             testID="table-detail-modal"
@@ -690,7 +693,7 @@ export const TableScreen: React.FC = () => {
                       <Text style={[styles.orderCode, { color: theme.textPrimary }]}>{activeOrder.code}</Text>
                     </View>
                     <View style={styles.orderIdentityStatus}>
-                      <StatusBadge testID="table-order-workflow-status" tone={orderStatusTones[activeOrder.status]} label={orderWorkflowLabel(activeOrder.status, activeOrder.paymentStatus)} />
+                      <StatusBadge testID="table-order-workflow-status" tone={orderStatusTones[activeOrder.status]} label={orderWorkflowLabel(activeOrder.status, activeOrder.paymentStatus, activeOrder.payLaterAuthorized, activeOrder.orderType !== 'DELIVERY')} />
                       <View style={styles.elapsedRow}>
                         <Clock3 color={theme.textSecondary} size={15} />
                         <Text style={[styles.elapsedText, { color: theme.textSecondary }]}>
@@ -782,6 +785,7 @@ export const TableScreen: React.FC = () => {
                         );
                       })}
                     </View>
+                    <PayLaterApproval key={activeOrder.id} order={activeOrder} disabled={isProcessingPay || !!partialTarget} onApproved={() => { void fetchTables(); }} />
                     <CashbookAccountChoice token={token} paymentMethod={paymentMethod} value={financialAccountId} onChange={setFinancialAccountId} />
                   </View>
                 </View>
@@ -862,7 +866,7 @@ export const TableScreen: React.FC = () => {
 
       <Modal visible={isVoidModalOpen} transparent animationType="fade" onRequestClose={() => setIsVoidModalOpen(false)}>
         <View style={[styles.modalBackdrop, { backgroundColor: theme.overlay }]}>
-          <View style={[styles.voidModal, { backgroundColor: theme.surfaceBase, borderColor: theme.borderSubtle }]}>
+          <ScrollView testID="table-void-scroll" keyboardShouldPersistTaps="handled" style={[styles.voidModal, { backgroundColor: theme.surfaceBase, borderColor: theme.borderSubtle }]} contentContainerStyle={styles.voidModalContent}>
             <View style={styles.voidHeader}>
               <View style={[styles.dangerIcon, { backgroundColor: statusColors.danger.background }]}>
                 <AppIcon icon={Trash2} color={statusColors.danger.text} size={22} />
@@ -876,7 +880,7 @@ export const TableScreen: React.FC = () => {
             </View>
 
             <Surface level="sunken" style={styles.voidOrderSummary}>
-              <View>
+              <View style={styles.voidSummaryCopy}>
                 <Text style={[styles.metaLabel, { color: theme.textSecondary }]}>Đơn cần hủy</Text>
                 <Text style={[styles.voidOrderCode, { color: theme.textPrimary }]}>{activeOrder?.code}</Text>
               </View>
@@ -934,13 +938,13 @@ export const TableScreen: React.FC = () => {
                 />
               </View>
             </View>
-          </View>
+          </ScrollView>
         </View>
       </Modal>
 
       <Modal visible={isTransferModalOpen} transparent animationType="fade" onRequestClose={() => setIsTransferModalOpen(false)}>
         <View style={[styles.modalBackdrop, { backgroundColor: theme.overlay }]}>
-          <View style={[styles.voidModal, { backgroundColor: theme.surfaceBase, borderColor: theme.borderSubtle, maxWidth: 520 }]}>
+          <ScrollView testID="table-transfer-scroll" keyboardShouldPersistTaps="handled" style={[styles.voidModal, { backgroundColor: theme.surfaceBase, borderColor: theme.borderSubtle }]} contentContainerStyle={styles.voidModalContent}>
             <View style={styles.voidHeader}>
               <View style={[styles.dangerIcon, { backgroundColor: theme.interactiveSecondary }]}>
                 <AppIcon icon={ArrowRightLeft} color={theme.primary} size={22} />
@@ -954,7 +958,7 @@ export const TableScreen: React.FC = () => {
             </View>
 
             <Surface level="sunken" style={styles.voidOrderSummary}>
-              <View>
+              <View style={styles.voidSummaryCopy}>
                 <Text style={[styles.metaLabel, { color: theme.textSecondary }]}>Bàn hiện tại</Text>
                 <Text style={[styles.voidOrderCode, { color: theme.textPrimary }]}>
                   Bàn {selectedTable ? formatTableNumber(selectedTable.tableNumber) : ''} ({selectedTable?.orders?.length || 0} đơn)
@@ -1026,7 +1030,7 @@ export const TableScreen: React.FC = () => {
                 />
               </View>
             </View>
-          </View>
+          </ScrollView>
         </View>
       </Modal>
     </SafeAreaView>
@@ -1050,6 +1054,7 @@ const styles = StyleSheet.create({
   filterLabel: { fontFamily: typography.families.bodySemibold, fontSize: typography.sizes.sm },
   centerContainer: { alignItems: 'center', flex: 1, justifyContent: 'center', padding: spacing.xl },
   loadingText: { fontFamily: typography.families.body, fontSize: typography.sizes.sm, marginTop: spacing.md },
+  tableWorkspaceScroll: { flex: 1 },
   gridContainer: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md, padding: spacing.lg },
   emptyFilter: { width: '100%' },
   tableCard: {
@@ -1271,12 +1276,14 @@ const styles = StyleSheet.create({
   voidModal: {
     borderRadius: radii.md,
     borderWidth: 1,
-    gap: spacing.lg,
+    flexGrow: 0,
+    flexShrink: 1,
+    maxHeight: '100%',
     maxWidth: 520,
-    padding: spacing.lg,
     width: '100%',
     ...elevation.modal
   },
+  voidModalContent: { gap: spacing.lg, padding: spacing.lg },
   voidHeader: { alignItems: 'flex-start', flexDirection: 'row', gap: spacing.md },
   dangerIcon: {
     alignItems: 'center',
@@ -1299,9 +1306,12 @@ const styles = StyleSheet.create({
   voidOrderSummary: {
     alignItems: 'center',
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
     justifyContent: 'space-between',
     padding: spacing.md
   },
+  voidSummaryCopy: { flexGrow: 1, flexShrink: 1, minWidth: 0 },
   voidOrderCode: { fontFamily: typography.families.operationalBold, fontSize: typography.sizes.lg },
   voidOrderAmount: {
     fontFamily: typography.families.operationalBold,

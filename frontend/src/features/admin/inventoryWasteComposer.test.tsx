@@ -97,6 +97,7 @@ describe('inventory waste composer', () => {
       id: 7,
       wasteCode: 'XH000007',
       status: 'DRAFT' as const,
+      reasonCode: 'SPOILAGE' as const,
       wastedAt: '2026-09-22T05:00:00.000Z',
       completedAt: null,
       note: 'Hàng hỏng',
@@ -146,6 +147,7 @@ describe('inventory waste composer', () => {
 
     expect(saveInventoryWasteDraftApi).toHaveBeenCalledWith('token', 7, {
       note: 'Hàng hỏng',
+      reasonCode: 'SPOILAGE',
       lines: [{ ingredientId: 2, quantity: 2 }]
     });
     expect(completeInventoryWasteApi).toHaveBeenCalledWith('token', 7);

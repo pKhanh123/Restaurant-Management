@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 const nullableText = (max: number) => z.string().trim().max(max).nullable().optional();
+const reasonCode = z.enum(['ENVIRONMENT', 'SPOILAGE', 'EXPIRED', 'SPILL', 'OTHER']);
 
 export const inventoryWasteLineInputSchema = z.object({
   ingredientId: z.number().int().positive(),
@@ -23,11 +24,13 @@ const inventoryWasteLineArray = z.array(inventoryWasteLineInputSchema).superRefi
 
 export const createInventoryWasteSchema = z.object({
   note: nullableText(1000),
+  reasonCode: reasonCode.optional(),
   lines: inventoryWasteLineArray.default([])
 });
 
 export const updateInventoryWasteSchema = z.object({
   note: nullableText(1000),
+  reasonCode: reasonCode.optional(),
   lines: inventoryWasteLineArray.optional()
 }).refine(value => Object.keys(value).length > 0, 'Cần cung cấp ít nhất một trường');
 
@@ -41,7 +44,8 @@ export const inventoryWasteListQuerySchema = z.object({
   }, z.array(z.enum(['DRAFT', 'COMPLETED', 'CANCELLED'])).min(1).optional()),
   from: z.coerce.date().optional(),
   to: z.coerce.date().optional(),
-  search: z.string().trim().min(1).optional()
+  search: z.string().trim().min(1).optional(),
+  reasonCode: reasonCode.optional()
 });
 
 export const inventoryWasteImportPreviewSchema = z.object({

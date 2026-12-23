@@ -23,3 +23,7 @@ export function getPaymentStatusLabel(status: PaymentStatus): string {
 export function getInvoiceCustomerLabel(item: Pick<OrderInvoiceListItemDto, 'customerName'>): string {
   return item.customerName || '—';
 }
+
+export function canVoidUnpaidInvoice(role: string | undefined, order: Pick<OrderInvoiceListItemDto, 'orderType' | 'status' | 'paymentStatus'>): boolean {
+  return role === 'ADMIN' && order.orderType === 'TAKE_AWAY' && order.paymentStatus === 'UNPAID' && order.status !== 'CANCELLED' && order.status !== 'COMPLETED';
+}

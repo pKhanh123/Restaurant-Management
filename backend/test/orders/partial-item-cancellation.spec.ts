@@ -76,6 +76,7 @@ describe('POS partial item cancellation', () => {
     const order = await makeOrder(menuItemId, 2);
     const results = await Promise.all([cancel(order), cancel(order, body(), 'admin')]);
     expect(results.map(result => result.status).sort()).toEqual([200, 400]);
+    await OrdersService.authorizeReservationOrderPayLater(order.id, { reason: 'Fixture approved pay after service' }, actors.admin, 'Fixture Admin');
     await OrdersService.updateOrderStatus(order.id, 'PREPARING', actors.kitchen);
     expect((await cancel(order)).status).toBe(409);
     expect((await prismaTest.orderItem.findUniqueOrThrow({ where: { id: order.itemId } })).quantity).toBe(1);

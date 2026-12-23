@@ -13,6 +13,7 @@ import {
 import { OrderStatus, PaymentMethod, PriceListScopeType, type Prisma, type TableStatus } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
 import { InventoryService } from '../inventory/inventory.service';
+import { checkOrderIngredientStock } from '../inventory/order-ingredient-stock';
 import { VouchersService } from '../vouchers/vouchers.service';
 import { emitInventoryChanged } from '../inventory/inventory.events';
 import { PriceListService } from '../price-lists/price-list.service';
@@ -470,6 +471,13 @@ export class OrdersService {
           await validateTrackedMenuStockForOrder(tx, input.items, trackedMenuItemIds);
         }
         const stockChanges = requiresReservationPrepayment ? [] : await reserveMenuStockForOrder(tx, input.items, trackedMenuItemIds);
+        await checkOrderIngredientStock(tx, input.items, { publicOrder: requiresReservationPrepayment });
+        // Order amounts are stored as signed 32-bit VND integers.
+        const maxStoredVnd = 2_147_483_647;
+        if (!Number.isSafeInteger(totalAmount) || totalAmount > maxStoredVnd ||
+            orderItemsData.some(item => !Number.isSafeInteger(item.subtotal) || Math.abs(item.subtotal) > maxStoredVnd)) {
+          throw ApiError.badRequest('Giá trị đơn quá lớn. Vui lòng giảm số lượng hoặc chia thành nhiều đơn.');
+        }
 
         const receivedByEmployeeId = await resolveEmployeeForUser(tx, createdByUserId);
         // Evaluate and reserve the voucher only after the final line prices are known.
@@ -478,6 +486,9 @@ export class OrdersService {
         const taxableAmount = totalAmount - voucherDiscount;
         const vatAmount = Math.round(taxableAmount * 0.08);
         const finalAmount = taxableAmount + vatAmount + deliveryFee;
+        if (!Number.isSafeInteger(finalAmount) || finalAmount > maxStoredVnd) {
+          throw ApiError.badRequest('Giá trị đơn quá lớn. Vui lòng giảm số lượng hoặc chia thành nhiều đơn.');
+        }
 
         const order = await tx.order.create({
           data: {
@@ -568,15 +579,7 @@ export class OrdersService {
     emitMenuStockChanged(transactionResult.stockChanges);
     const createdOrder = formatOrderDto(transactionResult.order);
 
-    if (transactionResult.awaitingPayment || !isKitchenReady(transactionResult.order)) {
-      return { order: withMenuItemNames(transactionResult.order), isDuplicate: false, awaitingPayment: true };
-    }
-
-    // Phat su kien don hang moi chi vao phong KDS bep va toan he thong
-    emitToRoom('restaurant:kds', 'order:new', { order: createdOrder });
-    emitToAll('order:new', { order: createdOrder });
-
-    if (targetTable) {
+    if (targetTable && !isGuestPrepayment) {
       emitToAll('table:statusChanged', {
         tableId: targetTable.id,
         tableNumber: targetTable.tableNumber,
@@ -584,6 +587,14 @@ export class OrdersService {
         currentOrderId: createdOrder.id
       });
     }
+
+    if (transactionResult.awaitingPayment || !isKitchenReady(transactionResult.order)) {
+      return { order: withMenuItemNames(transactionResult.order), isDuplicate: false, awaitingPayment: true };
+    }
+
+    // Phat su kien don hang moi chi vao phong KDS bep va toan he thong
+    emitToRoom('restaurant:kds', 'order:new', { order: createdOrder });
+    emitToAll('order:new', { order: createdOrder });
 
     return { order: withMenuItemNames(transactionResult.order), isDuplicate: false };
   }
@@ -655,8 +666,13 @@ export class OrdersService {
       if (intent === 'DECLARE' && input.expectedAmount !== undefined && input.expectedAmount !== amountDue) {
         throw ApiError.conflict('Số tiền đã thay đổi. Nếu đã chuyển khoản, vui lòng liên hệ thu ngân để đối chiếu, không chuyển lại.');
       }
-      // Only a fully covered order can settle here without an explicit bank-transfer report.
-      if (amountDue > 0 && intent === 'QUOTE') return { order: current, amountDue, changed: false };
+      // Check before asking the guest to transfer; final settlement checks again under lock.
+      if (amountDue > 0 && intent === 'QUOTE') {
+        await checkOrderIngredientStock(tx, current.items, { publicOrder: true });
+        const menuItems = await tx.menuItem.findMany({ where: { id: { in: current.items.map(item => item.menuItemId) } }, select: { id: true, trackStock: true } });
+        await validateTrackedMenuStockForOrder(tx, current.items, new Set(menuItems.filter(item => item.trackStock).map(item => item.id)));
+        return { order: current, amountDue, changed: false };
+      }
       if (amountDue > 0) {
         await tx.orderPaymentTransaction.create({ data: { orderId, status: 'PENDING', amount: amountDue, paymentMethod: 'BANK_TRANSFER' } });
         const order = await tx.order.update({ where: { id: orderId }, data: { paymentStatus: 'WAITING_CONFIRMATION' }, include: { items: { include: { menuItem: { select: { name: true } } } }, table: { select: { id: true, tableNumber: true } } } });
@@ -677,7 +693,7 @@ export class OrdersService {
       }
       const paidAt = new Date();
       const order = await tx.order.update({ where: { id: orderId }, data: { paymentStatus: 'PAID', paidAt }, include: { items: { include: { menuItem: { select: { name: true } } } }, table: { select: { id: true, tableNumber: true } } } });
-      const inventoryChange = await InventoryService.deductInventoryForOrder(tx, order.id, current.items);
+      const inventoryChange = await InventoryService.deductInventoryForOrder(tx, order.id, current.items, true);
       await tx.diningTable.update({ where: { id: current.tableId }, data: { currentOrderId: orderId, status: 'OCCUPIED' } });
       await AuditService.logInTransaction(tx, {
         action: 'RESERVATION_ORDER_PAID_BY_DEPOSIT', targetType: 'Order', targetId: orderId,
@@ -794,13 +810,30 @@ export class OrdersService {
 
   static async authorizeReservationOrderPayLater(orderId: number, input: AuthorizeReservationOrderPayLaterInput, actorId: number, actorName: string) {
     const initial = await prisma.order.findUnique({ where: { id: orderId }, select: { tableId: true } });
-    if (!initial?.tableId) throw ApiError.notFound('Không tìm thấy đơn gắn với bàn');
+    if (!initial) throw ApiError.notFound('Không tìm thấy đơn gắn với bàn');
     const tableId = initial.tableId;
     const result = await prisma.$transaction(async tx => {
-      await tx.$queryRaw`SELECT id FROM DiningTable WHERE id = ${tableId} FOR UPDATE`;
+      if (tableId) await tx.$queryRaw`SELECT id FROM DiningTable WHERE id = ${tableId} FOR UPDATE`;
       await tx.$queryRaw`SELECT id FROM \`Order\` WHERE id = ${orderId} FOR UPDATE`;
       const current = await tx.order.findUnique({ where: { id: orderId }, include: { items: { include: { menuItem: { select: { name: true } } } }, table: { select: { id: true, tableNumber: true } } } });
-      if (!current || !current.reservationId || current.tableId !== tableId) throw ApiError.notFound('Không tìm thấy order đặt bàn');
+      if (!current || current.tableId !== tableId) throw ApiError.notFound('Không tìm thấy đơn hoặc đơn đã chuyển bàn');
+      if (current.createdByUserId !== null) {
+        if (!['DINE_IN', 'TAKE_AWAY'].includes(current.orderType) || current.status !== 'PENDING' ||
+            current.paymentStatus !== 'UNPAID' || current.payLaterAuthorized) {
+          throw ApiError.conflict('Đơn hiện không thể được cấp quyền trả sau');
+        }
+        await checkOrderIngredientStock(tx, current.items);
+        const order = await tx.order.update({
+          where: { id: orderId }, data: { payLaterAuthorized: true },
+          include: { items: { include: { menuItem: { select: { name: true } } } }, table: { select: { id: true, tableNumber: true } } }
+        });
+        await AuditService.logInTransaction(tx, {
+          action: 'ORDER_PAY_LATER_AUTHORIZED', targetType: 'Order', targetId: orderId,
+          actorId, actorName, metadata: { reason: input.reason, customerId: order.customerId, amount: order.finalAmount }
+        });
+        return { order, stockChanges: [] as MenuStockChange[] };
+      }
+      if (!current.reservationId || !current.tableId) throw ApiError.notFound('Không tìm thấy đơn đặt bàn');
       if (current.status !== 'PENDING' || current.paymentStatus === 'PAID' || current.payLaterAuthorized) throw ApiError.conflict('Order hiện không thể được cấp quyền trả sau');
       await tx.$queryRaw`SELECT id FROM Reservation WHERE id = ${current.reservationId} FOR UPDATE`;
       const reservation = await tx.reservation.findUnique({ where: { id: current.reservationId } });
@@ -816,6 +849,7 @@ export class OrdersService {
       }
       const order = await tx.order.update({ where: { id: orderId }, data: { paymentStatus: 'UNPAID', payLaterAuthorized: true }, include: { items: { include: { menuItem: { select: { name: true } } } }, table: { select: { id: true, tableNumber: true } } } });
       const stockChanges = await this.reserveOrderItems(tx, current.items);
+      await checkOrderIngredientStock(tx, current.items);
       await tx.diningTable.update({ where: { id: current.tableId }, data: { currentOrderId: orderId, status: 'OCCUPIED' } });
       await AuditService.logInTransaction(tx, {
         action: 'RESERVATION_ORDER_PAY_LATER_AUTHORIZED', targetType: 'Order', targetId: orderId,
@@ -825,7 +859,7 @@ export class OrdersService {
     });
     this.emitPrepaidOrder(result.order, result.stockChanges);
     emitToAll('order:paymentChanged', { orderId, paymentStatus: 'UNPAID', payLaterAuthorized: true, updatedAt: new Date().toISOString() });
-    emitToAll('reservations:changed', { ids: [result.order.reservationId], updatedAt: new Date().toISOString() });
+    if (result.order.reservationId) emitToAll('reservations:changed', { ids: [result.order.reservationId], updatedAt: new Date().toISOString() });
     return formatOrderDto(result.order);
   }
 
@@ -957,7 +991,7 @@ export class OrdersService {
       affectedOrderItemIds: updatedOrder.items.map((item: { id: number }) => item.id), updatedAt: new Date().toISOString()
     });
 
-    return { order: updatedOrder };
+    return { order: withMenuItemNames(updatedOrder) };
   }
 
   /**

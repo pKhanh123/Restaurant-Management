@@ -25,6 +25,7 @@ async function throwApiError(response: Response, fallback: string): Promise<neve
 function buildListQuery(filter: InventoryWasteListFilter): string {
   const params = new URLSearchParams();
   if (filter.statuses?.length) params.set('statuses', filter.statuses.join(','));
+  if (filter.reasonCode) params.set('reasonCode', filter.reasonCode);
   if (filter.from) params.set('from', filter.from);
   if (filter.to) params.set('to', filter.to);
   if (filter.search?.trim()) params.set('search', filter.search.trim());

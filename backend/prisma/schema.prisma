@@ -1672,6 +1672,14 @@ enum InventoryWasteStatus {
   CANCELLED
 }
 
+enum InventoryWasteReason {
+  ENVIRONMENT
+  SPOILAGE
+  EXPIRED
+  SPILL
+  OTHER
+}
+
 model Ingredient {
   id           Int      @id @default(autoincrement())
   sku          String   @unique // Ma nguyen lieu (VD: ING-CHICKEN-01)
@@ -1699,7 +1707,8 @@ model MenuItemIngredient {
   id               Int   @id @default(autoincrement())
   menuItemId       Int
   ingredientId     Int
-  quantityRequired Float // Dinh luong tieu hao cho 1 phan mon an
+  quantityRequired Float // Luong dung duoc cho 1 phan mon an, theo don vi ton kho
+  yieldPercent     Float @default(100) // Ty le thu hoi khi so che; 100% giu nguyen BOM cu
 
   menuItem   MenuItem   @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
   ingredient Ingredient @relation(fields: [ingredientId], references: [id], onDelete: Restrict)
@@ -1791,6 +1800,7 @@ model InventoryWaste {
   id                Int                  @id @default(autoincrement())
   wasteCode         String               @unique
   status            InventoryWasteStatus @default(DRAFT)
+  reasonCode        InventoryWasteReason @default(OTHER)
   wastedAt          DateTime             @default(now())
   completedAt       DateTime?
   note              String?              @db.VarChar(1000)
@@ -1807,6 +1817,7 @@ model InventoryWaste {
   itemCancellations     OrderItemCancellation[]
 
   @@index([status, wastedAt])
+  @@index([reasonCode, status, wastedAt])
   @@index([wastedAt])
 }
 

@@ -218,7 +218,7 @@ export const DatePickerModal: React.FC<Props> = ({
             </Pressable>
           </View>
 
-          <ScrollView contentContainerStyle={styles.contentScroll}>
+          <ScrollView style={styles.scrollBody} contentContainerStyle={styles.contentScroll}>
             {/* Quick Presets */}
             <View style={styles.presetSection}>
               <View style={styles.presetHeader}>
@@ -388,6 +388,7 @@ const styles = StyleSheet.create({
   container: {
     borderRadius: radii.lg,
     borderWidth: 1,
+    maxHeight: '100%',
     maxWidth: 440,
     width: '100%',
     overflow: 'hidden'
@@ -419,6 +420,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     width: 36
   },
+  scrollBody: { flexShrink: 1, minHeight: 0 },
   contentScroll: {
     gap: spacing.md,
     padding: spacing.lg

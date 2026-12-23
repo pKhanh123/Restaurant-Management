@@ -27,7 +27,7 @@ describe('first order receiver', () => {
   const transition = (orderId: number, userId: number, status = 'PREPARING') => request(app)
     .patch(`/api/orders/${orderId}/status`).set('Authorization', `Bearer ${token(userId)}`).send({ status });
   const historicalOrder = (code: string, createdByUserId?: number) => prismaTest.order.create({
-    data: { code, orderType: 'TAKE_AWAY', totalAmount: 10000, vatAmount: 800, finalAmount: 10800, createdByUserId }
+    data: { code, orderType: 'TAKE_AWAY', totalAmount: 10000, vatAmount: 800, finalAmount: 10800, paymentStatus: 'PAID', createdByUserId }
   });
 
   beforeAll(async () => {
@@ -65,6 +65,9 @@ describe('first order receiver', () => {
     const stored = await prismaTest.order.findUniqueOrThrow({ where: { id: response.body.data.order.id } });
     expect(stored.createdByUserId).toBe(firstUserId);
     expect(stored.receivedByEmployeeId).toBe(firstEmployeeId);
+    // KDS lists this ticket after the cashier settles it.
+    await request(app).post(`/api/orders/${stored.id}/pay`).set('Authorization', `Bearer ${token(firstUserId)}`)
+      .send({ paymentMethod: 'CASH' }).expect(200);
     const list = await request(app).get('/api/orders').set('Authorization', `Bearer ${token(firstUserId)}`);
     const listedOrder = list.body.data.find((order: { id: number }) => order.id === stored.id);
     expect(listedOrder.receivedByEmployeeId).toBe(firstEmployeeId);
@@ -79,6 +82,8 @@ describe('first order receiver', () => {
     expect(stored.createdByUserId).toBe(unlinkedUserId);
     expect(stored.items[0].commissionEmployeeId).toBe(secondEmployeeId);
     expect(stored.receivedByEmployeeId).toBeNull();
+    await request(app).post(`/api/orders/${stored.id}/pay-later`)
+      .set('Authorization', `Bearer ${token(secondUserId)}`).send({ reason: 'Fixture approved pay after service' }).expect(200);
     const transitioned = await transition(stored.id, unlinkedUserId);
     expect(transitioned.status).toBe(200);
     expect(transitioned.body.data.receivedByEmployeeId).toBeNull();

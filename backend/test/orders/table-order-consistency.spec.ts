@@ -151,6 +151,7 @@ describe('multiple unpaid orders on one table', () => {
         priceListItem: { findMany: vi.fn().mockResolvedValue([]) },
         employee: { findUnique: vi.fn().mockResolvedValue(null) },
         menuItem: { findMany: vi.fn().mockResolvedValue([{ id: 10, basePrice: 50_000 }]) },
+        menuItemIngredient: { findMany: vi.fn().mockResolvedValue([]) },
         order: {
           create: vi.fn(async ({ data }) => {
             transactionEvents.push('create-order');

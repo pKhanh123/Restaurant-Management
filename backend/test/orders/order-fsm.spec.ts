@@ -30,6 +30,7 @@ describe('Order Lifecycle FSM Transitions & Prep Time (Task 10 DB Integration)',
     });
 
     createdOrderId = result.order.id;
+    await OrdersService.payOrder(createdOrderId, { paymentMethod: 'CASH' });
   });
 
   afterAll(async () => {

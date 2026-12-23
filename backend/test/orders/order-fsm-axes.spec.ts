@@ -67,8 +67,13 @@ describe('Independent settlement and fulfillment', () => {
     await table(tableIds[0], 'AVAILABLE', null);
   });
 
+  const approve = (id: number) => request(app).post(`/api/orders/${id}/pay-later`).set('Authorization', jwtFor('admin'))
+    .send({ reason: 'Manager-approved payment after service' });
+
   it('serve first: table remains active until payment and completedAt is immutable', async () => {
     const id = (await pos(tableIds[1]).expect(201)).body.data.order.id;
+    await kitchen(id, 'PREPARING').expect(409);
+    await approve(id).expect(200);
     await kitchen(id, 'PREPARING').expect(200);
     await kitchen(id, 'READY').expect(200);
     await kitchen(id, 'COMPLETED').expect(200);
@@ -83,6 +88,7 @@ describe('Independent settlement and fulfillment', () => {
 
   it('preserves READY on payment and does not settle terminal/counter-unsupported states', async () => {
     const id = (await pos(tableIds[2]).expect(201)).body.data.order.id;
+    await approve(id).expect(200);
     await kitchen(id, 'PREPARING').expect(200);
     await kitchen(id, 'READY').expect(200);
     await pay(id).expect(200);
@@ -171,6 +177,7 @@ describe('Independent settlement and fulfillment', () => {
     const id = created.body.data.order.id;
     await request(app).patch(`/api/orders/${id}/status`).set('Authorization', jwtFor('cashier'))
       .send({ status: 'PREPARING' }).expect(403);
+    await pay(id).expect(200);
     await request(app).patch(`/api/orders/${id}/status`).set('Authorization', jwtFor('admin'))
       .send({ status: 'PREPARING' }).expect(200);
   });

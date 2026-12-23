@@ -14,6 +14,7 @@ import type {
   IngredientDto,
   InventoryWasteDetailDto,
   InventoryWasteImportPreviewDto,
+  InventoryWasteReason,
   InventoryWasteStatus
 } from '../../api/contracts';
 import { radii, spacing, typography } from '../../theme';
@@ -22,6 +23,7 @@ import {
   calculateWasteRow,
   formatInventoryWasteMoney,
   formatInventoryWasteQuantity,
+  inventoryWasteReasons,
   getInventoryWasteStatusPresentation,
   InventoryWasteComposerLine,
   summarizeWasteRows,
@@ -86,11 +88,11 @@ export const InventoryWasteComposerScreen: React.FC<InventoryWasteComposerScreen
   const [wasteCode, setWasteCode] = useState('Mã phiếu tự động');
   const [status, setStatus] = useState<InventoryWasteStatus>('DRAFT');
   const [note, setNote] = useState('');
+  const [reasonCode, setReasonCode] = useState<InventoryWasteReason>('OTHER');
   const [lines, setLines] = useState<InventoryWasteComposerLine[]>([]);
   const [recentWastes, setRecentWastes] = useState<InventoryWasteDetailDto['recentWastes']>([]);
   const [ingredientSearch, setIngredientSearch] = useState('');
   const [suggestions, setSuggestions] = useState<IngredientDto[]>([]);
-  const [lookup, setLookup] = useState<IngredientDto[]>([]);
   const [importPreview, setImportPreview] = useState<InventoryWasteImportPreviewDto | null>(null);
   const [isLoading, setIsLoading] = useState(mode === 'edit');
   const [isSaving, setIsSaving] = useState(false);
@@ -107,6 +109,7 @@ export const InventoryWasteComposerScreen: React.FC<InventoryWasteComposerScreen
     setWasteCode(data.wasteCode);
     setStatus(data.status);
     setNote(data.note || '');
+    setReasonCode(data.reasonCode ?? 'OTHER');
     setLines(data.lines.map(line => calculateWasteRow(line)));
     setRecentWastes(data.recentWastes || []);
   };
@@ -114,7 +117,6 @@ export const InventoryWasteComposerScreen: React.FC<InventoryWasteComposerScreen
   const loadIngredients = useCallback(async () => {
     try {
       const data = await fetchIngredientsApi(token, { search: ingredientSearch || undefined });
-      setLookup(data);
       setSuggestions(data.slice(0, 8));
     } catch (error: any) {
       setErrorMessage(error.message || 'Không thể tải nguyên liệu');
@@ -151,7 +153,7 @@ export const InventoryWasteComposerScreen: React.FC<InventoryWasteComposerScreen
     setErrorMessage(null);
     setSuccessMessage(null);
     try {
-      const saved = await saveInventoryWasteDraftApi(token, wasteId, toInventoryWasteDraftInput(note, lines));
+      const saved = await saveInventoryWasteDraftApi(token, wasteId, toInventoryWasteDraftInput(note, lines, reasonCode));
       applyDetail(saved);
       setSuccessMessage('Đã lưu tạm ' + saved.wasteCode);
       return saved;
@@ -312,6 +314,17 @@ export const InventoryWasteComposerScreen: React.FC<InventoryWasteComposerScreen
           <TextInput value={wasteCode} editable={false} style={[styles.input, styles.disabledInput, { borderColor: theme.borderSubtle, color: theme.textSecondary }]} />
           <Text style={[styles.label, { color: theme.textPrimary }]}>Tổng giá trị hủy</Text>
           <Text style={[styles.totalNumber, { color: theme.danger }]}>{formatInventoryWasteMoney(summary.totalValue)}</Text>
+          <Text style={[styles.label, { color: theme.textPrimary }]}>Nguyên nhân</Text>
+          <View style={styles.reasonChoices}>
+            {inventoryWasteReasons.map(reason => <Pressable
+              key={reason.value}
+              accessibilityRole="radio"
+              accessibilityState={{ selected: reasonCode === reason.value, disabled: readOnly }}
+              onPress={() => setReasonCode(reason.value)}
+              disabled={readOnly}
+              style={[styles.reasonChoice, { borderColor: reasonCode === reason.value ? theme.primary : theme.borderSubtle, backgroundColor: reasonCode === reason.value ? theme.interactiveSecondary : theme.surfaceBase }]}
+            ><Text style={{ color: theme.textPrimary }}>{reason.label}</Text></Pressable>)}
+          </View>
           <TextInput testID="inventory-waste-note" value={note} onChangeText={setNote} editable={!readOnly} multiline placeholder="Ghi chú hoặc lý do xuất hủy" placeholderTextColor={theme.textSecondary} style={[styles.noteInput, { borderColor: theme.borderSubtle, color: theme.textPrimary }]} />
           <Surface level="sunken" style={styles.recent}>
             <Text style={[styles.label, { color: theme.textPrimary }]}>Xuất hủy gần đây</Text>
@@ -356,6 +369,8 @@ const styles = StyleSheet.create({
   noteInput: { borderRadius: radii.sm, borderWidth: 1, minHeight: 96, padding: spacing.md, textAlignVertical: 'top' },
   label: { fontFamily: typography.families.bodySemibold, fontSize: typography.sizes.sm },
   totalNumber: { fontFamily: typography.families.operationalBold, fontSize: typography.sizes.xl, textAlign: 'right' },
+  reasonChoices: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs },
+  reasonChoice: { borderRadius: radii.sm, borderWidth: 1, minHeight: 36, justifyContent: 'center', paddingHorizontal: spacing.sm },
   suggestions: { gap: 0, marginTop: spacing.xs },
   suggestionRow: { alignItems: 'center', flexDirection: 'row', gap: spacing.sm, minHeight: 42, paddingHorizontal: spacing.sm },
   suggestionName: { flex: 1, fontFamily: typography.families.body, fontSize: typography.sizes.sm },

@@ -184,7 +184,7 @@ export async function fetchRecipeApi(
 export async function updateRecipeApi(
   token: string | null,
   menuItemId: number,
-  ingredients: Array<{ ingredientId: number; quantityRequired: number }>
+  ingredients: Array<{ ingredientId: number; quantityRequired: number; yieldPercent: number }>
 ): Promise<MenuItemRecipeDto> {
   const base = getApiBaseUrl();
   const res = await fetch(`${base}/api/inventory/recipes/${menuItemId}`, {

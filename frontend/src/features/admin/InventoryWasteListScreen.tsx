@@ -15,7 +15,9 @@ import { radii, spacing, typography } from '../../theme';
 import { AppIcon, Button, EmptyState, InlineAlert, ScreenHeader, StatusBadge, Surface } from '../../ui';
 import {
   formatInventoryWasteMoney,
-  getInventoryWasteStatusPresentation
+  getInventoryWasteStatusPresentation,
+  inventoryWasteReasonLabel,
+  inventoryWasteReasons
 } from './inventoryWasteViewModel';
 
 export interface InventoryWasteListScreenProps {
@@ -59,7 +61,7 @@ function WasteRow({ item, onPress }: { item: InventoryWasteDto; onPress: () => v
       <Text style={[styles.timeCell, { color: theme.textPrimary }]}>{formatDate(item.wastedAt)}</Text>
       <Text style={[styles.creatorCell, { color: theme.textSecondary }]}>{creator}</Text>
       <Text style={[styles.numberCell, { color: item.status === 'COMPLETED' ? theme.danger : theme.textPrimary }]}>{formatInventoryWasteMoney(item.totalValue)}</Text>
-      <Text style={[styles.noteCell, { color: theme.textSecondary }]} numberOfLines={1}>{item.note || '—'}</Text>
+      <Text style={[styles.noteCell, { color: theme.textSecondary }]} numberOfLines={1}>{inventoryWasteReasonLabel(item.reasonCode)} · {item.note || '—'}</Text>
       <View style={styles.statusCell}><StatusBadge tone={status.tone} label={status.label} /></View>
     </Pressable>
   );
@@ -148,6 +150,11 @@ export const InventoryWasteListScreen: React.FC<InventoryWasteListScreenProps> =
             const active = filter.statuses?.includes(option.value) ?? false;
             return <Pressable key={option.value} onPress={() => toggleStatus(option.value)} style={styles.statusChoice}><View style={[styles.checkbox, { borderColor: active ? theme.primary : theme.borderSubtle, backgroundColor: active ? theme.primary : theme.surfaceBase }]}>{active && <AppIcon icon={Check} color="#FFFFFF" size={14} />}</View><Text style={[styles.choiceText, { color: theme.textPrimary }]}>{option.label}</Text></Pressable>;
           })}
+          <Text style={[styles.filterLabel, { color: theme.textSecondary }]}>Nguyên nhân</Text>
+          {inventoryWasteReasons.map(reason => <Pressable key={reason.value} onPress={() => updateFilter({ reasonCode: filter.reasonCode === reason.value ? undefined : reason.value })} style={styles.statusChoice}>
+            <View style={[styles.checkbox, { borderColor: filter.reasonCode === reason.value ? theme.primary : theme.borderSubtle, backgroundColor: filter.reasonCode === reason.value ? theme.primary : theme.surfaceBase }]}>{filter.reasonCode === reason.value && <AppIcon icon={Check} color="#FFFFFF" size={14} />}</View>
+            <Text style={[styles.choiceText, { color: theme.textPrimary }]}>{reason.label}</Text>
+          </Pressable>)}
         </Surface>
         <Surface level="raised" style={styles.tableSurface}>
           <View style={styles.toolbar}>

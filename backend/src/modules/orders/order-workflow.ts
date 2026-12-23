@@ -1,16 +1,28 @@
 import type { Order, Prisma } from '@prisma/client';
 
-type WorkflowOrder = Pick<Order, 'status' | 'paymentStatus' | 'createdByUserId' | 'reservationId' | 'payLaterAuthorized'>;
+const prepaidOrderTypes = ['DINE_IN', 'TAKE_AWAY'] as const;
+type WorkflowOrder = Pick<Order, 'status' | 'paymentStatus' | 'orderType' | 'payLaterAuthorized'>;
 export const kitchenVisibleOrders: Prisma.OrderWhereInput = {
   status: { not: 'CANCELLED' }, paymentStatus: { in: ['UNPAID', 'PAID'] },
-  OR: [{ createdByUserId: { not: null } }, { reservationId: null }, { paymentStatus: 'PAID' }, { payLaterAuthorized: true }],
+  OR: [
+    { status: { not: 'PENDING' } },
+    { orderType: { notIn: [...prepaidOrderTypes] } },
+    { paymentStatus: 'PAID' },
+    { payLaterAuthorized: true },
+  ],
 };
 export function isKitchenReady(order: WorkflowOrder) {
   return order.status !== 'CANCELLED' && ['UNPAID', 'PAID'].includes(order.paymentStatus) &&
-    (order.createdByUserId !== null || order.reservationId === null || order.paymentStatus === 'PAID' || order.payLaterAuthorized);
+    (order.status !== 'PENDING' ||
+      !prepaidOrderTypes.some(type => type === order.orderType) ||
+      order.paymentStatus === 'PAID' || order.payLaterAuthorized);
 }
 export const activeTableOrders: Prisma.OrderWhereInput = {
-  AND: [kitchenVisibleOrders, { OR: [{ status: { not: 'COMPLETED' } }, { paymentStatus: { not: 'PAID' } }] }],
+  status: { not: 'CANCELLED' }, paymentStatus: { in: ['UNPAID', 'PAID'] },
+  AND: [
+    { OR: [{ createdByUserId: { not: null } }, { reservationId: null }, { paymentStatus: 'PAID' }, { payLaterAuthorized: true }] },
+    { OR: [{ status: { not: 'COMPLETED' } }, { paymentStatus: { not: 'PAID' } }] },
+  ],
 };
 export async function syncOrderTable(tx: Prisma.TransactionClient, tableId: number) {
   const table = await tx.diningTable.findUniqueOrThrow({ where: { id: tableId } });

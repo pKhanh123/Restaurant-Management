@@ -3,6 +3,7 @@ import { prisma } from '../../config/prisma';
 import { ApiError } from '../../lib/api-error';
 import { emitToAll } from '../../lib/socket';
 import { AuditService } from '../audit/audit.service';
+import { grossQuantityRequired } from '../inventory/inventory.math';
 import { businessDateAt } from '../employee-attendance/attendance-domain';
 import { allocateDiscountLargestRemainder, calculateCommissionSnapshot, prorateSnapshot, resolveCurrentOwner } from './employee-commission.domain';
 import type { CommissionReassignInput } from './employee-commission.schemas';
@@ -215,7 +216,7 @@ export class EmployeeCommissionRecognitionService {
           include: { rules: { where: { menuItemId: item.menuItemId, effectiveFrom: { lte: saleBusinessDate }, OR: [{ effectiveTo: null }, { effectiveTo: { gte: saleBusinessDate } }] }, orderBy: [{ revision: 'asc' }, { id: 'asc' }] } },
           orderBy: { id: 'asc' }
         });
-        const unitCostRaw = item.menuItem.menuItemIngredients.reduce((sum, bom) => sum + bom.quantityRequired * bom.ingredient.costPerUnit, 0);
+        const unitCostRaw = item.menuItem.menuItemIngredients.reduce((sum, bom) => sum + grossQuantityRequired(bom.quantityRequired, bom.yieldPercent) * bom.ingredient.costPerUnit, 0);
         const hasCost = item.menuItem.menuItemIngredients.length > 0;
         const unitCost = hasCost ? Math.round(unitCostRaw) : null;
         const allocatedDiscount = discounts.get(item.id) ?? 0;
@@ -234,7 +235,7 @@ export class EmployeeCommissionRecognitionService {
           unitPrice: item.unitPrice, modifierSnapshot: item.selectedModifiersJson ?? undefined,
           grossRevenue: item.subtotal, allocatedDiscount, netRevenue: Math.max(0, item.subtotal - allocatedDiscount),
           costStatus: hasCost ? 'CAPTURED' : 'MISSING', unitCost, totalCost: unitCost == null ? null : unitCost * item.quantity,
-          bomSnapshot: item.menuItem.menuItemIngredients.map(bom => ({ ingredientId: bom.ingredientId, quantityRequired: bom.quantityRequired, costPerUnit: bom.ingredient.costPerUnit })),
+          bomSnapshot: item.menuItem.menuItemIngredients.map(bom => ({ ingredientId: bom.ingredientId, quantityRequired: bom.quantityRequired, yieldPercent: bom.yieldPercent, grossQuantity: grossQuantityRequired(bom.quantityRequired, bom.yieldPercent), costPerUnit: bom.ingredient.costPerUnit })),
           ruleCandidatesSnapshot: candidates as unknown as Prisma.InputJsonValue
         } });
         await AuditService.logInTransaction(tx, {

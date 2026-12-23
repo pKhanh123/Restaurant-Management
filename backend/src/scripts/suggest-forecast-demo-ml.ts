@@ -25,7 +25,7 @@ const prisma = new PrismaClient({ datasources: { db: { url } } });
 async function main() {
   const [menus, ingredients] = await Promise.all([
     prisma.menuItem.findMany({ where: { sku: { startsWith: 'SYN-MENU-' } }, select: {
-      id: true, sku: true, menuItemIngredients: { select: { ingredientId: true, quantityRequired: true } },
+      id: true, sku: true, menuItemIngredients: { select: { ingredientId: true, quantityRequired: true, yieldPercent: true } },
     } }),
     prisma.ingredient.findMany({ where: { sku: { startsWith: 'SYN-ING-' } }, select: {
       id: true, name: true, unit: true, currentStock: true, minThreshold: true,

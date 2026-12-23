@@ -60,14 +60,50 @@ describe('reservation order authorization and prepayment gate', () => {
     return { created, item };
   }
 
-  async function cashierAuth() {
-    const cashier = await prismaTest.user.findFirstOrThrow({ where: { role: 'CASHIER' } });
+  async function cashierAuth(role: 'CASHIER' | 'ADMIN' = 'CASHIER') {
+    const cashier = await prismaTest.user.findFirstOrThrow({ where: { role } });
     return jwt.sign(
       { sub: String(cashier.id), username: cashier.username, name: cashier.name, role: cashier.role },
       env.JWT_SECRET,
       { algorithm: 'HS256', expiresIn: '1h', issuer: env.JWT_ISSUER, audience: env.JWT_AUDIENCE }
     );
   }
+
+  it('withholds POS takeaway from the kitchen until paid or approved by an administrator', async () => {
+    const item = await eligibleItem();
+    const cashier = 'Bearer ' + await cashierAuth();
+    const admin = 'Bearer ' + await cashierAuth('ADMIN');
+    const kitchen = 'Bearer ' + kitchenToken;
+    const create = async () => {
+      const res = await request(app).post('/api/orders').set('Authorization', cashier).send({
+        orderType: 'TAKE_AWAY', items: [{ menuItemId: item.id, quantity: 1 }]
+      }).expect(201);
+      return res.body.data.order.id as number;
+    };
+    const status = (id: number) => request(app).patch('/api/orders/' + id + '/status')
+      .set('Authorization', kitchen).send({ status: 'PREPARING' });
+    const getKitchen = async () => (await request(app).get('/api/orders?status=PENDING')
+      .set('Authorization', kitchen).expect(200)).body.data;
+    const id = await create();
+    expect(await getKitchen()).not.toContainEqual(expect.objectContaining({ id }));
+    await status(id).expect(409);
+    const approve = (actor: string) => request(app).post('/api/orders/' + id + '/pay-later')
+      .set('Authorization', actor).send({ reason: 'Manager-approved exception' });
+    await approve(cashier).expect(403);
+    const before = (await prismaTest.menuItem.findUniqueOrThrow({ where: { id: item.id } })).stockQuantity;
+    const approved = await approve(admin).expect(200);
+    expect(approved.body.data).toMatchObject({ paymentStatus: 'UNPAID', payLaterAuthorized: true });
+    expect(await getKitchen()).toContainEqual(expect.objectContaining({ id, payLaterAuthorized: true }));
+    expect((await prismaTest.menuItem.findUniqueOrThrow({ where: { id: item.id } })).stockQuantity).toBe(before);
+    await status(id).expect(200);
+    const audit = await prismaTest.auditLog.findFirstOrThrow({ where: { targetType: 'Order', targetId: id, action: 'ORDER_PAY_LATER_AUTHORIZED' } });
+    expect(audit.metadata).toMatchObject({ reason: 'Manager-approved exception' });
+    const paid = await create();
+    const receipt = await request(app).post('/api/orders/' + paid + '/pay').set('Authorization', cashier).send({ paymentMethod: 'CASH' }).expect(200);
+    expect(receipt.body.data.order.items[0].menuItemName).toBe(item.name);
+    expect(await getKitchen()).toContainEqual(expect.objectContaining({ id: paid, paymentStatus: 'PAID' }));
+    await status(paid).expect(200);
+  });
 
   it('rejects a guest QR order without a checked-in reservation before creating an order', async () => {
     const table = await prismaTest.diningTable.findFirstOrThrow({ where: { isActive: true } });
@@ -125,6 +161,25 @@ describe('reservation order authorization and prepayment gate', () => {
     expect(await prismaTest.orderPaymentTransaction.count({ where: { orderId: order.id } })).toBe(0);
   });
 
+  it('blocks quoting a transfer after stock drops without disclosing ingredient details', async () => {
+    const { created, item } = await createGuestOrder();
+    expect(created.status).toBe(201);
+    const order = created.body.data.order;
+    const { accessToken } = await prismaTest.reservation.findUniqueOrThrow({ where: { id: order.reservationId } });
+    const ingredient = await prismaTest.ingredient.create({
+      data: { sku: 'PRIVATE-QTY-TEST', name: 'Nguyên liệu nội bộ', unit: 'gram', currentStock: 2, costPerUnit: 2 }
+    });
+    await prismaTest.menuItemIngredient.create({
+      data: { menuItemId: item.id, ingredientId: ingredient.id, quantityRequired: 2 }
+    });
+    const response = await request(app).post(`/api/orders/${order.id}/payment-quote`)
+      .send({ reservationAccessToken: accessToken }).expect(409);
+    expect(response.body.error.message).toContain('Không đủ nguyên liệu');
+    expect(response.body.error.message).not.toContain(ingredient.name);
+    expect(await prismaTest.orderPaymentTransaction.count({ where: { orderId: order.id } })).toBe(0);
+    expect((await prismaTest.order.findUniqueOrThrow({ where: { id: order.id } })).paymentStatus).toBe('UNPAID');
+  });
+
   it('records one transfer on concurrent reports and hides the declaration after rejection', async () => {
     const { created } = await createGuestOrder();
     const order = created.body.data.order;
@@ -168,16 +223,18 @@ describe('reservation order authorization and prepayment gate', () => {
     expect(kitchenQueue.status).toBe(403);
   });
 
-  it('lets only cashier/admin explicitly authorize a checked-in guest order to pay later', async () => {
+  it('lets only admin explicitly authorize a checked-in guest order to pay later', async () => {
     const { created, item } = await createGuestOrder();
     const order = created.body.data.order;
     const beforeStock = (await prismaTest.menuItem.findUniqueOrThrow({ where: { id: item.id } })).stockQuantity;
     const cashierToken = await cashierAuth();
     const denied = await request(app).post(`/api/orders/${order.id}/pay-later`).set('Authorization', `Bearer ${kitchenToken}`).send({ reason: 'Khách thân thiết' });
-    const approved = await request(app).post(`/api/orders/${order.id}/pay-later`).set('Authorization', `Bearer ${cashierToken}`).send({ reason: 'Khách thân thiết, thu ngân xác nhận trả sau' });
+    const deniedCashier = await request(app).post(`/api/orders/${order.id}/pay-later`).set('Authorization', `Bearer ${cashierToken}`).send({ reason: 'Khách thân thiết, thu ngân xác nhận trả sau' });
+    const approved = await request(app).post(`/api/orders/${order.id}/pay-later`).set('Authorization', `Bearer ${await cashierAuth('ADMIN')}`).send({ reason: 'Khách thân thiết, thu ngân xác nhận trả sau' });
     const kitchen = await request(app).get('/api/orders').set('Authorization', `Bearer ${kitchenToken}`);
 
     expect(denied.status).toBe(403);
+    expect(deniedCashier.status).toBe(403);
     expect(approved.status).toBe(200);
     expect(approved.body.data).toMatchObject({ paymentStatus: 'UNPAID', payLaterAuthorized: true });
     const { accessToken } = await prismaTest.reservation.findUniqueOrThrow({ where: { id: order.reservationId } });
@@ -236,7 +293,7 @@ describe('reservation order authorization and prepayment gate', () => {
   it('requires an active customer for an explicit staff pay-later override', async () => {
     const table = await prismaTest.diningTable.findFirstOrThrow({ where: { isActive: true } });
     const item = await eligibleItem();
-    const response = await request(app).post('/api/orders').set('Authorization', `Bearer ${await cashierAuth()}`).send({
+    const response = await request(app).post('/api/orders').set('Authorization', `Bearer ${await cashierAuth('ADMIN')}`).send({
       orderType: 'DINE_IN', tableId: table.id, payLaterOverride: true, payLaterReason: 'Khách thân thiết được trả sau', customerId: 999999,
       items: [{ menuItemId: item.id, quantity: 1 }]
     });
@@ -254,7 +311,7 @@ describe('reservation order authorization and prepayment gate', () => {
     } });
     await prismaTest.priceListItem.create({ data: { priceListId: priceList.id, menuItemId: item.id, salePrice: 50000 } });
 
-    const response = await request(app).post('/api/orders').set('Authorization', `Bearer ${await cashierAuth()}`).send({
+    const response = await request(app).post('/api/orders').set('Authorization', `Bearer ${await cashierAuth('ADMIN')}`).send({
       orderType: 'DINE_IN', tableId: table.id, payLaterOverride: true, payLaterReason: 'Khách VIP được trả sau', customerId: customer.id,
       items: [{ menuItemId: item.id, quantity: 1 }]
     });
@@ -386,10 +443,10 @@ describe('reservation order authorization and prepayment gate', () => {
       items: [{ menuItemId: voidItem.id, quantity: 2 }]
     });
     const payLaterOrderId = payLaterOrderRes.body.data.order.id;
-    const cashierToken = await cashierAuth();
+
     await request(app)
       .post(`/api/orders/${payLaterOrderId}/pay-later`)
-      .set('Authorization', `Bearer ${cashierToken}`)
+      .set('Authorization', `Bearer ${await cashierAuth('ADMIN')}`)
       .send({ reason: 'Cho phép trả sau rồi hủy đơn' });
     expect((await prismaTest.menuItem.findUniqueOrThrow({ where: { id: voidItem.id } })).stockQuantity).toBe(8);
 

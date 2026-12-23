@@ -40,11 +40,37 @@ export function buildCashVoucherPrintHtml(voucher: CashVoucherDto): string {
     ['Nội dung', voucher.note ?? '—'],
     ['Trạng thái', voucher.status === 'POSTED' ? 'Đã ghi sổ' : 'Đã hủy']
   ];
-  const fields = rows.map(([label, value]) => `<tr><th>${escapeHtml(label)}</th><td>${escapeHtml(value)}</td></tr>`).join('');
+  const fields = rows.map(([label, value]) => `<tr><th scope="row">${escapeHtml(label)}</th><td>${escapeHtml(value)}</td></tr>`).join('');
   const reversal = voucher.reversalOf ? `<p class="relation">Bút toán đảo của ${escapeHtml(voucher.reversalOf.code)}</p>` : voucher.reversal ? `<p class="relation">Đã được đảo bởi ${escapeHtml(voucher.reversal.code)}</p>` : '';
-  return `<!doctype html><html lang="vi"><head><meta charset="utf-8"><title>${escapeHtml(direction)} ${escapeHtml(voucher.code)}</title><style>
-    body{font-family:Inter,Arial,sans-serif;color:#211f1c;margin:32px auto;max-width:760px;padding:0 24px}h1{text-align:center;font-size:22px;margin:8px 0}.sub{text-align:center;color:#625d57;margin:0 0 24px}.amount{text-align:center;font-size:28px;font-weight:700;margin:24px}.relation{border:1px solid #c66a15;background:#fff1dd;color:#8a480b;padding:10px}table{border-collapse:collapse;width:100%}th,td{border-bottom:1px solid #ddd;padding:11px;text-align:left;vertical-align:top}th{color:#625d57;font-weight:500;width:34%}.signatures{display:flex;justify-content:space-between;text-align:center;margin-top:60px}.signatures div{width:30%}.signatures small{display:block;margin-top:70px;color:#625d57}@media print{body{margin:0 auto;max-width:none}.no-print{display:none}}
-  </style></head><body><p class="sub">SỔ QUỸ</p><h1>${escapeHtml(direction)}</h1><p class="sub">${escapeHtml(voucher.code)}</p><div class="amount">${escapeHtml(vnd(voucher.amount))}</div><p class="sub">Bằng chữ: ${escapeHtml(amountInVietnameseWords(voucher.amount))}</p><table>${fields}</table>${reversal}<div class="signatures"><div>Người lập<small>(Ký, ghi rõ họ tên)</small></div><div>Người nộp / nhận<small>(Ký, ghi rõ họ tên)</small></div><div>Quản lý<small>(Ký, ghi rõ họ tên)</small></div></div><script>window.onload=()=>window.print()</script></body></html>`;
+  return `<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(direction)} ${escapeHtml(voucher.code)}</title><style>
+    @page{size:A4;margin:14mm}
+    *,*::before,*::after{box-sizing:border-box}
+    body{font:15px/1.45 Inter,Arial,sans-serif;color:#211f1c;margin:0 auto;max-width:760px;padding:24px;overflow-wrap:anywhere}
+    .voucher-header{text-align:center;margin-bottom:20px;break-inside:avoid}
+    h1{font-size:22px;line-height:1.2;margin:4px 0}
+    .sub{color:#625d57;margin:0}
+    .amount{font-size:clamp(20px,6vw,28px);font-weight:700;font-variant-numeric:tabular-nums;margin:12px 0 2px}
+    .relation{border:1px solid #c66a15;background:#fff1dd;color:#8a480b;margin:12px 0 0;padding:9px;break-inside:avoid}
+    table{border-collapse:collapse;table-layout:fixed;width:100%}
+    th,td{border-bottom:1px solid #ddd;padding:8px 10px;text-align:left;vertical-align:top}
+    th{color:#625d57;font-weight:500;width:34%}
+    td{white-space:pre-wrap}
+    .signatures{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;text-align:center;margin-top:26px;break-inside:avoid}
+    .signatures div{display:flex;flex-direction:column;justify-content:space-between;gap:55px;break-inside:avoid}
+    .signatures small{display:block;color:#625d57}
+    @media screen and (max-width:420px){
+      body{padding:16px}
+      th,td{padding:7px 6px}
+      .signatures{gap:8px;font-size:13px}
+      .signatures div{gap:42px}
+    }
+    @media print{
+      body{padding:0;max-width:none;font-size:11pt}
+      .amount{font-size:20pt}
+      .signatures{margin-top:8mm}
+      .signatures div{gap:17mm}
+    }
+  </style></head><body><header class="voucher-header"><p class="sub">SỔ QUỸ</p><h1>${escapeHtml(direction)}</h1><p class="sub">${escapeHtml(voucher.code)}</p><div class="amount">${escapeHtml(vnd(voucher.amount))}</div><p class="sub">Bằng chữ: ${escapeHtml(amountInVietnameseWords(voucher.amount))}</p></header><table>${fields}</table>${reversal}<div class="signatures"><div>Người lập<small>(Ký, ghi rõ họ tên)</small></div><div>Người nộp / nhận<small>(Ký, ghi rõ họ tên)</small></div><div>Quản lý<small>(Ký, ghi rõ họ tên)</small></div></div><script>window.onload=()=>window.print()</script></body></html>`;
 }
 
 export function printCashVoucher(voucher: CashVoucherDto): boolean {

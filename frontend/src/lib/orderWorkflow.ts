@@ -1,14 +1,18 @@
-import type { OrderStatus, PaymentStatus, Role } from '../api/contracts';
+import type { OrderDto, OrderStatus, PaymentStatus, Role } from '../api/contracts';
 
 export const orderPaymentLabel = (paymentStatus: PaymentStatus): string => ({
   UNPAID: 'Chưa thanh toán', WAITING_CONFIRMATION: 'Chờ xác nhận thanh toán',
   PAID: 'Đã thanh toán', VOIDED: 'Đã hoàn tác thanh toán'
 })[paymentStatus];
 
-export function orderWorkflowLabel(status: OrderStatus, paymentStatus: PaymentStatus): string {
+export function orderWorkflowLabel(status: OrderStatus, paymentStatus: PaymentStatus, payLaterAuthorized = false, requiresPrepay = true): string {
   const payment = orderPaymentLabel(paymentStatus);
   if (status === 'CANCELLED') return `Đã hủy · ${payment}`;
   if (status === 'COMPLETED') return `Đã phục vụ · ${payment}`;
+  if (status === 'PENDING' && paymentStatus === 'UNPAID' && requiresPrepay) {
+    return payLaterAuthorized ? 'Chưa thanh toán · Đã duyệt trả sau' : 'Chưa thanh toán · Chưa gửi bếp';
+  }
+  if (status === 'PENDING' && paymentStatus === 'WAITING_CONFIRMATION' && requiresPrepay) return payment + ' · Chưa gửi bếp';
   const stage = { PENDING: 'Chờ bếp', PREPARING: 'Đang chế biến', READY: 'Sẵn sàng giao' }[status];
   return `${payment} · ${stage}`;
 }
@@ -19,4 +23,9 @@ export function canCollectOrderPayment(role: Role | undefined, status: OrderStat
 
 export function isOrderClosed(status: OrderStatus, paymentStatus: PaymentStatus) {
   return status === 'CANCELLED' || (status === 'COMPLETED' && paymentStatus === 'PAID');
+}
+
+export function canApprovePayLater(role: Role | undefined, order: Pick<OrderDto, 'status' | 'paymentStatus' | 'orderType' | 'payLaterAuthorized'>) {
+  return role === 'ADMIN' && order.orderType !== 'DELIVERY' && order.status === 'PENDING' &&
+    order.paymentStatus === 'UNPAID' && !order.payLaterAuthorized;
 }

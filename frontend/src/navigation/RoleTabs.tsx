@@ -160,8 +160,9 @@ export const RoleTabs: React.FC = () => {
         <View style={styles.identity}>
           {isOperations ? (
             <View style={styles.operationBrand}>
-              <View style={[styles.brandStroke, { backgroundColor: operationBar.marker }]} />
-              <Text style={[styles.brandText, { color: barText }]} numberOfLines={1}>CRISPY BITE</Text>
+              <View style={styles.operationLogoPlate}>
+                <BrandMark compact={isMobile} size={isMobile ? 'small' : 'medium'} />
+              </View>
               {!inlineCashierTabs && !isMobile &&
                 <Text style={[styles.roleText, { color: operationBar.muted }]} numberOfLines={1}>{roleLabel}</Text>}
             </View>
@@ -245,8 +246,7 @@ const styles = StyleSheet.create({
   commandBar: { alignItems: 'center', borderBottomWidth: 1, flexDirection: 'row', justifyContent: 'space-between', minHeight: 64, paddingHorizontal: spacing.lg, paddingVertical: spacing.sm },
   operationBar: { minHeight: 56, paddingVertical: 0, gap: spacing.md },
   operationBrand: { flexDirection: 'row', alignItems: 'center', minWidth: 0, gap: spacing.sm },
-  brandStroke: { width: 4, height: 20 },
-  brandText: { fontFamily: typography.families.bodyBold, fontSize: typography.sizes.md, flexShrink: 1 },
+  operationLogoPlate: { alignItems: 'center', justifyContent: 'center', backgroundColor: '#FFFFFF', borderRadius: radii.sm, padding: spacing.xs },
   roleText: { fontFamily: typography.families.bodyMedium, fontSize: typography.sizes.sm },
   commandNav: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   commandTab: { minHeight: 52, paddingHorizontal: spacing.sm, alignItems: 'center', justifyContent: 'center', borderBottomWidth: 2 },

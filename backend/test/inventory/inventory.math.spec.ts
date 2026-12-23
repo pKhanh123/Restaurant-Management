@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { calculateNewWeightedAverageCost, calculateRecipeCost, calculateRecipeCostOrNull } from '../../src/modules/inventory/inventory.math';
+import { calculateNewWeightedAverageCost, calculateRecipeCost, calculateRecipeCostOrNull, grossQuantityRequired } from '../../src/modules/inventory/inventory.math';
 
 describe('Inventory Math - Weighted Average & Negative Stock Offsetting (TDD)', () => {
   describe('calculateNewWeightedAverageCost', () => {
@@ -90,6 +90,13 @@ describe('Inventory Math - Weighted Average & Negative Stock Offsetting (TDD)', 
   });
 
   describe('calculateRecipeCost', () => {
+    it('quy đổi lượng dùng được theo tỷ lệ thu hồi', () => {
+      expect(grossQuantityRequired(100, 80)).toBe(125);
+      expect(grossQuantityRequired(100)).toBe(100);
+      expect(calculateRecipeCost([{ quantityRequired: 100, yieldPercent: 80, costPerUnit: 20 }])).toBe(2500);
+      expect(() => grossQuantityRequired(100, 0)).toThrow();
+      expect(() => grossQuantityRequired(100, 101)).toThrow();
+    });
     it('tinh tong gia von dinh luong mon an chinh xac theo cac nguyen lieu BOM', () => {
       const bom = [
         { quantityRequired: 200, costPerUnit: 85 }, // 200g ga * 85d = 17.000d

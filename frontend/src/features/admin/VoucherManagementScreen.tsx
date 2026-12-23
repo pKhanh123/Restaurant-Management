@@ -476,7 +476,7 @@ export const VoucherManagementScreen: React.FC = () => {
             </View>
 
             {/* Modal Form Content */}
-            <ScrollView contentContainerStyle={styles.modalBody}>
+            <ScrollView testID="voucher-create-form" contentContainerStyle={styles.modalBody} keyboardShouldPersistTaps="handled">
               {createError && <InlineAlert title="Lỗi tạo voucher" message={createError} tone="danger" />}
 
               {/* Mã code */}
@@ -541,7 +541,7 @@ export const VoucherManagementScreen: React.FC = () => {
 
               {/* Giá trị giảm */}
               <View style={styles.formRow}>
-                <View style={[styles.formGroup, { flex: 1 }]}>
+                <View style={[styles.formGroup, styles.formColumn]}>
                   <Text style={[styles.formLabel, { color: theme.textPrimary }]}>
                     {discountType === 'PERCENTAGE' ? 'Tỷ lệ giảm (%) *' : 'Số tiền giảm (VND) *'}
                   </Text>
@@ -556,7 +556,7 @@ export const VoucherManagementScreen: React.FC = () => {
                 </View>
 
                 {discountType === 'PERCENTAGE' && (
-                  <View style={[styles.formGroup, { flex: 1 }]}>
+                  <View style={[styles.formGroup, styles.formColumn]}>
                     <Text style={[styles.formLabel, { color: theme.textPrimary }]}>Giảm tối đa (VND)</Text>
                     <TextInput
                       style={[styles.formInput, { backgroundColor: theme.surfaceBase, borderColor: theme.borderSubtle, color: theme.textPrimary }]}
@@ -572,7 +572,7 @@ export const VoucherManagementScreen: React.FC = () => {
 
               {/* Đơn tối thiểu & Lượt dùng */}
               <View style={styles.formRow}>
-                <View style={[styles.formGroup, { flex: 1 }]}>
+                <View style={[styles.formGroup, styles.formColumn]}>
                   <Text style={[styles.formLabel, { color: theme.textPrimary }]}>Đơn hàng tối thiểu (VND)</Text>
                   <TextInput
                     style={[styles.formInput, { backgroundColor: theme.surfaceBase, borderColor: theme.borderSubtle, color: theme.textPrimary }]}
@@ -584,7 +584,7 @@ export const VoucherManagementScreen: React.FC = () => {
                   />
                 </View>
 
-                <View style={[styles.formGroup, { flex: 1 }]}>
+                <View style={[styles.formGroup, styles.formColumn]}>
                   <Text style={[styles.formLabel, { color: theme.textPrimary }]}>Giới hạn số lượt dùng</Text>
                   <TextInput
                     style={[styles.formInput, { backgroundColor: theme.surfaceBase, borderColor: theme.borderSubtle, color: theme.textPrimary }]}
@@ -822,11 +822,14 @@ const styles = StyleSheet.create({
     padding: spacing.lg
   },
   modalHeaderTitleRow: {
+    flex: 1,
+    minWidth: 0,
     alignItems: 'center',
     flexDirection: 'row',
     gap: spacing.sm
   },
   modalTitle: {
+    flexShrink: 1,
     fontFamily: typography.families.operationalBold,
     fontSize: typography.sizes.lg
   },
@@ -841,7 +844,7 @@ const styles = StyleSheet.create({
     gap: spacing.md,
     padding: spacing.lg
   },
-  formGroup: { gap: spacing.xs },
+  formGroup: { gap: spacing.xs, minWidth: 0 }, formColumn: { flexBasis: 160, flexGrow: 1, flexShrink: 1 },
   formLabel: {
     fontFamily: typography.families.bodyMedium,
     fontSize: typography.sizes.sm
@@ -860,6 +863,7 @@ const styles = StyleSheet.create({
   },
   typeSelector: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: spacing.sm
   },
   typeOption: {
@@ -879,11 +883,13 @@ const styles = StyleSheet.create({
   },
   formRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: spacing.md
   },
   modalFooter: {
     borderTopWidth: 1,
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: spacing.md,
     justifyContent: 'flex-end',
     padding: spacing.lg

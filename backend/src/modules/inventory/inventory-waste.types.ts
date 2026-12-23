@@ -1,4 +1,4 @@
-import { InventoryWasteStatus } from '@prisma/client';
+import { InventoryWasteReason, InventoryWasteStatus } from '@prisma/client';
 import type {
   CreateInventoryWasteInput,
   InventoryWasteLineInput,
@@ -32,6 +32,7 @@ export type InventoryWasteDto = {
   id: number;
   wasteCode: string;
   status: InventoryWasteStatus;
+  reasonCode: InventoryWasteReason;
   wastedAt: Date;
   completedAt: Date | null;
   note: string | null;

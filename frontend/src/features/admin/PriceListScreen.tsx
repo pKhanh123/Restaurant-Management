@@ -141,8 +141,9 @@ export const PriceListScreen: React.FC = () => {
     return <View style={[styles.center, { backgroundColor: theme.surfaceCanvas }]}><ActivityIndicator color={theme.primary} size="large" /></View>;
   }
 
+  const Workspace = isCompact ? ScrollView : View;
   return (
-    <View style={[styles.container, { backgroundColor: theme.surfaceCanvas }]}>
+    <Workspace style={[styles.container, { backgroundColor: theme.surfaceCanvas }]} {...(isCompact ? { keyboardShouldPersistTaps: 'handled' as const } : {})}>
       <ScreenHeader
         title="Bảng giá chung"
         description="Một nguồn giá cho POS, QR, bán mang đi và các kênh bán hàng"
@@ -164,18 +165,18 @@ export const PriceListScreen: React.FC = () => {
         <Surface level="raised" style={styles.statCard}><Text style={[styles.statLabel, { color: theme.textSecondary }]}>Phiên bản dữ liệu</Text><Text style={[styles.statValue, { color: theme.primary }]}>v{Math.max(0, ...items.map(item => item.version))}</Text><Text style={[styles.statHint, { color: theme.textSecondary }]}>cập nhật realtime</Text></Surface>
       </View>
 
-      <View style={styles.contentRow}>
-        <Surface level="base" style={[styles.filterPanel, { width: isCompact ? '100%' : 220 }]}>
+      <View style={[styles.contentRow, isCompact && styles.contentCompact]}>
+        <Surface level="base" style={[styles.filterPanel, isCompact && styles.filterCompact]}>
           <Text style={[styles.panelTitle, { color: theme.textPrimary }]}>Bộ lọc</Text>
           <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>Nhóm món</Text>
           <Pressable onPress={() => setCategoryId(null)} style={[styles.filterOption, { backgroundColor: categoryId === null ? theme.interactiveSecondary : 'transparent' }]}><Text style={[styles.filterText, { color: categoryId === null ? theme.primary : theme.textSecondary }]}>Tất cả nhóm</Text><Text style={[styles.count, { color: theme.textSecondary }]}>{items.length}</Text></Pressable>
           {categories.map(category => <Pressable key={category.id} onPress={() => setCategoryId(category.id)} style={[styles.filterOption, { backgroundColor: categoryId === category.id ? theme.interactiveSecondary : 'transparent' }]}><Text numberOfLines={1} style={[styles.filterText, { color: categoryId === category.id ? theme.primary : theme.textSecondary }]}>{category.name}</Text><Text style={[styles.count, { color: theme.textSecondary }]}>{items.filter(item => item.categoryId === category.id).length}</Text></Pressable>)}
         </Surface>
 
-        <Surface level="base" style={styles.tableSurface}>
+        <Surface level="base" style={[styles.tableSurface, isCompact && styles.tableCompact]}>
           <View style={styles.tableToolbar}>
             <View style={[styles.searchBox, { borderColor: theme.borderSubtle, backgroundColor: theme.surfaceBase }]}><AppIcon icon={Search} color={theme.textSecondary} size={17} /><TextInput value={query} onChangeText={setQuery} placeholder="Tìm mã hoặc tên món" placeholderTextColor={theme.textSecondary} style={[styles.searchInput, { color: theme.textPrimary }]} /></View>
-            <Pressable onPress={toggleAll} style={styles.selectAll}><View style={[styles.checkbox, { borderColor: allFilteredSelected ? theme.primary : theme.borderStrong, backgroundColor: allFilteredSelected ? theme.primary : 'transparent' }]}>{allFilteredSelected && <AppIcon icon={Check} color="#fff" size={13} />}</View><Text style={[styles.selectLabel, { color: theme.textSecondary }]}>Chọn tất cả</Text></Pressable>
+            <Pressable testID="price-select-all" accessibilityRole="checkbox" accessibilityLabel="Chọn tất cả" accessibilityState={{ checked: allFilteredSelected }} onPress={toggleAll} style={styles.selectAll}><View style={[styles.checkbox, { borderColor: allFilteredSelected ? theme.primary : theme.borderStrong, backgroundColor: allFilteredSelected ? theme.primary : 'transparent' }]}>{allFilteredSelected && <AppIcon icon={Check} color="#fff" size={13} />}</View><Text style={[styles.selectLabel, { color: theme.textSecondary }]}>Chọn tất cả</Text></Pressable>
             {selectedIds.length > 0 && <Text style={[styles.selectedText, { color: theme.primary }]}>{selectedIds.length} đã chọn</Text>}
           </View>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ minWidth: 900 }}>
@@ -203,16 +204,16 @@ export const PriceListScreen: React.FC = () => {
       </View>
 
       <Modal visible={bulkOpen} transparent animationType="fade" onRequestClose={() => setBulkOpen(false)}>
-        <View style={styles.modalBackdrop}><Surface level="raised" style={styles.modalCard}>
-          <View style={styles.modalHeader}><View><Text style={[styles.modalTitle, { color: theme.textPrimary }]}>Áp dụng công thức giá</Text><Text style={[styles.modalSubtitle, { color: theme.textSecondary }]}>{selectedIds.length} món được chọn</Text></View><Pressable onPress={() => setBulkOpen(false)}><AppIcon icon={X} color={theme.textSecondary} size={22} /></Pressable></View>
+        <View style={styles.modalBackdrop}><Surface level="raised" style={styles.modalCard}><ScrollView testID="bulk-price-form" contentContainerStyle={styles.modalContent} keyboardShouldPersistTaps="handled">
+          <View style={styles.modalHeader}><View style={styles.modalHeadingCopy}><Text style={[styles.modalTitle, { color: theme.textPrimary }]}>Áp dụng công thức giá</Text><Text style={[styles.modalSubtitle, { color: theme.textSecondary }]}>{selectedIds.length} món được chọn</Text></View><Pressable onPress={() => setBulkOpen(false)}><AppIcon icon={X} color={theme.textSecondary} size={22} /></Pressable></View>
           <View style={styles.modeRow}>{(['percent', 'amount', 'fixed'] as BulkMode[]).map(mode => <Pressable key={mode} onPress={() => setBulkMode(mode)} style={[styles.modeButton, { borderColor: bulkMode === mode ? theme.primary : theme.borderSubtle, backgroundColor: bulkMode === mode ? theme.interactiveSecondary : theme.surfaceBase }]}><AppIcon icon={mode === 'percent' ? Percent : mode === 'amount' ? Plus : Tag} color={bulkMode === mode ? theme.primary : theme.textSecondary} size={16} /><Text style={[styles.modeText, { color: bulkMode === mode ? theme.primary : theme.textSecondary }]}>{mode === 'percent' ? 'Theo %' : mode === 'amount' ? 'Cộng/trừ tiền' : 'Giá cố định'}</Text></Pressable>)}</View>
           <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>Giá trị</Text><TextInput keyboardType="numeric" value={bulkValue} onChangeText={setBulkValue} placeholder={bulkMode === 'percent' ? 'Ví dụ: 10' : 'Ví dụ: 30000'} placeholderTextColor={theme.textSecondary} style={[styles.bulkInput, { color: theme.textPrimary, borderColor: theme.borderSubtle, backgroundColor: theme.surfaceBase }]} />
           <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>Làm tròn đến</Text><View style={styles.roundingRow}>{([100, 1000, 10000] as const).map(value => <Pressable key={value} onPress={() => setRounding(value)} style={[styles.roundButton, { borderColor: rounding === value ? theme.primary : theme.borderSubtle, backgroundColor: rounding === value ? theme.interactiveSecondary : theme.surfaceBase }]}><Text style={[styles.roundText, { color: rounding === value ? theme.primary : theme.textSecondary }]}>{money.format(value)} đ</Text></Pressable>)}</View>
           <View style={styles.modalActions}><Button label="Hủy" variant="secondary" onPress={() => setBulkOpen(false)} /><Button label="Áp dụng" variant="primary" icon={Check} onPress={submitBulk} /></View>
-        </Surface></View>
+        </ScrollView></Surface></View>
       </Modal>
       <PriceListImportModal visible={importOpen} onClose={() => setImportOpen(false)} />
-    </View>
+    </Workspace>
   );
 };
 
@@ -226,7 +227,7 @@ const styles = StyleSheet.create({
   statValue: { fontFamily: typography.families.bodyBold, fontSize: 25, marginTop: 4 },
   statHint: { fontFamily: typography.families.body, fontSize: typography.sizes.xs, marginTop: 2 },
   contentRow: { flex: 1, flexDirection: 'row', gap: spacing.md, padding: spacing.lg, paddingTop: 0 },
-  filterPanel: { minHeight: 300, padding: spacing.md },
+  contentCompact: { flexBasis: 'auto', flexDirection: 'column', flexGrow: 0, flexShrink: 0 }, filterPanel: { minHeight: 300, padding: spacing.md, width: 220 }, filterCompact: { minHeight: 0, width: '100%' }, tableCompact: { flexBasis: 'auto', flexGrow: 0, flexShrink: 0, height: 420, minHeight: 420 },
   panelTitle: { fontFamily: typography.families.bodyBold, fontSize: typography.sizes.lg, marginBottom: spacing.lg },
   fieldLabel: { fontFamily: typography.families.bodySemibold, fontSize: typography.sizes.xs, marginBottom: spacing.xs, marginTop: spacing.sm },
   filterOption: { alignItems: 'center', borderRadius: radii.sm, flexDirection: 'row', justifyContent: 'space-between', marginBottom: 3, minHeight: 38, paddingHorizontal: spacing.sm },
@@ -255,7 +256,7 @@ const styles = StyleSheet.create({
   priceInput: { borderRadius: radii.sm, borderWidth: 1, fontFamily: typography.families.bodySemibold, fontSize: typography.sizes.sm, minHeight: 38, paddingHorizontal: spacing.sm, textAlign: 'right', width: 145 },
   inputLoader: { position: 'absolute', right: spacing.sm },
   modalBackdrop: { alignItems: 'center', backgroundColor: 'rgba(15, 23, 42, 0.42)', flex: 1, justifyContent: 'center', padding: spacing.lg },
-  modalCard: { maxWidth: 520, padding: spacing.lg, width: '100%' },
+  modalCard: { maxHeight: '100%', maxWidth: 520, overflow: 'hidden', width: '100%' }, modalContent: { padding: spacing.lg }, modalHeadingCopy: { flex: 1, minWidth: 0 },
   modalHeader: { alignItems: 'flex-start', flexDirection: 'row', justifyContent: 'space-between', marginBottom: spacing.md },
   modalTitle: { fontFamily: typography.families.bodyBold, fontSize: typography.sizes.xl },
   modalSubtitle: { fontFamily: typography.families.body, fontSize: typography.sizes.sm, marginTop: 2 },
@@ -266,5 +267,5 @@ const styles = StyleSheet.create({
   roundingRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   roundButton: { borderRadius: radii.md, borderWidth: 1, paddingHorizontal: spacing.sm, paddingVertical: spacing.sm },
   roundText: { fontFamily: typography.families.bodyMedium, fontSize: typography.sizes.xs },
-  modalActions: { flexDirection: 'row', gap: spacing.sm, justifyContent: 'flex-end', marginTop: spacing.lg }
+  modalActions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, justifyContent: 'flex-end', marginTop: spacing.lg }
 });

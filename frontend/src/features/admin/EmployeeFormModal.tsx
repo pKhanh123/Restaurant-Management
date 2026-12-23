@@ -92,7 +92,7 @@ function ReferencePicker({ label, selectedId, options, testPrefix, onSelect, onC
   return <View style={styles.picker}>
     <Text style={[styles.fieldLabel, { color: theme.textPrimary }]}>{label}</Text>
     <Pressable testID={`${testPrefix}-filter`} onPress={() => setOpen(value => !value)} style={[styles.select, { borderColor: open ? theme.primary : theme.borderSubtle, backgroundColor: theme.surfaceBase }]}>
-      <Text style={{ color: selected ? theme.textPrimary : theme.textSecondary }}>{selected?.name || `Chọn ${label.toLowerCase()}`}</Text>
+      <Text style={[styles.selectLabel, { color: selected ? theme.textPrimary : theme.textSecondary }]}>{selected?.name || `Chọn ${label.toLowerCase()}`}</Text>
       <AppIcon icon={open ? ChevronUp : ChevronDown} color={theme.textSecondary} size={16} />
     </Pressable>
     {open && <View style={[styles.optionList, { backgroundColor: theme.surfaceRaised, borderColor: theme.borderSubtle }]}>
@@ -290,7 +290,7 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
                 <View style={styles.fieldBlock}>
                   <Text style={[styles.fieldLabel, { color: theme.textPrimary }]}>Tài khoản đăng nhập (không bắt buộc)</Text>
                   <Pressable testID="employee-account-picker" accessibilityState={{ expanded: accountOpen }} onPress={() => { setAccountOpen(value => !value); setAccountSearch(''); }} style={[styles.select, { backgroundColor: theme.surfaceBase, borderColor: theme.borderSubtle }]}>
-                    <Text style={{ color: currentUser ? theme.textPrimary : theme.textSecondary }}>{currentUser ? `${currentUser.name} · ${currentUser.username}` : 'Chưa liên kết tài khoản'}</Text>
+                    <Text style={[styles.selectLabel, { color: currentUser ? theme.textPrimary : theme.textSecondary }]}>{currentUser ? `${currentUser.name} · ${currentUser.username}` : 'Chưa liên kết tài khoản'}</Text>
                     <AppIcon icon={accountOpen ? ChevronUp : ChevronDown} color={theme.textSecondary} size={16} />
                   </Pressable>
                   {accountOpen && <View style={[styles.optionList, { backgroundColor: theme.surfaceRaised, borderColor: theme.borderSubtle }]}>
@@ -375,8 +375,8 @@ const styles = StyleSheet.create({
   fieldLabel: { fontFamily: typography.families.bodySemibold, fontSize: typography.sizes.sm },
   chips: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   choiceChip: { alignItems: 'center', borderRadius: radii.pill, borderWidth: 1, justifyContent: 'center', minHeight: 38, paddingHorizontal: spacing.md },
-  picker: { flex: 1, gap: spacing.xs, minWidth: 220 }, select: { alignItems: 'center', borderRadius: radii.md, borderWidth: 1, flexDirection: 'row', justifyContent: 'space-between', minHeight: 44, paddingHorizontal: spacing.md },
-  optionList: { borderRadius: radii.md, borderWidth: 1, maxHeight: 280, overflow: 'hidden' }, option: { minHeight: 40, justifyContent: 'center', paddingHorizontal: spacing.md }, accountSearch: { borderBottomWidth: 1, minHeight: 42, paddingHorizontal: spacing.md },
+  picker: { flex: 1, gap: spacing.xs, minWidth: 0 }, selectLabel: { flex: 1, minWidth: 0 }, select: { alignItems: 'center', borderRadius: radii.md, borderWidth: 1, flexDirection: 'row', justifyContent: 'space-between', minHeight: 44, paddingHorizontal: spacing.md },
+  optionList: { borderRadius: radii.md, borderWidth: 1, overflow: 'hidden' }, option: { minHeight: 40, justifyContent: 'center', paddingHorizontal: spacing.md }, accountSearch: { borderBottomWidth: 1, minHeight: 42, paddingHorizontal: spacing.md },
   statusCard: { alignItems: 'flex-start', borderRadius: radii.md, borderWidth: 1, gap: spacing.sm, padding: spacing.md }, statusActions: { alignSelf: 'stretch', flexDirection: 'row', gap: spacing.sm, justifyContent: 'flex-end' },
-  quickCreate: { borderTopWidth: 1, gap: spacing.sm, padding: spacing.md }, footer: { alignItems: 'center', borderTopWidth: 1, flexDirection: 'row', gap: spacing.sm, justifyContent: 'flex-end', padding: spacing.md }
+  quickCreate: { borderTopWidth: 1, gap: spacing.sm, padding: spacing.md }, footer: { alignItems: 'center', borderTopWidth: 1, flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, justifyContent: 'flex-end', padding: spacing.md }
 });

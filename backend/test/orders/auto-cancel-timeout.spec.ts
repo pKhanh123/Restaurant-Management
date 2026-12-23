@@ -108,13 +108,15 @@ describe('Auto-Cancel Timeout Orders (Tier 2 Logic)', () => {
       qrCodeToken: table.qrCodeToken,
       items: [{ menuItemId: burger.id, quantity: 1, selectedModifiers: [] }]
     }, adminId);
+    await OrdersService.authorizeReservationOrderPayLater(order1.order.id, { reason: 'Fixture approved pay after service' }, adminId, 'Fixture Admin');
     await OrdersService.updateOrderStatus(order1.order.id, 'PREPARING');
 
     // Order 2: READY
     const order2 = await OrdersService.createOrder({
       orderType: 'TAKE_AWAY',
       items: [{ menuItemId: burger.id, quantity: 1, selectedModifiers: [] }]
-    });
+    }, adminId);
+    await OrdersService.authorizeReservationOrderPayLater(order2.order.id, { reason: 'Fixture approved pay after service' }, adminId, 'Fixture Admin');
     await OrdersService.updateOrderStatus(order2.order.id, 'PREPARING');
     await OrdersService.updateOrderStatus(order2.order.id, 'READY');
 

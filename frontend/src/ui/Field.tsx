@@ -84,7 +84,7 @@ export const Field: React.FC<FieldProps> = ({
 };
 
 const styles = StyleSheet.create({
-  container: { gap: spacing.xs },
+  container: { gap: spacing.xs, minWidth: 0, maxWidth: '100%' },
   label: { fontFamily: typography.families.bodySemibold, fontSize: typography.sizes.sm, lineHeight: typography.lineHeights.sm },
   input: {
     borderRadius: radii.md,
@@ -92,6 +92,8 @@ const styles = StyleSheet.create({
     fontFamily: typography.families.body,
     fontSize: typography.sizes.md,
     minHeight: spacing.touchTargetMobile,
+    minWidth: 0,
+    maxWidth: '100%',
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm
   },

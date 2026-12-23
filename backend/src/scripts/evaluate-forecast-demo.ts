@@ -12,7 +12,7 @@ const localDayEnd = (date: string) => new Date(Date.parse(`${date}T00:00:00Z`) +
 
 async function main() {
   const [menus, ingredients, sales] = await Promise.all([
-    prisma.menuItem.findMany({ where: { sku: { startsWith: 'SYN-MENU-' } }, select: { id: true, sku: true, menuItemIngredients: { select: { ingredientId: true, quantityRequired: true } } }, orderBy: { sku: 'asc' } }),
+    prisma.menuItem.findMany({ where: { sku: { startsWith: 'SYN-MENU-' } }, select: { id: true, sku: true, menuItemIngredients: { select: { ingredientId: true, quantityRequired: true, yieldPercent: true } } }, orderBy: { sku: 'asc' } }),
     prisma.ingredient.findMany({ where: { sku: { startsWith: 'SYN-ING-' } }, select: { id: true, name: true, unit: true, currentStock: true, minThreshold: true } }),
     prisma.order.findMany({ where: { status: 'COMPLETED', code: { startsWith: 'SYN-' } }, select: {
       completedAt: true, items: { select: { menuItemId: true, quantity: true,

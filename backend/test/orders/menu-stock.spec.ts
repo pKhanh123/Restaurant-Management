@@ -168,6 +168,63 @@ describe('Menu item stock reservation and restoration (Phase 7)', () => {
     expect(storedItem.stockQuantity).toBe(2);
   });
 
+  it('blocks 5,000 portions without creating an order or deducting an ingredient', async () => {
+    const item = await createMenuItem(0, false);
+    const ingredient = await prismaTest.ingredient.create({
+      data: { sku: 'MAX-PORTIONS', name: 'Bột áo', unit: 'gram', currentStock: 20, costPerUnit: 2 }
+    });
+    await prismaTest.menuItemIngredient.create({
+      data: { menuItemId: item.id, ingredientId: ingredient.id, quantityRequired: 2 }
+    });
+    const before = await prismaTest.order.count();
+    await expect(OrdersService.createOrder(takeAwayItem(item.id, 5000))).rejects.toMatchObject({
+      statusCode: 409,
+      message: expect.stringContaining('Không đủ nguyên liệu “Bột áo”')
+    });
+    expect(await prismaTest.order.count()).toBe(before);
+    expect(await prismaTest.inventoryTransaction.count({ where: { ingredientId: ingredient.id } })).toBe(0);
+    expect((await prismaTest.ingredient.findUniqueOrThrow({ where: { id: ingredient.id } })).currentStock).toBe(20);
+  });
+
+  it('combines requirements for two dishes sharing an ingredient and rolls back finished stock', async () => {
+    const a = await createMenuItem(8);
+    const b = await createMenuItem(8);
+    const ingredient = await prismaTest.ingredient.create({
+      data: { sku: 'SHARED-STOCK', name: 'Bột chung', unit: 'gram', currentStock: 10, costPerUnit: 5 }
+    });
+    await prismaTest.menuItemIngredient.createMany({ data: [a, b].map(item => ({
+      menuItemId: item.id, ingredientId: ingredient.id, quantityRequired: 3
+    })) });
+    await expect(OrdersService.createOrder({ orderType: 'TAKE_AWAY', items: [
+      { menuItemId: a.id, quantity: 2, selectedModifiers: [] },
+      { menuItemId: b.id, quantity: 2, selectedModifiers: [] }
+    ] })).rejects.toMatchObject({ statusCode: 409, message: expect.stringContaining('cần 12 gram, còn 10 gram') });
+    const stored = await prismaTest.menuItem.findMany({ where: { id: { in: [a.id, b.id] } } });
+    expect(stored.map(item => item.stockQuantity)).toEqual([8, 8]);
+  });
+
+  it('rechecks concurrent payments and does not record payment or a second deduction for the rejected order', async () => {
+    const item = await createMenuItem(0, false);
+    const ingredient = await prismaTest.ingredient.create({
+      data: { sku: 'LAST-RAW', name: 'Phần bột cuối', unit: 'gram', currentStock: 8, costPerUnit: 5 }
+    });
+    await prismaTest.menuItemIngredient.create({
+      data: { menuItemId: item.id, ingredientId: ingredient.id, quantityRequired: 8 }
+    });
+    const a = await OrdersService.createOrder(takeAwayItem(item.id));
+    const b = await OrdersService.createOrder(takeAwayItem(item.id));
+    const ids = [a.order.id, b.order.id];
+    const result = await Promise.allSettled(ids.map(id => OrdersService.payOrder(id, { paymentMethod: 'CASH' })));
+    expect(result.filter(value => value.status === 'fulfilled')).toHaveLength(1);
+    const failed = result.find(value => value.status === 'rejected');
+    expect(failed).toMatchObject({ reason: { statusCode: 409 } });
+    const rejectedId = ids[result.findIndex(value => value.status === 'rejected')];
+    expect((await prismaTest.order.findUniqueOrThrow({ where: { id: rejectedId } })).paymentStatus).toBe('UNPAID');
+    expect(await prismaTest.orderPaymentTransaction.count({ where: { orderId: rejectedId } })).toBe(0);
+    expect((await prismaTest.ingredient.findUniqueOrThrow({ where: { id: ingredient.id } })).currentStock).toBe(0);
+    expect(await prismaTest.inventoryTransaction.count({ where: { ingredientId: ingredient.id, type: 'AUTO_DEDUCT' } })).toBe(1);
+  });
+
   it('allows only one of two concurrent orders to reserve the last unit', async () => {
     const item = await createMenuItem(1);
 

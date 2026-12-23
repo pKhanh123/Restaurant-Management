@@ -514,7 +514,7 @@ export const TableOrderScreen: React.FC<Props> = ({ tableNumber = 4, qrCodeToken
                   : `Mã đơn ${liveOrder.code}`}
               </Text>
             </View>
-            <StatusBadge {...orderStatusConfig(liveOrder.status)} label={orderWorkflowLabel(liveOrder.status, liveOrder.paymentStatus)} />
+            <StatusBadge {...orderStatusConfig(liveOrder.status)} label={orderWorkflowLabel(liveOrder.status, liveOrder.paymentStatus, liveOrder.payLaterAuthorized)} />
           </View>
 
           {orderError && <InlineAlert title="Thông tin thanh toán" message={orderError} />}
@@ -638,7 +638,7 @@ export const TableOrderScreen: React.FC<Props> = ({ tableNumber = 4, qrCodeToken
                               }
                             ]}
                           >
-                            {orderWorkflowLabel(order.status, order.paymentStatus)}
+                            {orderWorkflowLabel(order.status, order.paymentStatus, order.payLaterAuthorized)}
                           </Text>
                         </View>
                       </Pressable>
@@ -772,7 +772,7 @@ export const TableOrderScreen: React.FC<Props> = ({ tableNumber = 4, qrCodeToken
                             <Text style={[styles.batchOrderTitle, { color: isCurrentBatch ? theme.primary : theme.textPrimary }]}>
                               Đợt {batchNumber} · Mã #{batchOrder.code} {isCurrentBatch ? '(Đang xem)' : ''}
                             </Text>
-                            <StatusBadge {...orderStatusConfig(batchOrder.status)} label={orderWorkflowLabel(batchOrder.status, batchOrder.paymentStatus)} />
+                            <StatusBadge {...orderStatusConfig(batchOrder.status)} label={orderWorkflowLabel(batchOrder.status, batchOrder.paymentStatus, batchOrder.payLaterAuthorized)} />
                           </View>
                           <Text style={[styles.batchOrderTime, { color: theme.textSecondary }]}>
                             Đặt lúc {new Date(batchOrder.createdAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}
@@ -850,7 +850,7 @@ export const TableOrderScreen: React.FC<Props> = ({ tableNumber = 4, qrCodeToken
                       Đặt lúc {new Date(liveOrder.createdAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}
                     </Text>
                   </View>
-                  <StatusBadge {...orderStatusConfig(liveOrder.status)} label={orderWorkflowLabel(liveOrder.status, liveOrder.paymentStatus)} />
+                  <StatusBadge {...orderStatusConfig(liveOrder.status)} label={orderWorkflowLabel(liveOrder.status, liveOrder.paymentStatus, liveOrder.payLaterAuthorized)} />
                 </View>
 
                 <View style={styles.singleOrderDivider} />
@@ -1078,7 +1078,7 @@ export const TableOrderScreen: React.FC<Props> = ({ tableNumber = 4, qrCodeToken
       >
         <View style={[styles.modalBackdrop, { backgroundColor: 'rgba(0,0,0,0.65)' }]}>
           <SafeAreaView style={[styles.notifPromptModal, { backgroundColor: theme.surfaceBase, borderColor: theme.borderSubtle }]}>
-            <View style={styles.notifPromptContent}>
+            <ScrollView contentContainerStyle={styles.notifPromptContent} keyboardShouldPersistTaps="handled">
               <View style={[styles.notifPromptIconCircle, { backgroundColor: '#EFF6FF' }]}>
                 <AppIcon icon={Bell} color="#2563EB" size={36} />
               </View>
@@ -1103,7 +1103,7 @@ export const TableOrderScreen: React.FC<Props> = ({ tableNumber = 4, qrCodeToken
                   onPress={() => setIsNotifPromptModalOpen(false)}
                 />
               </View>
-            </View>
+            </ScrollView>
           </SafeAreaView>
         </View>
       </Modal>
@@ -1121,8 +1121,8 @@ export const TableOrderScreen: React.FC<Props> = ({ tableNumber = 4, qrCodeToken
         onApplyVoucher={setAppliedVoucher}
         orderNotes={orderNotes}
         onChangeOrderNotes={setOrderNotes}
-        onUpdateQuantity={updateCartQuantity}
-        onRemoveItem={removeFromCart}
+        onUpdateQuantity={(index, quantity) => { setOrderError(null); updateCartQuantity(index, quantity); }}
+        onRemoveItem={(index) => { setOrderError(null); removeFromCart(index); }}
         onClearCart={() => {
           clearCart();
           setAppliedVoucher(null);
@@ -1130,6 +1130,7 @@ export const TableOrderScreen: React.FC<Props> = ({ tableNumber = 4, qrCodeToken
         onSubmitOrder={() => void handleSendToKitchen()}
         submitLabel={`Tạo order & thanh toán trước (${formatVND(cartTotal)})`}
         isSubmitting={isSubmitting}
+        orderError={orderError}
         onClose={() => setIsCartModalOpen(false)}
       />
       <Modal visible={!!paymentQuote} transparent animationType="fade" onRequestClose={() => { if (!paymentBusy.current) setPaymentQuote(null); }}>
@@ -1333,14 +1334,14 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     padding: spacing.lg
   },
-  qrHeaderCopy: { flex: 1, gap: 2 },
+  qrHeaderCopy: { flex: 1, minWidth: 0, gap: 2 },
   qrTitle: {
     fontFamily: typography.families.operationalBold,
     fontSize: typography.sizes.xl,
     lineHeight: typography.lineHeights.xl
   },
   qrSubtitle: { fontFamily: typography.families.bodyMedium, fontSize: typography.sizes.sm },
-  closeButton: { alignItems: 'center', borderRadius: radii.md, height: 44, justifyContent: 'center', width: 44 },
+  closeButton: { flexShrink: 0, alignItems: 'center', borderRadius: radii.md, height: 44, justifyContent: 'center', width: 44 },
   qrBody: { gap: spacing.lg, padding: spacing.lg },
   qrCodePanel: { alignItems: 'center', gap: spacing.sm, padding: spacing.lg },
   qrPlaceholder: { alignItems: 'center', borderRadius: radii.md, borderWidth: 1, height: 132, justifyContent: 'center', width: 132 },
@@ -1365,6 +1366,7 @@ const styles = StyleSheet.create({
     borderRadius: radii.lg,
     borderWidth: 1,
     maxWidth: 420,
+    maxHeight: '94%',
     overflow: 'hidden',
     width: '92%'
   },

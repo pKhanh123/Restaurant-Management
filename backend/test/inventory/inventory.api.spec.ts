@@ -5,6 +5,7 @@ import { prismaTest, truncateAllTables } from '../helpers/database';
 import jwt from 'jsonwebtoken';
 import { env } from '../../src/config/env';
 import * as XLSX from 'xlsx';
+import { InventoryService } from '../../src/modules/inventory/inventory.service';
 
 describe('Inventory & BOM API Endpoints & Auto-Deduct (Integration Test)', () => {
   let adminToken: string;
@@ -224,6 +225,28 @@ describe('Inventory & BOM API Endpoints & Auto-Deduct (Integration Test)', () =>
     });
     expect(ingUpdated?.currentStock).toBe(10000);
     expect(ingUpdated?.costPerUnit).toBe(35);
+  });
+
+  it('xuất lượng thô theo tỷ lệ thu hồi và lưu đúng lượng trong sổ kho', async () => {
+    const ingredient = await prismaTest.ingredient.create({
+      data: { sku: 'YIELD-RAW', name: 'Rau thô', unit: 'g', currentStock: 300, costPerUnit: 20 }
+    });
+    const recipe = await request(app).put(`/api/inventory/recipes/${testMenuItemId}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ ingredients: [{ ingredientId: ingredient.id, quantityRequired: 100, yieldPercent: 80 }] });
+    expect(recipe.status).toBe(200);
+    expect(recipe.body.data.ingredients[0]).toMatchObject({ quantityRequired: 100, yieldPercent: 80, grossQuantity: 125, itemCost: 2500 });
+
+    const order = await prismaTest.order.create({ data: {
+      code: `YIELD-${ingredient.id}`, orderType: 'TAKE_AWAY', status: 'PENDING', paymentStatus: 'UNPAID',
+      totalAmount: 0, vatAmount: 0, finalAmount: 0
+    } });
+    await prismaTest.$transaction(tx => InventoryService.deductInventoryForOrder(tx, order.id, [
+      { menuItemId: testMenuItemId, quantity: 2 }
+    ]));
+
+    expect((await prismaTest.ingredient.findUniqueOrThrow({ where: { id: ingredient.id } })).currentStock).toBe(50);
+    expect((await prismaTest.inventoryTransaction.findFirstOrThrow({ where: { orderId: order.id, ingredientId: ingredient.id } })).quantity).toBe(-250);
   });
 
   it('cai dat BOM va tu dong tru kho khi thanh toan don hang (Auto-Deduct)', async () => {

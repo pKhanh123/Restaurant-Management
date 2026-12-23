@@ -47,7 +47,7 @@ ordersRouter.post('/:id/payment-quote', OrdersController.quoteReservationOrderPa
 ordersRouter.post('/:id/payment-declaration', OrdersController.declareReservationOrderPayment);
 ordersRouter.post('/:id/payment/confirm', authenticate, authorize('CASHIER', 'ADMIN'), OrdersController.confirmReservationOrderPayment);
 ordersRouter.post('/:id/payment/reject', authenticate, authorize('CASHIER', 'ADMIN'), OrdersController.rejectReservationOrderPayment);
-ordersRouter.post('/:id/pay-later', authenticate, authorize('CASHIER', 'ADMIN'), OrdersController.authorizeReservationOrderPayLater);
+ordersRouter.post('/:id/pay-later', authenticate, authorize('ADMIN'), OrdersController.authorizeReservationOrderPayLater);
 ordersRouter.post('/', optionalAuthenticate, OrdersController.createOrder);
 
 // PATCH /api/orders/:id/status (Chuyen trang thai bep FSM: Chi KITCHEN va ADMIN)

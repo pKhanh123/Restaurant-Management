@@ -75,6 +75,7 @@ export class PriceListService {
       items: items.map(item => {
         const costPrice = calculateRecipeCostOrNull(item.menuItem.menuItemIngredients.map(recipe => ({
           quantityRequired: recipe.quantityRequired,
+          yieldPercent: recipe.yieldPercent,
           costPerUnit: recipe.ingredient.costPerUnit
         })));
         return {
@@ -182,6 +183,7 @@ export class PriceListService {
     return serializePriceListCsv(rows.map(row => {
       const costPrice = calculateRecipeCostOrNull(row.menuItem.menuItemIngredients.map(recipe => ({
         quantityRequired: recipe.quantityRequired,
+        yieldPercent: recipe.yieldPercent,
         costPerUnit: recipe.ingredient.costPerUnit
       })));
       return {

@@ -49,6 +49,8 @@ import {
 } from './inventoryCatalogViewModel';
 
 interface InventoryCatalogScreenProps {
+  onCreateIngredient: () => void;
+  onImportIngredients: () => void;
   onOpenLegacyOperations: (row?: InventoryCatalogRowDto) => void;
   onOpenPurchaseReceipts: () => void;
   onOpenInventoryChecks: () => void;
@@ -77,7 +79,7 @@ function formatCost(row: InventoryCatalogRowDto): string {
   return row.costPrice === null ? '—' : `${row.costPrice.toLocaleString('vi-VN')} đ`;
 }
 
-export const InventoryCatalogScreen: React.FC<InventoryCatalogScreenProps> = ({ onOpenLegacyOperations, onOpenPurchaseReceipts, onOpenInventoryChecks, onOpenInventoryWastes, onOpenPurchaseReturns, onOpenSuppliers }) => {
+export const InventoryCatalogScreen: React.FC<InventoryCatalogScreenProps> = ({ onOpenLegacyOperations, onCreateIngredient, onImportIngredients, onOpenPurchaseReceipts, onOpenInventoryChecks, onOpenInventoryWastes, onOpenPurchaseReturns, onOpenSuppliers }) => {
   const { theme } = useTheme();
   const { token } = useAuth();
   const { categories, inventoryRevision } = useRestaurant();
@@ -158,10 +160,10 @@ export const InventoryCatalogScreen: React.FC<InventoryCatalogScreenProps> = ({ 
           <Pressable onPress={() => onOpenLegacyOperations()} style={[styles.reservedItem, { borderColor: theme.borderSubtle, backgroundColor: theme.surfaceSunken }]}>
             <Text style={[styles.reservedLabel, { color: theme.textPrimary }]}>Nguyên liệu / BOM</Text>
           </Pressable>
-          <Pressable onPress={() => onOpenLegacyOperations()} style={[styles.reservedItem, { borderColor: theme.borderSubtle, backgroundColor: theme.interactiveSecondary }]}>
+          <Pressable accessibilityRole="button" onPress={onCreateIngredient} style={[styles.reservedItem, { borderColor: theme.borderSubtle, backgroundColor: theme.interactiveSecondary }]}>
             <Text style={[styles.reservedLabel, { color: theme.primary }]}>Thêm nguyên liệu</Text>
           </Pressable>
-          <Pressable onPress={() => onOpenLegacyOperations()} style={[styles.reservedItem, { borderColor: theme.borderSubtle, backgroundColor: theme.interactiveSecondary }]}>
+          <Pressable accessibilityRole="button" onPress={onImportIngredients} style={[styles.reservedItem, { borderColor: theme.borderSubtle, backgroundColor: theme.interactiveSecondary }]}>
             <Text style={[styles.reservedLabel, { color: theme.primary }]}>Nhập Excel</Text>
           </Pressable>
           <Pressable onPress={onOpenPurchaseReceipts} style={[styles.reservedItem, { borderColor: theme.primary, backgroundColor: theme.interactiveSecondary }]}>

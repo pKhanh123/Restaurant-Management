@@ -100,7 +100,7 @@ export const ReceiptModal: React.FC<Props> = ({ visible, order, onClose }) => {
                 </View>
                 <View style={styles.metaRow}>
                   <Text style={[styles.metaLabel, { color: theme.textSecondary }]}>Trạng thái</Text>
-                  <StatusBadge tone={paymentStatus.tone} label={orderWorkflowLabel(order.status, order.paymentStatus)} />
+                  <StatusBadge tone={paymentStatus.tone} label={orderWorkflowLabel(order.status, order.paymentStatus, order.payLaterAuthorized, order.orderType !== 'DELIVERY')} />
                 </View>
                 {order.voidReason && (
                   <View style={[styles.voidReason, { backgroundColor: theme.surfaceSunken, borderColor: theme.borderSubtle }]}>
@@ -227,5 +227,5 @@ const styles = StyleSheet.create({
   footerNotice: { alignItems: 'center', gap: spacing.xs },
   footerThanks: { fontFamily: typography.families.bodySemibold, fontSize: typography.sizes.sm },
   footerSub: { fontFamily: typography.families.body, fontSize: typography.sizes.xs, textAlign: 'center' },
-  modalActions: { borderTopWidth: 1, flexDirection: 'row', gap: spacing.sm, justifyContent: 'flex-end', padding: spacing.md }
+  modalActions: { borderTopWidth: 1, flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, justifyContent: 'flex-end', padding: spacing.md }
 });

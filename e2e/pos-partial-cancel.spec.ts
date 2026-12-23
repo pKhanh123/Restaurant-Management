@@ -53,8 +53,7 @@ test(isIntegrationTitle(), async ({ browser, request, baseURL }, testInfo) => {
     const { data: { order } } = await orderResponse.json();
     const itemId = order.items[0].id as number;
     const ticket = kds.getByTestId(`kds-card-${order.code}`);
-    await expect(ticket).toBeVisible();
-    await expect(ticket.getByText('5×', { exact: true })).toBeVisible();
+    await expect(ticket).toHaveCount(0);
     const blockPath = `/api/orders/${order.id}/items/${itemId}/cancel`;
     const stockBefore = await db.inventoryTransaction.count({ where: { orderId: order.id } });
     expect((await request.post(blockPath, { headers: kitchen, data: { quantity: 1, reason: 'Forbidden test', requestId: randomUUID() } })).status()).toBe(403);
@@ -81,8 +80,7 @@ test(isIntegrationTitle(), async ({ browser, request, baseURL }, testInfo) => {
     expect(result.status(), await result.text()).toBe(200);
     expect((await result.json()).data.items.find((line: { id: number }) => line.id === itemId).quantity).toBe(3);
     await expect(pos.getByTestId('partial-cancel-success')).toBeVisible();
-    await expect(ticket.getByText('3×', { exact: true })).toBeVisible();
-    await expect(ticket.getByText('5×', { exact: true })).toHaveCount(0);
+    await expect(ticket).toHaveCount(0);
     expect(guestReceived).toBe(false);
 
     const replay = await request.post(blockPath, { headers: cashier, data: result.request().postDataJSON() });

@@ -1,13 +1,16 @@
 import React from 'react';
 import {
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   SafeAreaView,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
-  View
+  View,
+  useWindowDimensions
 } from 'react-native';
 import { Minus, Plus, ShoppingBag, Tag, Trash2, UtensilsCrossed, X } from 'lucide-react-native';
 import { CartItem } from '../../contexts/RestaurantContext';
@@ -15,7 +18,9 @@ import { useTheme } from '../../contexts/ThemeContext';
 import { VoucherValidationResultDto } from '../../api/contracts';
 import { validateVoucherApi } from '../../api/vouchers';
 import { elevation, radii, spacing, typography } from '../../theme';
-import { AppIcon, Button } from '../../ui';
+import { AppIcon, Button, InlineAlert } from '../../ui';
+import { OrderQuantityInput } from '../../ui/OrderQuantityInput';
+import { MAX_ORDER_LINE_QUANTITY } from '../../lib/orderQuantity';
 
 const formatVND = (amount: number) =>
   new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(amount);
@@ -39,6 +44,7 @@ interface CustomerCartModalProps {
   onClearCart: () => void;
   onSubmitOrder: () => void;
   isSubmitting: boolean;
+  orderError?: string | null;
   onClose: () => void;
   submitLabel?: string;
 }
@@ -60,10 +66,14 @@ export const CustomerCartModal: React.FC<CustomerCartModalProps> = ({
   onClearCart,
   onSubmitOrder,
   isSubmitting,
+  orderError,
   onClose,
   submitLabel = `Gửi bếp ngay (${formatVND(cartTotal)})`
 }) => {
   const { theme } = useTheme();
+  const { width, height } = useWindowDimensions();
+  const compact = width < 480;
+  const scrollActions = compact || height < 550;
   const [voucherInput, setVoucherInput] = React.useState('');
   const [voucherError, setVoucherError] = React.useState<string | null>(null);
   const [isCheckingVoucher, setIsCheckingVoucher] = React.useState(false);
@@ -89,6 +99,13 @@ export const CustomerCartModal: React.FC<CustomerCartModalProps> = ({
     setVoucherError(null);
   };
 
+  const footer = cart.length > 0 && (
+    <View style={[styles.footer, compact && styles.footerCompact, { borderTopColor: theme.borderSubtle, backgroundColor: theme.surfaceBase }]}>
+      <Button variant="secondary" label="Chọn thêm món" onPress={onClose} />
+      <Button variant="primary" label={submitLabel} icon={UtensilsCrossed} loading={isSubmitting} onPress={onSubmitOrder} />
+    </View>
+  );
+
   return (
     <Modal
       visible={visible}
@@ -96,7 +113,7 @@ export const CustomerCartModal: React.FC<CustomerCartModalProps> = ({
       transparent
       onRequestClose={onClose}
     >
-      <View style={[styles.backdrop, { backgroundColor: theme.overlay }]}>
+      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={[styles.backdrop, { backgroundColor: theme.overlay }]}>
         <SafeAreaView
           testID="customer-cart-modal"
           style={[
@@ -149,9 +166,15 @@ export const CustomerCartModal: React.FC<CustomerCartModalProps> = ({
             </View>
           </View>
 
+          {!!orderError && cart.length > 0 && (
+            <View style={styles.orderError}>
+              <InlineAlert title="Chưa thể tạo đơn" message={orderError} />
+            </View>
+          )}
+
           {/* Cart Content */}
           {cart.length === 0 ? (
-            <View style={styles.emptyContainer}>
+            <ScrollView style={styles.scrollBody} contentContainerStyle={styles.emptyContainer} keyboardShouldPersistTaps="handled">
               <View style={[styles.emptyIconCircle, { backgroundColor: theme.surfaceSunken }]}>
                 <AppIcon icon={ShoppingBag} color={theme.textSecondary} size={48} />
               </View>
@@ -166,12 +189,9 @@ export const CustomerCartModal: React.FC<CustomerCartModalProps> = ({
                 label="Chọn món ngay"
                 onPress={onClose}
               />
-            </View>
+            </ScrollView>
           ) : (
-            <ScrollView
-              contentContainerStyle={styles.scrollContent}
-              showsVerticalScrollIndicator={false}
-            >
+            <ScrollView style={styles.scrollBody} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.scrollContent}>
               {/* Danh sách món ăn trong giỏ */}
               <View style={styles.itemsSection}>
                 {cart.map((item, index) => (
@@ -241,14 +261,12 @@ export const CustomerCartModal: React.FC<CustomerCartModalProps> = ({
                             <AppIcon icon={Minus} color={theme.textPrimary} size={15} />
                           </Pressable>
 
-                          <Text style={[styles.stepperQuantity, { color: theme.textPrimary }]}>
-                            {item.quantity}
-                          </Text>
+                          <OrderQuantityInput quantity={item.quantity} onChange={value => onUpdateQuantity(index, value)} label={`Số lượng ${item.menuItem.name}`} testID={`customer-quantity-${index}`} />
 
                           <Pressable
                             accessibilityRole="button"
                             accessibilityLabel={`Tăng số lượng ${item.menuItem.name}`}
-                            onPress={() => onUpdateQuantity(index, item.quantity + 1)}
+                            onPress={() => onUpdateQuantity(index, Math.min(MAX_ORDER_LINE_QUANTITY, item.quantity + 1))}
                             style={({ pressed }) => [
                               styles.stepperBtn,
                               {
@@ -292,6 +310,7 @@ export const CustomerCartModal: React.FC<CustomerCartModalProps> = ({
                       color: theme.textPrimary
                     }
                   ]}
+                  accessibilityLabel="Ghi chú cho bếp"
                   placeholder="VD: Không cay, cho nhiều đá, mang ra cùng lúc..."
                   placeholderTextColor={theme.textSecondary}
                   value={orderNotes}
@@ -339,6 +358,7 @@ export const CustomerCartModal: React.FC<CustomerCartModalProps> = ({
                           color: theme.textPrimary
                         }
                       ]}
+                      accessibilityLabel="Mã ưu đãi"
                       placeholder="Nhập mã (VD: CRISPY10, GIAM20K)"
                       placeholderTextColor={theme.textSecondary}
                       value={voucherInput}
@@ -397,28 +417,13 @@ export const CustomerCartModal: React.FC<CustomerCartModalProps> = ({
                   </Text>
                 </View>
               </View>
+              {scrollActions && footer}
             </ScrollView>
           )}
 
-          {/* Footer Actions */}
-          {cart.length > 0 && (
-            <View style={[styles.footer, { borderTopColor: theme.borderSubtle, backgroundColor: theme.surfaceBase }]}>
-              <Button
-                variant="secondary"
-                label="Chọn thêm món"
-                onPress={onClose}
-              />
-              <Button
-                variant="primary"
-                label={submitLabel}
-                icon={UtensilsCrossed}
-                loading={isSubmitting}
-                onPress={onSubmitOrder}
-              />
-            </View>
-          )}
+          {!scrollActions && footer}
         </SafeAreaView>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 };
@@ -443,15 +448,20 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     flexDirection: 'row',
     justifyContent: 'space-between',
-    paddingHorizontal: spacing.lg,
+    gap: spacing.xs,
+    flexShrink: 0,
+    paddingHorizontal: spacing.md,
     paddingVertical: spacing.md
   },
   headerLeft: {
+    flex: 1,
+    minWidth: 0,
     alignItems: 'center',
     flexDirection: 'row',
     gap: spacing.sm
   },
   iconCircle: {
+    flexShrink: 0,
     alignItems: 'center',
     borderRadius: radii.pill,
     height: 38,
@@ -459,6 +469,8 @@ const styles = StyleSheet.create({
     width: 38
   },
   headerTitleGroup: {
+    flex: 1,
+    minWidth: 0,
     gap: 2
   },
   headerTitle: {
@@ -470,6 +482,7 @@ const styles = StyleSheet.create({
     fontSize: typography.sizes.xs
   },
   headerRight: {
+    flexShrink: 0,
     alignItems: 'center',
     flexDirection: 'row',
     gap: spacing.xs
@@ -515,6 +528,8 @@ const styles = StyleSheet.create({
     maxWidth: 320,
     textAlign: 'center'
   },
+  orderError: { flexShrink: 0, paddingHorizontal: spacing.md, paddingTop: spacing.sm },
+  scrollBody: { flexGrow: 0, flexShrink: 1, minHeight: 0 },
   scrollContent: {
     gap: spacing.md,
     padding: spacing.md
@@ -564,6 +579,8 @@ const styles = StyleSheet.create({
   },
   itemFooterRow: {
     alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: spacing.xs,
     borderTopWidth: 1,
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -591,12 +608,6 @@ const styles = StyleSheet.create({
     height: 30,
     justifyContent: 'center',
     width: 30
-  },
-  stepperQuantity: {
-    fontFamily: typography.families.operationalBold,
-    fontSize: typography.sizes.sm,
-    minWidth: 22,
-    textAlign: 'center'
   },
   deleteBtn: {
     alignItems: 'center',
@@ -671,6 +682,7 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
     padding: spacing.md
   },
+  footerCompact: { flexDirection: 'column', paddingHorizontal: 0 },
   voucherSection: {
     borderRadius: radii.md,
     borderWidth: 1,
@@ -692,6 +704,7 @@ const styles = StyleSheet.create({
     gap: spacing.sm
   },
   voucherInput: {
+    minWidth: 0,
     borderRadius: radii.sm,
     borderWidth: 1,
     flex: 1,
