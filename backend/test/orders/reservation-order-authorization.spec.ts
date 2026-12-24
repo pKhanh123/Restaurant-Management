@@ -245,7 +245,8 @@ describe('reservation order authorization and prepayment gate', () => {
     expect((await prismaTest.menuItem.findUniqueOrThrow({ where: { id: item.id } })).stockQuantity).toBe(beforeStock - 3);
     expect(await prismaTest.auditLog.count({ where: { targetType: 'Order', targetId: order.id, action: 'RESERVATION_ORDER_PAY_LATER_AUTHORIZED' } })).toBe(1);
 
-    const settled = await request(app).post(`/api/orders/${order.id}/pay`).set('Authorization', `Bearer ${cashierToken}`).send({ paymentMethod: 'CASH' });
+    const expectedQuote = (await request(app).get(`/api/orders/${order.id}/staff-payment-quote`).set('Authorization', `Bearer ${cashierToken}`).expect(200)).body.data;
+    const settled = await request(app).post(`/api/orders/${order.id}/pay`).set('Authorization', `Bearer ${cashierToken}`).send({ paymentMethod: 'CASH', expectedQuote });
     expect(settled.status).toBe(200);
     expect(settled.body.data.order.paymentStatus).toBe('PAID');
     expect(await prismaTest.reservationDepositTransaction.count({ where: { reservationId: order.reservationId, orderId: order.id, type: 'APPLY_TO_BILL', status: 'SUCCESS', amount: 300000 } })).toBe(1);

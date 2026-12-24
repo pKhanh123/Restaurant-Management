@@ -29,6 +29,10 @@ vi.mock('../../api/orderInvoices', () => ({
   fetchOrderInvoicesApi: vi.fn(async () => ({ items: [invoice], summary: { totalFinal: 74_844, totalPaid: 0 }, pagination: { page: 1, totalPages: 1, totalRows: 1 } })),
   fetchOrderInvoiceDetailApi: vi.fn(async () => invoice), downloadOrderInvoiceExportApi: vi.fn()
 }));
+vi.mock('../kds/OrderKitchenStockTrace', () => ({ OrderKitchenStockTrace: () => null }));
+vi.mock('../cashbook/CashTracePanels', () => ({ InvoiceTracePanel: () => null }));
+vi.mock('../pos/StaffDepositQuote', () => ({ StaffDepositQuote: () => null, useStaffDepositQuote: () => ({ required: false, quote: null, loading: false, error: '', refresh: vi.fn(), invalidate: vi.fn() }) }));
+
 import { OrdersScreen } from './OrdersScreen';
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;

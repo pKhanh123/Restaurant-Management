@@ -51,7 +51,7 @@ export interface CashVoucherDto {
   accountId: number; categoryId: number; paymentMethod: CashbookPaymentMethod | null; note: string | null;
   counterpartyName: string | null; updatedAt: string; sourceType: string; sourceTransactionId: number | null; sourceCode: string | null;
   sourceInvoiceNumber: string | null; sourceInvoiceDate: string | null; account?: Pick<FinancialAccountDto, 'id' | 'code' | 'name' | 'type'>;
-  category?: CashFlowCategoryDto; reversalOf?: Pick<CashVoucherDto, 'id' | 'code' | 'direction' | 'amount'> | null;
+  category?: CashFlowCategoryDto; reversalOf?: (Pick<CashVoucherDto, 'id' | 'code' | 'direction' | 'amount'> & {sourceType?:string}) | null;
   reversal?: Pick<CashVoucherDto, 'id' | 'code' | 'occurredAt' | 'amount'> | null;
   [key: string]: unknown;
 }
@@ -191,6 +191,6 @@ export async function fetchCashShiftDetailApi(token: string | null, id: number, 
 export async function openCashShiftApi(token: string | null, input: { accountId: number; openingFloat: number; requestId: string }): Promise<CashDrawerShift> {
   return unwrap(await fetch(`${root()}/drawer-shifts`, { method: 'POST', headers: headers(token, true), body: JSON.stringify(input) }), 'Không thể mở phiên két');
 }
-export async function closeCashShiftApi(token: string | null, id: number, input: { countedCash: number; varianceReason?: string; requestId: string }): Promise<CashDrawerShift> {
+export async function closeCashShiftApi(token: string | null, id: number, input: { countedCash: number; expectedCash?: number; varianceReason?: string; requestId: string }): Promise<CashDrawerShift> {
   return unwrap(await fetch(`${root()}/drawer-shifts/${id}/close`, { method: 'POST', headers: headers(token, true), body: JSON.stringify(input) }), 'Không thể chốt phiên két');
 }

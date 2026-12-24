@@ -11,6 +11,11 @@ export type ReservationDto = {
   customer: { id: number; name: string; phone: string | null } | null;
   table: { id: number; tableNumber: number; displayName: string | null } | null;
 };
+export type ReservationDetailDto = ReservationDto & {
+  depositBalance: { received: number; refunded: number; applied: number; forfeited: number; available: number };
+  orders: { id: number; code: string; finalAmount: number; applied: number; received: number; outstanding: number | null }[];
+  transactions: { id: number; type: string; status: string; amount: number; reason: string | null; voucher: { id: number; code: string } | null }[];
+};
 export type ReservationListData = { items: ReservationDto[]; pagination: { page: number; pageSize: number; totalRows: number; totalPages: number } };
 export type ReservationFilter = { status?: ReservationStatus; depositStatus?: DepositStatus; search?: string; from?: string; to?: string; page?: number; pageSize?: number };
 export type PublicReservationResult = {
@@ -49,7 +54,9 @@ export const fetchReservationsApi = (token: string | null, filter: ReservationFi
   const query = queryString(filter);
   return request<ReservationListData>(`reservations${query ? `?${query}` : ''}`, { token });
 };
-export const fetchReservationDetailApi = (token: string | null, id: number) => request<ReservationDto & Record<string, unknown>>(`reservations/${id}`, { token });
+export type StaffPaymentQuote = { orderId: number; reservationId: number; totalAmount: number; availableDeposit: number; appliedDeposit: number; amountDue: number };
+export const fetchStaffPaymentQuoteApi = (token: string, id: number) => request<StaffPaymentQuote>(`orders/${id}/staff-payment-quote`, { token });
+export const fetchReservationDetailApi = (token: string | null, id: number) => request<ReservationDetailDto>(`reservations/${id}`, { token });
 export const createPublicReservationApi = (input: { name: string; phone: string; scheduledAt: string; partySize: number; note?: string }) => request<PublicReservationResult>('reservations', { method: 'POST', body: input });
 export const fetchPublicReservationApi = (accessToken: string) => request<PublicReservationResult>(`reservations/public/${encodeURIComponent(accessToken)}`);
 export const declarePublicReservationPaymentApi = (accessToken: string) => request<PublicReservationResult>(`reservations/public/${encodeURIComponent(accessToken)}/payment-declaration`, { method: 'POST', body: {} });
@@ -60,7 +67,7 @@ export const declareReservationOrderPaymentApi = (orderId: number, accessToken: 
 export const requestReservationCancellationApi = (accessToken: string, reason: string) => request<PublicReservationResult>(`reservations/public/${encodeURIComponent(accessToken)}/cancellation-request`, { method: 'POST', body: { reason } });
 export const confirmReservationDepositApi = (token: string | null, id: number, amount: number, externalReference: string, financialAccountId?: number | null) => request<ReservationDto>(`reservations/${id}/deposit/confirm`, { token, method: 'POST', body: { amount, paymentMethod: 'BANK_TRANSFER', externalReference, financialAccountId } });
 export const rejectReservationDepositApi = (token: string | null, id: number, reason: string) => request<ReservationDto>(`reservations/${id}/deposit/reject`, { token, method: 'POST', body: { reason } });
-export const refundReservationDepositApi = (token: string | null, id: number, amount: number, externalReference: string, reason: string, financialAccountId?: number | null) => request<ReservationDto>(`reservations/${id}/deposit/refund`, { token, method: 'POST', body: { amount, externalReference, reason, financialAccountId } });
+export const refundReservationDepositApi = (token: string | null, id: number, amount: number, externalReference: string, reason: string, financialAccountId?: number | null, expectedAvailableDeposit?: number) => request<ReservationDto>(`reservations/${id}/deposit/refund`, { token, method: 'POST', body: { amount, externalReference, reason, financialAccountId, expectedAvailableDeposit } });
 export const rescheduleReservationApi = (token: string | null, id: number, newScheduledAt: string, reason: string) => request<ReservationDto>(`reservations/${id}/reschedule`, { token, method: 'POST', body: { newScheduledAt, reason } });
 export const markReservationNoShowApi = (token: string | null, id: number, reason: string) => request<ReservationDto>(`reservations/${id}/no-show`, { token, method: 'POST', body: { reason } });
 export const checkInReservationApi = (token: string | null, id: number, tableId: number) => request<ReservationDto>(`reservations/${id}/check-in`, { token, method: 'POST', body: { tableId } });

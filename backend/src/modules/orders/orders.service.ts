@@ -14,6 +14,7 @@ import { OrderStatus, PaymentMethod, PriceListScopeType, type Prisma, type Table
 import { AuditService } from '../audit/audit.service';
 import { InventoryService } from '../inventory/inventory.service';
 import { checkOrderIngredientStock } from '../inventory/order-ingredient-stock';
+import type { OrderPricingSnapshot } from './order-pricing-snapshot';
 import { VouchersService } from '../vouchers/vouchers.service';
 import { emitInventoryChanged } from '../inventory/inventory.events';
 import { PriceListService } from '../price-lists/price-list.service';
@@ -26,8 +27,11 @@ import { amountReceivedAfterCredit } from '../cashbook/cashbook.domain';
 import { EmployeeCommissionRecognitionService } from '../employee-commissions/employee-commission.recognition.service';
 import { assertCommissionEmployeeEligible } from '../employee-commissions/employee-commission.eligibility';
 import { claimInitialOrderReceiver, resolveEmployeeForUser } from './order-receiver.service';
+import { depositBalance } from '../reservations/reservation-deposit-balance';
+import type { StaffPaymentQuote } from './orders.schemas';
 import { isKitchenReady, kitchenVisibleOrders, syncOrderTable } from './order-workflow';
 import { recordOrderVoidCancellations } from './order-cancellation.service';
+import { addFinishedStock, finishedUnitsToReturn, type FinishedStockLine } from './order-finished-stock';
 
 function canonicalize(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(canonicalize);
@@ -103,15 +107,13 @@ async function validateTrackedMenuStockForOrder(
 async function reserveMenuStockForOrder(
   tx: any,
   items: StockOrderItem[],
-  trackedMenuItemIds: Set<number>
 ): Promise<MenuStockChange[]> {
   const stockChanges: MenuStockChange[] = [];
   const quantities = aggregateQuantities(items);
 
   for (const menuItemId of [...quantities.keys()].sort((left, right) => left - right)) {
     const quantity = quantities.get(menuItemId)!;
-    if (!trackedMenuItemIds.has(menuItemId)) continue;
-
+    // Check tracking on the locked row, not on an earlier non-locking catalog query.
     const rows = await tx.$queryRaw<Array<{
       id: number;
       name: string;
@@ -150,35 +152,13 @@ async function reserveMenuStockForOrder(
   return stockChanges;
 }
 
-async function restoreMenuStockForOrder(tx: any, items: StockOrderItem[]): Promise<MenuStockChange[]> {
-  const stockChanges: MenuStockChange[] = [];
-  const quantities = aggregateQuantities(items);
-
-  for (const menuItemId of [...quantities.keys()].sort((left, right) => left - right)) {
-    const quantity = quantities.get(menuItemId)!;
-    const rows = await tx.$queryRaw<Array<{
-      id: number;
-      trackStock: boolean;
-    }>>`SELECT id, trackStock FROM MenuItem WHERE id = ${menuItemId} FOR UPDATE`;
-    const menuItem = rows[0];
-
-    if (!menuItem || !menuItem.trackStock) continue;
-
-    const updated = await tx.menuItem.update({
-      where: { id: menuItemId },
-      data: { stockQuantity: { increment: quantity } },
-      select: { id: true, stockQuantity: true, trackStock: true, isAvailable: true }
-    });
-
-    stockChanges.push({
-      menuItemId: updated.id,
-      stockQuantity: updated.stockQuantity,
-      trackStock: updated.trackStock,
-      isAvailable: updated.isAvailable
-    });
-  }
-
-  return stockChanges;
+async function restoreMenuStockForOrder(tx: Prisma.TransactionClient, items: FinishedStockLine[], mayHaveHeldStock: boolean) {
+  const restoredFinishedStockByLine = new Map(items.map(item =>
+    [item.id, item.finishedStockHeldQuantity === null && !mayHaveHeldStock ? 0 : finishedUnitsToReturn(item, item.quantity)] as const));
+  const stockChanges = await addFinishedStock(tx, items.map(item => ({
+    menuItemId: item.menuItemId, quantity: restoredFinishedStockByLine.get(item.id) ?? null,
+  })));
+  return { stockChanges, restoredFinishedStockByLine };
 }
 
 function emitMenuStockChanged(stockChanges: MenuStockChange[]) {
@@ -215,6 +195,12 @@ export class OrdersService {
    */
   static async createOrder(input: CreateOrderInput, createdByUserId?: number) {
     const isGuestPrepayment = createdByUserId === undefined;
+    if (input.reservationId !== undefined) {
+      if (isGuestPrepayment) throw ApiError.forbidden('Khách đặt món phải dùng mã đặt bàn QR.');
+      if (input.orderType !== 'DINE_IN' || input.reservationAccessToken || input.qrCodeToken || input.payLaterOverride) {
+        throw ApiError.badRequest('Chọn lượt đặt chỉ dành cho đơn tại bàn do nhân viên tạo; không đồng thời duyệt trả sau.');
+      }
+    }
     const requiresReservationPrepayment = isGuestPrepayment && input.orderType === 'DINE_IN';
     if (input.payLaterOverride && createdByUserId === undefined) throw ApiError.forbidden('Chỉ nhân viên được cho phép trả sau');
     const idempotencyScope = createdByUserId === undefined ? 'guest' : `user:${createdByUserId}`;
@@ -398,6 +384,19 @@ export class OrdersService {
           lockedTableStatus = lockedTable.status;
         }
 
+        // Recover a replay of the original booking before checking if it is still active.
+        if (input.reservationId && input.idempotencyKey) {
+          const existing = await findExisting(tx);
+          if (existing) {
+            assertMatchingRequest(existing.requestHash);
+            return { order: existing, isDuplicate: true, stockChanges: [] };
+          }
+        }
+        if (input.reservationId) {
+          if (lockedTableStatus !== 'OCCUPIED') throw ApiError.conflict('Lượt đặt này không còn phục vụ tại bàn đã chọn.');
+          reservationContext = await this.lockCheckedInReservation(tx, input.reservationId, resolvedTableId ?? null, input.customerId);
+        }
+
         if (isGuestPrepayment && input.orderType === 'DINE_IN') {
           if (!resolvedTableId || !input.reservationAccessToken) throw ApiError.notFound('Mã đặt bàn không hợp lệ hoặc chưa được check-in');
           reservationContext = await ReservationsService.requireCheckedInToken(tx, input.reservationAccessToken, resolvedTableId);
@@ -405,7 +404,7 @@ export class OrdersService {
 
         const customerId = reservationContext?.customerId ?? input.customerId ?? null;
         const pricingCustomer = customerId ? await tx.customer.findUnique({ where: { id: customerId }, select: { id: true, groupId: true, isActive: true } }) : null;
-        if (input.customerId && (!pricingCustomer || !pricingCustomer.isActive)) throw ApiError.badRequest('Khách hàng không tồn tại hoặc đã ngừng hoạt động');
+        if ((input.customerId || input.reservationId) && (!pricingCustomer || !pricingCustomer.isActive)) throw ApiError.badRequest('Khách hàng không tồn tại hoặc đã ngừng hoạt động');
         if (input.payLaterOverride && (!pricingCustomer || !pricingCustomer.isActive)) throw ApiError.badRequest('Cho phép trả sau cần khách hàng đang hoạt động');
 
         if (input.idempotencyKey) {
@@ -433,11 +432,12 @@ export class OrdersService {
             isActive: true
           },
           orderBy: { id: 'asc' },
-          select: { id: true }
+          select: { id: true, code: true, name: true }
         }) : null;
         const customerGroupPrices = customerGroupPriceList
           ? await PriceListService.resolveEffectivePrices(tx, menuItemIdsForPricing, { priceListId: customerGroupPriceList.id })
           : new Map();
+        const pricingLines: OrderPricingSnapshot['lines'] = [];
         let usedGroupPrice = false;
         let resolvedPriceListId = generalPriceList?.id ?? null;
         for (let index = 0; index < input.items.length; index += 1) {
@@ -448,11 +448,19 @@ export class OrdersService {
             throw ApiError.notFound(`Không thể xác định giá món ID ${itemInput.menuItemId}`);
           }
           if (groupPrice?.source === 'PRICE_LIST') usedGroupPrice = true;
-          const selectedMods = (orderItemsData[index].selectedModifiersJson ?? []) as Array<{ priceDelta: number }>;
+          const selectedMods = (orderItemsData[index].selectedModifiersJson ?? []) as Array<{ groupName: string; optionName: string; priceDelta: number }>;
           const modifierDelta = selectedMods.reduce((sum, modifier) => sum + modifier.priceDelta, 0);
           const unitPrice = resolved.salePrice + modifierDelta;
           orderItemsData[index].unitPrice = unitPrice;
           orderItemsData[index].subtotal = unitPrice * itemInput.quantity;
+          const list = resolved.source === 'BASE_PRICE' ? null :
+            (resolved.priceListId === customerGroupPriceList?.id ? customerGroupPriceList : generalPriceList);
+          pricingLines.push({
+            menuItemId:itemInput.menuItemId, name:dbItemMap.get(itemInput.menuItemId)!.name,
+            unitBase:resolved.salePrice, unitPrice, modifierDelta,
+            modifiers:selectedMods.map(({groupName,optionName,priceDelta})=>({groupName,optionName,priceDelta})),
+            priceList:list?{id:list.id,code:list.code,name:list.name,version:resolved.version}:null
+          });
         }
         if (usedGroupPrice && customerGroupPriceList) resolvedPriceListId = customerGroupPriceList.id;
         const totalAmount = orderItemsData.reduce((sum, item) => sum + item.subtotal, 0);
@@ -470,7 +478,15 @@ export class OrdersService {
         if (requiresReservationPrepayment) {
           await validateTrackedMenuStockForOrder(tx, input.items, trackedMenuItemIds);
         }
-        const stockChanges = requiresReservationPrepayment ? [] : await reserveMenuStockForOrder(tx, input.items, trackedMenuItemIds);
+        const stockChanges = requiresReservationPrepayment ? [] : await reserveMenuStockForOrder(tx, input.items);
+        if (!requiresReservationPrepayment) {
+          const stockHeldAt = new Date();
+          const reserved = new Set(stockChanges.map(change => change.menuItemId));
+          for (const item of orderItemsData) {
+            item.finishedStockHeldQuantity = reserved.has(item.menuItemId) ? item.quantity : 0;
+            item.finishedStockHeldAt = stockHeldAt;
+          }
+        }
         await checkOrderIngredientStock(tx, input.items, { publicOrder: requiresReservationPrepayment });
         // Order amounts are stored as signed 32-bit VND integers.
         const maxStoredVnd = 2_147_483_647;
@@ -510,6 +526,10 @@ export class OrdersService {
             finalAmount,
             voucherId: voucher?.voucherId ?? null,
             voucherCode: voucher?.code ?? null,
+            pricingEvidence: { create: { snapshot: {
+              version:1, vatPercent:8, pricedAt:new Date().toISOString(),
+              promotion:voucher?.terms ?? null, lines:pricingLines
+            } satisfies OrderPricingSnapshot } },
             paymentStatus: 'UNPAID', // Mac dinh chua thanh toan (Post-Paid)
             payLaterAuthorized: input.payLaterOverride === true,
             notes: input.notes,
@@ -599,19 +619,63 @@ export class OrdersService {
     return { order: withMenuItemNames(transactionResult.order), isDuplicate: false };
   }
 
-  private static async availableReservationCredit(tx: any, reservationId: number) {
-    const movements = await tx.reservationDepositTransaction.findMany({
-      where: { reservationId, status: 'SUCCESS' }, select: { type: true, amount: true }
-    });
-    const received = movements.filter((row: any) => row.type === 'DEPOSIT').reduce((sum: number, row: any) => sum + row.amount, 0);
-    const used = movements.filter((row: any) => ['REFUND', 'PARTIAL_REFUND', 'FORFEIT', 'APPLY_TO_BILL'].includes(row.type))
-      .reduce((sum: number, row: any) => sum + row.amount, 0);
-    return Math.max(0, received - used);
+  private static async lockCheckedInReservation(tx: Prisma.TransactionClient, reservationId: number, tableId: number | null, customerId?: number | null) {
+    const [visit] = await tx.$queryRaw<Array<{ id: number; customerId: number; tableId: number | null; status: string; depositStatus: string }>>`
+      SELECT id, customerId, tableId, status, depositStatus FROM Reservation WHERE id = ${reservationId} FOR UPDATE`;
+    if (!visit || tableId === null || visit.tableId !== tableId || visit.status !== 'CHECKED_IN' ||
+        !['PAID', 'APPLIED_TO_BILL'].includes(visit.depositStatus) || (customerId !== undefined && visit.customerId !== customerId)) {
+      throw ApiError.conflict('Lượt đặt không còn phục vụ đúng bàn hoặc không khớp khách. Vui lòng tải lại.');
+    }
+    return visit;
   }
 
-  private static async reserveOrderItems(tx: any, items: Array<{ menuItemId: number; quantity: number }>) {
-    const menuItems = await tx.menuItem.findMany({ where: { id: { in: items.map(item => item.menuItemId) } }, select: { id: true, trackStock: true } });
-    return reserveMenuStockForOrder(tx, items, new Set(menuItems.filter((item: any) => item.trackStock).map((item: any) => item.id)));
+  private static async reservationBalance(tx: Prisma.TransactionClient, reservationId: number) {
+    const movements = await tx.reservationDepositTransaction.findMany({
+      where: { reservationId, status: 'SUCCESS' }, select: { type: true, status: true, amount: true }
+    });
+    return depositBalance(movements).available;
+  }
+
+  private static async availableReservationCredit(tx: Prisma.TransactionClient, reservationId: number) {
+    return Math.max(0, await this.reservationBalance(tx, reservationId));
+  }
+
+  private static async buildStaffPaymentQuote(tx: Prisma.TransactionClient, order: { id: number; finalAmount: number; reservationId: number }) {
+    const availableDeposit = await this.reservationBalance(tx, order.reservationId);
+    if (availableDeposit < 0) throw ApiError.conflict('Số dư cọc không hợp lệ. Cần đối soát trước khi thu.');
+    const appliedDeposit = Math.min(order.finalAmount, availableDeposit);
+    return { orderId: order.id, reservationId: order.reservationId, totalAmount: order.finalAmount, availableDeposit,
+      appliedDeposit, amountDue: amountReceivedAfterCredit(order.finalAmount, appliedDeposit) };
+  }
+
+  static async staffPaymentQuote(orderId: number): Promise<StaffPaymentQuote> {
+    // Single consistent snapshot; this read does not reserve the credit.
+    return prisma.$transaction(async tx => {
+      const order = await tx.order.findUnique({ where: { id: orderId }, select: {
+        id: true, reservationId: true, tableId: true, customerId: true, finalAmount: true, status: true, paymentStatus: true,
+        orderType: true, createdByUserId: true, payLaterAuthorized: true,
+        reservation: { select: { tableId: true, customerId: true, status: true, depositStatus: true } }
+      } });
+      if (!order) throw ApiError.notFound('Không tìm thấy đơn hàng.');
+      if (!order.reservationId || order.orderType !== 'DINE_IN' || order.status === 'CANCELLED' || order.paymentStatus !== 'UNPAID' ||
+          (order.createdByUserId === null && !order.payLaterAuthorized)) throw ApiError.conflict('Đơn này không thể đối chiếu cọc để thu tại POS.');
+      const visit = order.reservation;
+      if (!visit || order.tableId === null || visit.status !== 'CHECKED_IN' || visit.tableId !== order.tableId || visit.customerId !== order.customerId ||
+          !['PAID', 'APPLIED_TO_BILL'].includes(visit.depositStatus)) throw ApiError.conflict('Lượt đặt hoặc thông tin khách không còn khớp với đơn.');
+      return this.buildStaffPaymentQuote(tx, { ...order, reservationId: order.reservationId });
+    }, { isolationLevel: 'RepeatableRead' });
+  }
+
+  private static async reserveOrderItems(tx: Prisma.TransactionClient, items: FinishedStockLine[]) {
+    if (items.some(item => item.finishedStockHeldQuantity !== null)) throw ApiError.conflict('Tồn thành phẩm của đơn đã được ghi nhận, cần đối soát.');
+    const stockChanges = await reserveMenuStockForOrder(tx, items);
+    const snapshotAt = new Date();
+    const reserved = new Set(stockChanges.map(change => change.menuItemId));
+    for (const item of items) await tx.orderItem.update({ where: { id: item.id }, data: {
+      finishedStockHeldQuantity: reserved.has(item.menuItemId) ? item.quantity : 0,
+      finishedStockHeldAt: snapshotAt,
+    } });
+    return stockChanges;
   }
 
   private static emitPrepaidOrder(order: any, stockChanges: MenuStockChange[], ingredientIds: number[] = []) {
@@ -649,7 +713,7 @@ export class OrdersService {
       await tx.$queryRaw`SELECT id FROM DiningTable WHERE id = ${tableId} FOR UPDATE`;
       await tx.$queryRaw`SELECT id FROM \`Order\` WHERE id = ${orderId} FOR UPDATE`;
       const current = await tx.order.findUnique({ where: { id: orderId }, include: { items: { include: { menuItem: { select: { name: true } } } }, table: { select: { id: true, tableNumber: true } } } });
-      if (!current || !current.reservationId || current.tableId !== tableId) throw ApiError.notFound('Không tìm thấy order đặt bàn');
+      if (!current || !current.reservationId || current.tableId !== tableId || current.createdByUserId !== null) throw ApiError.notFound('Không tìm thấy order đặt bàn');
       const reservation = await ReservationsService.requireCheckedInToken(tx, input.reservationAccessToken, current.tableId);
       if (reservation.id !== current.reservationId) throw ApiError.notFound('Order không thuộc mã đặt bàn này');
       if (current.status !== 'PENDING' || current.payLaterAuthorized) throw ApiError.conflict('Order không còn chờ thanh toán trước');
@@ -727,7 +791,7 @@ export class OrdersService {
       await tx.$queryRaw`SELECT id FROM DiningTable WHERE id = ${tableId} FOR UPDATE`;
         await tx.$queryRaw`SELECT id FROM \`Order\` WHERE id = ${orderId} FOR UPDATE`;
         const current = await tx.order.findUnique({ where: { id: orderId }, include: { items: { include: { menuItem: { select: { name: true } } } }, table: { select: { id: true, tableNumber: true } } } });
-        if (!current || !current.reservationId || current.tableId !== tableId) throw ApiError.notFound('Không tìm thấy order đặt bàn');
+        if (!current || !current.reservationId || current.tableId !== tableId || current.createdByUserId !== null) throw ApiError.notFound('Không tìm thấy order đặt bàn');
         await tx.$queryRaw`SELECT id FROM Reservation WHERE id = ${current.reservationId} FOR UPDATE`;
         const reservation = await tx.reservation.findUnique({ where: { id: current.reservationId } });
         if (!reservation || reservation.status !== 'CHECKED_IN' || reservation.tableId !== current.tableId) throw ApiError.conflict('Order không còn thuộc lượt đặt bàn đang check-in');
@@ -789,7 +853,7 @@ export class OrdersService {
     const order = await prisma.$transaction(async tx => {
       await tx.$queryRaw`SELECT id FROM \`Order\` WHERE id = ${orderId} FOR UPDATE`;
       const current = await tx.order.findUnique({ where: { id: orderId } });
-      if (!current || !current.reservationId) throw ApiError.notFound('Không tìm thấy order đặt bàn');
+      if (!current || !current.reservationId || current.createdByUserId !== null) throw ApiError.notFound('Không tìm thấy order đặt bàn');
       if (current.status !== 'PENDING' || current.paymentStatus !== 'WAITING_CONFIRMATION') throw ApiError.conflict('Order không còn chờ xác nhận thanh toán');
       const pending = await tx.orderPaymentTransaction.findFirst({ where: { orderId, status: 'PENDING' }, orderBy: { createdAt: 'desc' } });
       if (!pending) throw ApiError.conflict('Không tìm thấy giao dịch thanh toán đang chờ');
@@ -891,7 +955,10 @@ export class OrdersService {
         await tx.$queryRaw`SELECT id FROM DiningTable WHERE id = ${existingOrder.tableId} FOR UPDATE`;
       }
 
-      await tx.$queryRaw`SELECT id FROM \`Order\` WHERE id = ${orderId} FOR UPDATE`;
+      const [lock] = await tx.$queryRaw<Array<{ reservationId: number | null; tableId: number | null; customerId: number | null }>>`
+        SELECT reservationId, tableId, customerId FROM \`Order\` WHERE id = ${orderId} FOR UPDATE`;
+      if (lock && lock.tableId !== existingOrder.tableId) throw ApiError.conflict('Đơn đã chuyển bàn, vui lòng tải lại');
+      if (lock?.reservationId) await this.lockCheckedInReservation(tx, lock.reservationId, lock.tableId, lock.customerId);
 
       const lockedOrder = await tx.order.findUnique({
         where: { id: orderId },
@@ -913,11 +980,16 @@ export class OrdersService {
         throw ApiError.conflict('Order QR của khách phải được xác nhận prepayment hoặc cấp quyền trả sau trước khi thu tiền');
       }
 
+      if (input.expectedInvoiceTotal !== undefined && lockedOrder.finalAmount !== input.expectedInvoiceTotal) {
+        throw ApiError.conflict('Tổng tiền hóa đơn đã đổi. Tải lại hóa đơn và kiểm tra số cần thu.');
+      }
       let appliedDeposit = 0;
       if (lockedOrder.reservationId) {
-        await tx.$queryRaw`SELECT id FROM Reservation WHERE id = ${lockedOrder.reservationId} FOR UPDATE`;
-        const availableDeposit = await this.availableReservationCredit(tx, lockedOrder.reservationId);
-        appliedDeposit = Math.min(lockedOrder.finalAmount, availableDeposit);
+        const fresh = await this.buildStaffPaymentQuote(tx, { ...lockedOrder, reservationId: lockedOrder.reservationId });
+        if (!input.expectedQuote || Object.keys(fresh).some(key => fresh[key as keyof StaffPaymentQuote] !== input.expectedQuote![key as keyof StaffPaymentQuote])) {
+          throw ApiError.conflict('Số cọc hoặc số tiền cần thu đã thay đổi. Vui lòng tải lại số cần thu và kiểm tra trước khi xác nhận.');
+        }
+        appliedDeposit = fresh.appliedDeposit;
         if (appliedDeposit > 0) {
           await tx.reservationDepositTransaction.create({ data: {
             reservationId: lockedOrder.reservationId, orderId, type: 'APPLY_TO_BILL', status: 'SUCCESS', amount: appliedDeposit,
@@ -932,18 +1004,21 @@ export class OrdersService {
       }
 
       const now = new Date();
+      if (!lockedOrder.reservationId && input.expectedQuote) throw ApiError.conflict('Báo giá cọc không thuộc đơn này.');
       const amountReceived = amountReceivedAfterCredit(lockedOrder.finalAmount, appliedDeposit);
+      const method = lockedOrder.reservationId && amountReceived === 0 ? null : input.paymentMethod;
+      if ((amountReceived > 0 || !lockedOrder.reservationId) && !method) throw ApiError.badRequest('Cần chọn phương thức cho khoản tiền thực nhận.');
       let voucher = null;
-      if (amountReceived > 0) {
-        const financialAccountId = await resolveCashbookAccountForPayment(tx, input.paymentMethod, input.financialAccountId);
+      if (amountReceived > 0 && method) {
+        const financialAccountId = await resolveCashbookAccountForPayment(tx, method, input.financialAccountId);
         const payment = await tx.orderPaymentTransaction.create({ data: {
-          orderId, status: 'SUCCESS', amount: amountReceived, paymentMethod: input.paymentMethod as PaymentMethod,
+          orderId, status: 'SUCCESS', amount: amountReceived, paymentMethod: method as PaymentMethod,
           financialAccountId, confirmedByUserId: actorId ?? null, confirmedAt: now
         } });
         const category = await tx.cashFlowCategory.findUniqueOrThrow({ where: { code: 'CUSTOMER_PAYMENT' } });
         if (financialAccountId !== null) voucher = await CashbookPostingService.post(tx, {
           direction: 'RECEIPT', amount: payment.amount, accountId: financialAccountId, categoryId: category.id,
-          paymentMethod: input.paymentMethod, occurredAt: now, sourceType: 'ORDER_PAYMENT',
+          paymentMethod: method, occurredAt: now, sourceType: 'ORDER_PAYMENT',
           sourceTransactionId: payment.id, sourceCode: lockedOrder.code,
           counterpartyType: lockedOrder.customerId ? 'CUSTOMER' : null, counterpartyId: lockedOrder.customerId,
           note: 'Khách thanh toán order'
@@ -954,7 +1029,7 @@ export class OrdersService {
         where: { id: orderId },
         data: {
           paymentStatus: 'PAID',
-          paymentMethod: input.paymentMethod as PaymentMethod,
+          paymentMethod: method ?? null,
           paidAt: now
         },
         include: { items: { include: { menuItem: { select: { name: true } } } } }
@@ -986,6 +1061,7 @@ export class OrdersService {
     if (tableState) {
       emitToAll('table:statusChanged', tableState);
     }
+    if (updatedOrder.reservationId) emitToAll('reservations:changed', { ids: [updatedOrder.reservationId], updatedAt: updatedOrder.updatedAt.toISOString() });
     if (commissionChanged) emitToAll('employee-commission:changed', {
       revision: Date.now(), branchId: 1, reason: 'PAYMENT_RECOGNIZED', affectedPlanIds: [], affectedEmployeeIds: [],
       affectedOrderItemIds: updatedOrder.items.map((item: { id: number }) => item.id), updatedAt: new Date().toISOString()
@@ -1021,7 +1097,7 @@ export class OrdersService {
   static async getReservationPaymentConfirmations() {
     const orders = await prisma.order.findMany({
       where: {
-        reservationId: { not: null }, status: 'PENDING', paymentStatus: { in: ['UNPAID', 'WAITING_CONFIRMATION'] },
+        reservationId: { not: null }, createdByUserId: null, status: 'PENDING', paymentStatus: { in: ['UNPAID', 'WAITING_CONFIRMATION'] },
         payLaterAuthorized: false, reservation: { is: { status: 'CHECKED_IN' } }
       },
       orderBy: { updatedAt: 'asc' },
@@ -1179,7 +1255,7 @@ export class OrdersService {
       // A tracked item may have reserved MenuItem stock at creation. No reversal is safe in this slice.
       // A later menu edit (including a tracking toggle) also invalidates the historical stock assumption.
       const [menu] = await tx.$queryRaw<Array<{ trackStock: boolean | number; updatedAt: Date }>>`SELECT trackStock, updatedAt FROM MenuItem WHERE id = ${item.menuItemId} FOR UPDATE`;
-      if (!menu || Boolean(menu.trackStock) || !(menu.updatedAt < order.createdAt)) {
+      if ((item.finishedStockHeldQuantity ?? 0) > 0 || !menu || Boolean(menu.trackStock) || !(menu.updatedAt < order.createdAt)) {
         throw ApiError.conflict('Không xác minh được món chưa giữ tồn kho; chưa hỗ trợ hủy một phần');
       }
 
@@ -1205,7 +1281,7 @@ export class OrdersService {
         quantity: input.quantity, unitPrice: item.unitPrice, lineAmount: cancelledAmount,
         reason: input.reason, cancelledAt: new Date(), cancelledByUserId: actorId,
         orderStatusSnapshot: 'PENDING', preparationStateSnapshot: 'NOT_STARTED',
-        inventoryEffect: 'NONE', source: 'ITEM_CANCEL', sourceKey,
+        inventoryEffect: 'NONE', finishedStockRestoredQuantity: 0, source: 'ITEM_CANCEL', sourceKey,
       } });
       const updated = await tx.order.update({
         where: { id: orderId }, data: { totalAmount, vatAmount, finalAmount }, include,
@@ -1266,9 +1342,9 @@ export class OrdersService {
         throw ApiError.orderStateInvalid('Chỉ hủy đơn chưa thanh toán; cần đối soát giao dịch đang chờ trước khi hủy');
       }
 
-      const restoredStock = hasReservedMenuStock(lockedOrder)
-        ? await restoreMenuStockForOrder(tx, lockedOrder.items)
-        : [];
+      const { stockChanges: restoredStock, restoredFinishedStockByLine } = await restoreMenuStockForOrder(
+        tx, lockedOrder.items, hasReservedMenuStock(lockedOrder),
+      );
       const now = new Date();
       const updatedOrder = await tx.order.update({
         where: { id: orderId },
@@ -1294,7 +1370,8 @@ export class OrdersService {
         reason: input.reason,
         cancelledAt: now,
         cancelledByUserId: voidedByUserId ?? null,
-        restoredMenuItemIds: restoredStock.map(change => change.menuItemId)
+        restoredMenuItemIds: restoredStock.map(change => change.menuItemId),
+        restoredFinishedStockByLine
       });
       await AuditService.logInTransaction(tx, {
         action: 'ORDER_VOIDED',
@@ -1392,9 +1469,9 @@ export class OrdersService {
             return null;
           }
 
-          const restoredStock = hasReservedMenuStock(lockedOrder)
-            ? await restoreMenuStockForOrder(tx, lockedOrder.items)
-            : [];
+          const { stockChanges: restoredStock, restoredFinishedStockByLine } = await restoreMenuStockForOrder(
+            tx, lockedOrder.items, hasReservedMenuStock(lockedOrder),
+          );
           const updatedOrder = await tx.order.update({
             where: { id: lockedOrder.id },
             data: {
@@ -1418,7 +1495,8 @@ export class OrdersService {
             reason: defaultReason,
             cancelledAt: now,
             cancelledByUserId: null,
-            restoredMenuItemIds: restoredStock.map(change => change.menuItemId)
+            restoredMenuItemIds: restoredStock.map(change => change.menuItemId),
+            restoredFinishedStockByLine
           });
           await AuditService.logInTransaction(tx, {
             action: 'ORDER_VOIDED',

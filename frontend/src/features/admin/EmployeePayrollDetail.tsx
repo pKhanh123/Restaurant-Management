@@ -1,3 +1,4 @@
+import {PayrollAdjustmentEvidence,PayrollFrozenShifts,PayrollVoucherButtons} from './PayrollDocumentTrace';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import type {
@@ -218,6 +219,7 @@ export const EmployeePayrollDetail: React.FC<EmployeePayrollDetailProps> = ({
 
                     <View style={styles.historyBlock}>
                       <Text style={styles.sectionTitle}>Nguồn tính lương đã đóng băng</Text>
+                      <PayrollFrozenShifts line={line.raw}/>
                       {compensationTerms.length === 0
                         ? <Text style={styles.meta}>Không có thiết lập lương hiệu lực.</Text>
                         : compensationTerms.map((term, index) => (
@@ -262,6 +264,7 @@ export const EmployeePayrollDetail: React.FC<EmployeePayrollDetailProps> = ({
                             <Text style={styles.historyText}>{`${adjustment.type === 'BONUS' ? 'Thưởng' : 'Khấu trừ'} · ${formatPayrollVnd(adjustment.amount)} · ${adjustment.reason}`}</Text>
                             <Text style={styles.meta}>{adjustment.reversedAt ? `Đã đảo: ${adjustment.reverseReason ?? '—'}` : 'Đang áp dụng'}</Text>
                           </View>
+                          <PayrollAdjustmentEvidence entry={adjustment}/>
                           {!adjustment.reversedAt && (detail.status === 'DRAFT' || detail.status === 'CALCULATED') && onReverseAdjustment && (
                             <Pressable testID={`payroll-adjustment-reverse-${adjustment.id}`} onPress={() => { setReverseTarget({ kind: 'adjustment', lineId: line.id, id: adjustment.id }); setReverseReason(''); }} style={styles.linkButton}>
                               <Text style={styles.dangerText}>Đảo điều chỉnh</Text>
@@ -279,6 +282,7 @@ export const EmployeePayrollDetail: React.FC<EmployeePayrollDetailProps> = ({
                             <Text style={styles.historyText}>{`${formatPayrollVnd(payment.amount)} · ${payment.method}${payment.externalReference ? ` · ${payment.externalReference}` : ''}`}</Text>
                             <Text style={styles.meta}>{payment.status === 'REVERSED' ? `Đã đảo: ${payment.reverseReason ?? '—'}` : `Đã ghi nhận ${payment.paidAt}`}</Text>
                           </View>
+                          <PayrollVoucherButtons payment={payment}/>
                           {payment.status === 'SUCCESS' && detail.status === 'FINALIZED' && onReversePayment && (
                             <Pressable testID={`payroll-payment-reverse-${payment.id}`} onPress={() => { setReverseTarget({ kind: 'payment', lineId: line.id, id: payment.id }); setReverseReason(''); }} style={styles.linkButton}>
                               <Text style={styles.dangerText}>Đảo khoản trả</Text>

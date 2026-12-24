@@ -23,7 +23,7 @@ function Choice({ label, selected, onPress }: { label: string; selected: boolean
   </Pressable>;
 }
 
-export function SupplierListScreen({ onOpenReceipt }: { onOpenReceipt: (id: number) => void }) {
+export function SupplierListScreen({ onOpenReceipt,sourceTarget }: { onOpenReceipt: (id: number) => void; sourceTarget?:{id:number;serial:number} }) {
   const { theme } = useTheme(); const { token } = useAuth(); const { inventoryRevision } = useRestaurant();
   const { width } = useWindowDimensions(); const narrow = width < 900;
   const [tableAvailableWidth, setTableAvailableWidth] = useState(0);
@@ -52,6 +52,7 @@ export function SupplierListScreen({ onOpenReceipt }: { onOpenReceipt: (id: numb
     return () => { active = false; };
   }, [filter, inventoryRevision, revision, token]);
   const selectedSet = useMemo(() => new Set(selected), [selected]);
+  useEffect(()=>{if(sourceTarget)setDetailId(sourceTarget.id);},[sourceTarget]);
   const changeSelected = (id: number) => setSelected(current => current.includes(id) ? current.filter(value => value !== id) : [...current, id]);
   const allSelected = !!data?.items.length && data.items.every(item => selectedSet.has(item.id));
   const applyFilters = () => {

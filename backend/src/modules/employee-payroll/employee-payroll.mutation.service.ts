@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { Prisma, PrismaClient } from '@prisma/client';
 import { prisma } from '../../config/prisma';
 import { ApiError } from '../../lib/api-error';
-import { emitToAll } from '../../lib/socket';
+import { emitPayrollChange } from './payroll-trace.events';
 import { calculatePayrollLine, getPayrollMonthBounds } from './employee-payroll.calculation';
 import { finalizeCommissionAllocations, releaseCommissionAllocations, reserveCommissionForPayroll } from '../employee-commissions/employee-commission.payroll';
 import { buildPayrollSettingsProjection } from './employee-payroll.settings-projection';
@@ -44,22 +44,24 @@ function isDateWithin(value: string, start: string, end: string) {
   return value >= start && value <= end;
 }
 
-function scheduleOccurrenceCount(
+function scheduledOccurrences(
   rules: Array<{
+    id:number; shiftId:number; shift?:{name:string; startMinute:number; endMinute:number};
     recurrenceType: 'ONCE' | 'WEEKLY'; startDate: Date; endDate: Date | null; dayOfWeek: number | null;
     cancelledAt: Date | null; exceptions: Array<{ workDate: Date; type: 'CANCELLED' }>;
   }>,
   periodStart: string,
   periodEnd: string
 ) {
-  let count = 0;
+  const occurrences: Array<{ruleId:number; shiftId:number; workDate:string; shiftName:string|null; startMinute:number|null; endMinute:number|null}> = [];
+  const add = (rule: typeof rules[number], workDate:string) => occurrences.push({ruleId:rule.id,shiftId:rule.shiftId,workDate,shiftName:rule.shift?.name ?? null,startMinute:rule.shift?.startMinute ?? null,endMinute:rule.shift?.endMinute ?? null});
   for (const rule of rules) {
     if (rule.cancelledAt) continue;
     const start = isoDate(rule.startDate)!;
     const end = isoDate(rule.endDate) ?? periodEnd;
     const cancelledDates = new Set(rule.exceptions.map(item => isoDate(item.workDate)!));
     if (rule.recurrenceType === 'ONCE') {
-      if (isDateWithin(start, periodStart, periodEnd) && !cancelledDates.has(start)) count += 1;
+      if (isDateWithin(start, periodStart, periodEnd) && !cancelledDates.has(start)) add(rule,start);
       continue;
     }
     const lower = start > periodStart ? start : periodStart;
@@ -69,11 +71,11 @@ function scheduleOccurrenceCount(
     const targetWeekday = rule.dayOfWeek ?? (((dateAtUtc(start).getUTCDay() + 6) % 7) + 1);
     while ((((cursor.getUTCDay() + 6) % 7) + 1) !== targetWeekday) cursor.setUTCDate(cursor.getUTCDate() + 1);
     while (cursor.toISOString().slice(0, 10) <= upper) {
-      if (!cancelledDates.has(cursor.toISOString().slice(0, 10))) count += 1;
+      if (!cancelledDates.has(cursor.toISOString().slice(0, 10))) add(rule,cursor.toISOString().slice(0, 10));
       cursor.setUTCDate(cursor.getUTCDate() + 7);
     }
   }
-  return count;
+  return occurrences.sort((a,b) => a.workDate.localeCompare(b.workDate) || (a.startMinute ?? 0) - (b.startMinute ?? 0) || a.ruleId-b.ruleId);
 }
 
 type PayrollEmployee = Prisma.EmployeeGetPayload<{
@@ -107,7 +109,7 @@ async function calculateLineDrafts(
         employeeId: { in: employeeIds }, branchId,
         startDate: { lte: periodEnd }, OR: [{ endDate: null }, { endDate: { gte: periodStart } }]
       },
-      include: { exceptions: { where: { workDate: { gte: periodStart, lte: periodEnd } }, select: { workDate: true, type: true } } }
+      include: { shift: {select:{name:true,startMinute:true,endMinute:true}}, exceptions: { where: { workDate: { gte: periodStart, lte: periodEnd } }, select: { workDate: true, type: true } } }
     }),
     tx.employeeAttendanceDisposition.findMany({
       where: {
@@ -127,6 +129,7 @@ async function calculateLineDrafts(
 
   return employees.map(employee => {
     const employeeRules = scheduleRules.filter(rule => rule.employeeId === employee.id);
+    const occurrences = scheduledOccurrences(employeeRules,bounds.periodStart,bounds.periodEnd);
     const employeeDispositions = dispositions.filter(item => item.employeeId === employee.id);
     const calculation = calculatePayrollLine({
       month,
@@ -146,11 +149,11 @@ async function calculateLineDrafts(
         plannedStartMinute: session.plannedStartMinute,
         plannedEndMinute: session.plannedEndMinute
       })),
-      scheduledShiftCount: scheduleOccurrenceCount(employeeRules, bounds.periodStart, bounds.periodEnd),
+      scheduledShiftCount: occurrences.length,
       confirmedAbsenceCount: employeeDispositions.length,
       settingsSnapshot
     });
-    return { employee, calculation, employeeDispositions, employeeRules };
+    return { employee, calculation, employeeDispositions, employeeRules, occurrences };
   });
 }
 
@@ -206,7 +209,7 @@ const lifecycleResult = (batch: {
 export class EmployeePayrollMutationService {
   constructor(
     private readonly db: PrismaClient = prisma,
-    private readonly emit: PayrollEmitter = emitToAll
+    private readonly emit: PayrollEmitter = emitPayrollChange
   ) {}
 
   async create(input: PayrollCreateInput, actor: PayrollActor, idempotencyKey: string): Promise<PayrollMutationResult> {
@@ -305,7 +308,7 @@ export class EmployeePayrollMutationService {
           calculatedByUserId: actor.id,
           calculatedAt,
           lines: {
-            create: lineDrafts.map(({ employee, calculation, employeeDispositions, employeeRules }) => ({
+            create: lineDrafts.map(({ employee, calculation, employeeDispositions, employeeRules, occurrences }) => ({
               employeeId: employee.id,
               employeeCode: employee.code,
               employeeName: employee.name,
@@ -331,6 +334,7 @@ export class EmployeePayrollMutationService {
               warningCodes: jsonValue(calculation.warningCodes),
               sourceSnapshot: jsonValue({
                 ...calculation.sourceSnapshot,
+                scheduledOccurrences: occurrences,
                 scheduleRuleIds: employeeRules.map(rule => rule.id),
                 absenceDispositionIds: employeeDispositions.map(item => item.id)
               }),
@@ -488,6 +492,7 @@ export class EmployeePayrollMutationService {
             warningCodes: jsonValue(draft.calculation.warningCodes),
             sourceSnapshot: jsonValue({
               ...draft.calculation.sourceSnapshot,
+              scheduledOccurrences: draft.occurrences,
               scheduleRuleIds: draft.employeeRules.map(rule => rule.id),
               absenceDispositionIds: draft.employeeDispositions.map(item => item.id)
             }),

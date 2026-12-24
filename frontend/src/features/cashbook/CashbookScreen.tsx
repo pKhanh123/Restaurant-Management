@@ -1,3 +1,4 @@
+import {PayrollVoucherOrigin} from '../admin/PayrollDocumentTrace';
 import { DailyReconciliationPanel, VoucherSourcePanel } from './CashTracePanels';
 import { CashDrawerPanel } from './CashDrawerPanel';
 import { traceActions } from './CashTraceParts';
@@ -31,7 +32,7 @@ const accountTypeLabels = { CASH: 'Tiền mặt', BANK: 'Ngân hàng', E_WALLET:
 
 export const CashbookScreen: React.FC = () => {
   const { token, user } = useAuth();
-  const { cashbookRevision } = useRestaurant();
+  const { cashbookRevision, latestDrawerChange, latestCashbookAccounts, documentReconnectRevision } = useRestaurant();
   const { theme } = useTheme();
   const { width } = useWindowDimensions();
   const compact = width < 800;
@@ -138,7 +139,7 @@ export const CashbookScreen: React.FC = () => {
 
         {error ? <InlineAlert message={error} /> : null}
         {section === 'reconciliation' ? <DailyReconciliationPanel token={token} revision={cashbookRevision + refreshIndex} /> :
-          section === 'drawer' ? <CashDrawerPanel token={token} userId={user?.id} isAdmin={isAdmin} settings={settings} revision={cashbookRevision + refreshIndex} target={target} /> : <>
+          section === 'drawer' ? <CashDrawerPanel token={token} userId={user?.id} isAdmin={isAdmin} settings={settings} revision={cashbookRevision + refreshIndex} target={target} drawerChange={latestDrawerChange} voucherChange={latestCashbookAccounts} reconnectRevision={documentReconnectRevision} /> : <>
         {settings && !settings.activatedAt && <Surface level="base" style={styles.notice}>
           <Text style={[styles.noticeTitle, { color: theme.textPrimary }]}>Sổ quỹ chưa được kích hoạt</Text>
           <Text style={[styles.subtle, { color: theme.textSecondary }]}>Quản trị viên cần khai báo số dư đầu kỳ trước khi ghi nhận phiếu.</Text>
@@ -222,7 +223,7 @@ export const CashbookScreen: React.FC = () => {
             <DetailLine label="Danh mục" value={selected.category?.name ?? `Danh mục #${selected.categoryId}`} />
             <DetailLine label="Nghiệp vụ nguồn" value={getVoucherSourceTypeLabel(selected.sourceType)} />
             <DetailLine label="Chứng từ nguồn" value={selected.sourceCode ?? '—'} />
-            <VoucherSourcePanel key={selected.id} token={token} voucher={selected} />
+            {isAdmin && (selected.sourceType === 'PAYROLL_PAYMENT' || (selected.sourceType === 'REVERSAL' && selected.reversalOf?.sourceType === 'PAYROLL_PAYMENT')) ? <PayrollVoucherOrigin key={selected.id} token={token} voucherId={selected.id}/> : <VoucherSourcePanel key={selected.id} token={token} voucher={selected} />}
             <DetailLine label="Số hóa đơn" value={selected.sourceInvoiceNumber ?? '—'} />
             {selected.sourceInvoiceDate ? <DetailLine label="Ngày hóa đơn" value={new Date(selected.sourceInvoiceDate).toLocaleDateString('vi-VN')} /> : null}
             <DetailLine label="Đối tượng" value={selected.counterpartyName ?? '—'} />

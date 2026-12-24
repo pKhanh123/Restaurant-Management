@@ -76,7 +76,7 @@ for (const viewport of [{ width: 1024, height: 768 }, { width: 1440, height: 900
 }
 
 for (const viewport of [{ width: 390, height: 844 }, { width: 1024, height: 768 }, { width: 1440, height: 900 }]) {
-  test(`KDS tickets and actions remain reachable at ${viewport.width}x${viewport.height}`, async ({ page }, testInfo) => {
+  test(`KDS tickets and actions remain reachable at ${viewport.width}x${viewport.height}`, async ({ page, browser, baseURL }, testInfo) => {
     await page.setViewportSize(viewport);
     await login(page, 'cashier');
     await addFirstMenuItem(page);
@@ -89,6 +89,37 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1024, height: 768 
     const createdOrder = (await response.json()).data.order;
     const orderedItem = createdOrder.items[0];
     expect(orderedItem?.menuItemName?.trim()).toBeTruthy();
+    const pendingStatus = page.getByTestId('pos-created-order-status');
+    await expect(pendingStatus).toContainText(/Chưa thanh toán/);
+
+    // Use a separate staff session. Wait for an authenticated, successful KDS
+    // refresh so a missing ticket cannot pass just because the board is loading.
+    const beforePayment = await browser.newPage({ baseURL, viewport });
+    try {
+      const loaded = beforePayment.waitForResponse(response => {
+        const url = new URL(response.url());
+        return response.request().method() === 'GET' &&
+          url.pathname === '/api/orders' &&
+          url.searchParams.get('status') === 'PENDING,PREPARING,READY';
+      });
+      await login(beforePayment, 'kitchen');
+      const listResponse = await loaded;
+      expect(listResponse.ok()).toBe(true);
+      const { data: tickets } = await listResponse.json();
+      expect(Array.isArray(tickets)).toBe(true);
+      expect(tickets.map(({ code }: { code: string }) => code)).not.toContain(createdOrder.code);
+      await expect(beforePayment.getByTestId(`kds-card-${createdOrder.code}`)).toHaveCount(0);
+    } finally {
+      await beforePayment.close();
+    }
+
+    const paid = page.waitForResponse(response =>
+      response.request().method() === 'POST' &&
+      new URL(response.url()).pathname === `/api/orders/${createdOrder.id}/pay`
+    );
+    await page.getByTestId('pos-collect-created-order').click();
+    expect((await paid).status()).toBe(200);
+    await expect(pendingStatus).toContainText(/Đã thanh toán/);
     await page.getByTestId('btn-done-order').click();
     await page.getByTestId('btn-logout').click();
     await page.getByTestId('demo-btn-kitchen').click();

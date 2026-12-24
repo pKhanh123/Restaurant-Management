@@ -51,8 +51,10 @@ export function setupSocketServer(io: SocketIOServer) {
       }
       socket.join(staffSessionRoom(user.id));
     }
+    if (user?.role === 'ADMIN') socket.join('restaurant:payroll-admin');
     socket.join('restaurant:main');
     if (isStaff(user)) socket.join('restaurant:staff');
+    if (user?.role === 'CASHIER' || user?.role === 'ADMIN') socket.join('restaurant:cash-documents');
 
     // Chi KITCHEN va ADMIN duoc tu dong gia nhap phong restaurant:kds
     if (user && (user.role === 'KITCHEN' || user.role === 'ADMIN')) {
@@ -60,10 +62,15 @@ export function setupSocketServer(io: SocketIOServer) {
     }
 
     socket.on('join:room', (roomName: string) => {
-      if (typeof roomName !== 'string' || roomName.startsWith('staff-session:')) return;
+      if (typeof roomName !== 'string' || (roomName === 'restaurant:payroll-admin' || roomName.startsWith('staff-session:'))) return;
       if (roomName === 'restaurant:staff') {
         if (isStaff(socket.data.user ?? null)) socket.join(roomName);
         else socket.emit('error', { code: 'FORBIDDEN', message: 'Staff room requires authentication' });
+        return;
+      }
+      if (roomName === 'restaurant:cash-documents') {
+        if (socket.data.user?.role === 'CASHIER' || socket.data.user?.role === 'ADMIN') socket.join(roomName);
+        else socket.emit('error', { code: 'FORBIDDEN', message: 'Cash documents require cashier or admin role' });
         return;
       }
       if (roomName === 'restaurant:kds') {

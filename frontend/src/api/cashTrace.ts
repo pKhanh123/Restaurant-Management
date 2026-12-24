@@ -10,10 +10,13 @@ export interface CashEntry {
   reservationCode: string | null; voucher: { id: number; code: string } | null;
 }
 export interface InvoiceReconciliation {
+  reservationId?: number | null;
   totals: { invoiceAmount: number; directReceived: number; depositApplied: number; refundDue: number; refunded: number; netReceived: number; outstanding: number | null };
   entries: CashEntry[]; issues: CashIssue[];
 }
 export interface VoucherSource {
+  salesReturn?: {id:number; code:string};
+  procurement?: {supplier:{id:number;code:string}|null;purchaseReceipt:{id:number;code:string}|null;purchaseReturn:{id:number;code:string}|null;paymentId:number|null};
   orders: Array<{ id: number; code: string }>; reservation: { id: number; code: string } | null; reason: string | null;
 }
 export interface DailyInvoiceSummary {

@@ -1,6 +1,6 @@
 import { PrismaClient, Prisma } from '@prisma/client';
 import { prisma as defaultPrisma } from '../../config/prisma';
-import { calculateRecipeCostOrNull } from './inventory.math';
+import { menuItemCosting } from './inventory.math';
 import {
   InventoryCatalogDataDto,
   InventoryCatalogRowDto,
@@ -154,11 +154,11 @@ export class InventoryCatalogService {
     }));
 
     const sellableRows: InventoryCatalogRowDto[] = menuItems.map((item) => {
-      const costPrice = calculateRecipeCostOrNull(item.menuItemIngredients.map((recipe) => ({
+      const { totalCost: costPrice } = menuItemCosting(item.menuItemIngredients.map((recipe) => ({
         quantityRequired: recipe.quantityRequired,
         yieldPercent: recipe.yieldPercent,
         costPerUnit: recipe.ingredient.costPerUnit
-      })));
+      })), item.trackStock);
       const stockQuantity = item.trackStock ? item.stockQuantity : null;
       const minStock = item.trackStock ? 0 : null;
 

@@ -13,8 +13,8 @@ import {
 } from './inventory.schemas';
 import {
   calculateNewWeightedAverageCost,
-  calculateRecipeCost,
-  grossQuantityRequired
+  grossQuantityRequired,
+  menuItemCosting
 } from './inventory.math';
 import {
   parseExcelBuffer,
@@ -548,17 +548,16 @@ export class InventoryService {
       costPerUnit: i.ingredient.costPerUnit
     }));
 
-    const totalCost = calculateRecipeCost(bomForCalculation);
-    const profitMargin = menuItem.basePrice > 0
-      ? Math.round(((menuItem.basePrice - totalCost) / menuItem.basePrice) * 1000) / 10
-      : 0;
+    const costing = menuItemCosting(bomForCalculation, menuItem.trackStock, menuItem.basePrice);
 
     return {
       menuItemId: menuItem.id,
       menuItemName: menuItem.name,
       basePrice: menuItem.basePrice,
-      totalCost,
-      profitMargin,
+      // Keep these numeric for older clients. Nullable costing is authoritative.
+      totalCost: costing.totalCost ?? 0,
+      profitMargin: costing.marginPercent === null ? 0 : Math.round(costing.marginPercent * 10) / 10,
+      costing,
       ingredients: items.map(i => ({
         id: i.id,
         ingredientId: i.ingredientId,

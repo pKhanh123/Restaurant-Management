@@ -1,3 +1,4 @@
+import { visibleCashVouchers } from './cashbook-visibility';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../config/prisma';
 import { ApiError } from '../../lib/api-error';
@@ -89,7 +90,7 @@ export class CashDrawerService {
     }, committed).catch(normalizeCashbookPersistenceError);
   }
 
-  static async close(actor: Actor, id: number, input: { countedCash: number; varianceReason?: string; requestId: string }) {
+  static async close(actor: Actor, id: number, input: { countedCash: number; expectedCash?: number; varianceReason?: string; requestId: string }) {
     const reason = input.varianceReason?.trim() || null;
     return prisma.$transaction(async tx => {
       const lookup = await tx.cashDrawerShift.findUnique({ where: { id }, select: { accountId: true } });
@@ -105,6 +106,9 @@ export class CashDrawerService {
       }
       const totals = (await cashTotals(tx, [id])).get(id) ?? zero();
       const expected = shift.openingFloat + totals.receipts - totals.payments;
+      if (input.expectedCash !== undefined && BigInt(input.expectedCash) !== expected) {
+        throw ApiError.conflict('Số tiền dự kiến trong két đã đổi. Tải lại phiên và kiểm tra số đếm trước khi chốt.');
+      }
       const variance = BigInt(input.countedCash) - expected;
       if (variance !== 0n && !reason) throw ApiError.badRequest('Cần ghi lý do khi tiền thực đếm lệch số dự kiến.');
       const closed = await tx.cashDrawerShift.update({ where: { id }, data: { status: 'CLOSED', openAccountId: null, closedAt: new Date(),
@@ -128,11 +132,11 @@ export class CashDrawerService {
     }, snapshot);
   }
 
-  static detail(id: number, { page, pageSize }: Page) {
+  static detail(id: number, { page, pageSize }: Page, role='ADMIN') {
     return prisma.$transaction(async tx => {
       const shift = await tx.cashDrawerShift.findUnique({ where: { id }, include: people });
       if (!shift) throw ApiError.notFound('Không tìm thấy phiên két.');
-      const where = { drawerShiftId: id };
+      const where = { drawerShiftId: id,...visibleCashVouchers(role) };
       const items = await tx.cashVoucher.findMany({ where, select: {
         id: true, code: true, direction: true, amount: true, occurredAt: true, sourceType: true },
         orderBy: [{ occurredAt: 'desc' }, { id: 'desc' }], skip: (page-1)*pageSize, take: pageSize });

@@ -17,6 +17,7 @@ export const createOrderSchema = z.object({
   orderType: z.enum(['DINE_IN', 'TAKE_AWAY', 'DELIVERY']).default('DINE_IN'),
   tableId: z.number().optional(),
   customerId: z.number().int().positive().optional(),
+  reservationId: z.number().int().positive().max(2147483647).optional(),
   payLaterOverride: z.boolean().optional(),
   payLaterReason: z.string().trim().min(3).max(500).optional(),
   qrCodeToken: z.string().trim().min(1, 'Mã QR bàn là bắt buộc khi khách tự gọi món').optional(),
@@ -34,11 +35,23 @@ export const createOrderSchema = z.object({
   if (value.payLaterOverride && !value.payLaterReason) context.addIssue({ code: z.ZodIssueCode.custom, path: ['payLaterReason'], message: 'Cho phép trả sau cần ghi lý do' });
 });
 
+export const staffPaymentQuoteSchema = z.object({
+  orderId: z.number().int().positive().max(2147483647),
+  reservationId: z.number().int().positive().max(2147483647),
+  totalAmount: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+  availableDeposit: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+  appliedDeposit: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+  amountDue: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER)
+});
+export type StaffPaymentQuote = z.infer<typeof staffPaymentQuoteSchema>;
+
 export const payOrderSchema = z.object({
   paymentMethod: z.enum(['CASH', 'BANK_TRANSFER', 'CREDIT_CARD', 'E_WALLET'], {
     required_error: 'Phương thức thanh toán là bắt buộc'
-  }),
-  financialAccountId: z.number().int().positive().nullable().optional()
+  }).optional(),
+  financialAccountId: z.number().int().positive().nullable().optional(),
+  expectedQuote: staffPaymentQuoteSchema.optional(),
+  expectedInvoiceTotal: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional()
 });
 
 export const reservationOrderPaymentQuoteSchema = z.object({

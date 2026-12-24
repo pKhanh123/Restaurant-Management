@@ -32,7 +32,7 @@ export const salesReturnQuerySchema = salesReturnQueryBaseSchema.refine(value =>
 
 export const salesReturnCreateSchema = z.object({
   orderId: z.number().int().positive(),
-  lines: z.array(z.object({ orderItemId: z.number().int().positive(), quantity: z.number().int().positive() })).min(1).max(100)
+  lines: z.array(z.object({ orderItemId: z.number().int().positive(), quantity: z.number().int().positive(), expectedRemainingQuantity: z.number().int().nonnegative().max(2_147_483_647).optional() })).min(1).max(100)
     .refine(lines => new Set(lines.map(line => line.orderItemId)).size === lines.length, 'Mỗi dòng món chỉ được xuất hiện một lần'),
   refundMethod: z.enum(['CASH', 'BANK_TRANSFER', 'CREDIT_CARD', 'E_WALLET']).default('CASH'),
   financialAccountId: z.number().int().positive().nullable().optional(),

@@ -96,3 +96,33 @@ export function calculateRecipeCostOrNull(
 
   return calculateRecipeCost(bom);
 }
+
+export type MenuItemCosting =
+  | { status: 'PRICED'; totalCost: number; marginPercent: number | null }
+  | { status: 'NO_BOM' | 'NO_FINISHED_GOODS_COST' | 'UNPRICED_INGREDIENT'; totalCost: null; marginPercent: null };
+
+/** Current BOM estimate, not the historical cost of a sale. A zero unit price
+ * has no known-price marker (Ingredient.costPerUnit defaults to zero).
+ * A complete BOM with positive unit prices may still round to 0 VND/portion. */
+export function menuItemCosting(
+  bom: Parameters<typeof calculateRecipeCost>[0],
+  trackStock: boolean,
+  salePrice = 0
+): MenuItemCosting {
+  if (!bom.length) {
+    return {
+      status: trackStock ? 'NO_FINISHED_GOODS_COST' : 'NO_BOM',
+      totalCost: null,
+      marginPercent: null
+    };
+  }
+  if (bom.some(line => !Number.isFinite(line.costPerUnit) || line.costPerUnit <= 0)) {
+    return { status: 'UNPRICED_INGREDIENT', totalCost: null, marginPercent: null };
+  }
+  const totalCost = calculateRecipeCost(bom);
+  return {
+    status: 'PRICED',
+    totalCost,
+    marginPercent: salePrice > 0 ? Number((((salePrice - totalCost) / salePrice) * 100).toFixed(2)) : null
+  };
+}

@@ -10,7 +10,7 @@ import type { PayrollSettingsSnapshot } from './employee-payroll.calculation';
 type PayrollQueryClient = Pick<
   typeof prisma,
   'employeePayrollBatch' | 'employee' | 'employeeCompensation' | 'employeeAttendanceSession' | 'employeeScheduleRule' |
-  'branchPayrollPolicyVersion' | 'branchAttendancePolicyVersion' | 'branchWorkweekPolicyVersion' | 'branchHolidayPeriod' | 'commissionEntry'
+  'cashVoucher' | 'branchPayrollPolicyVersion' | 'branchAttendancePolicyVersion' | 'branchWorkweekPolicyVersion' | 'branchHolidayPeriod' | 'commissionEntry'
 >;
 
 const isoDate = (value: Date) => value.toISOString().slice(0, 10);
@@ -159,6 +159,11 @@ export class EmployeePayrollQueryService {
     });
     if (!batch) throw ApiError.notFound('Không tìm thấy bảng lương');
 
+    const paymentIds = batch.lines.flatMap(line => line.payments.map(payment => payment.id));
+    const vouchers = paymentIds.length ? await this.db.cashVoucher.findMany({
+      where:{sourceType:'PAYROLL_PAYMENT',sourceTransactionId:{in:paymentIds}},select:{id:true,code:true,sourceKey:true,sourceTransactionId:true,reversal:{select:{id:true,code:true}}}
+    }) : [];
+    const byPayment = new Map(vouchers.filter(row => row.sourceKey === 'PAYROLL_PAYMENT:' + row.sourceTransactionId).map(v => [v.sourceTransactionId,v]));
     let sourceStale = false;
     if ((batch.status === 'DRAFT' || batch.status === 'CALCULATED') && batch.calculatedAt && batch.lines.length > 0) {
       const employeeIds = [...new Set(batch.lines.map(line => line.employeeId))];
@@ -254,6 +259,8 @@ export class EmployeePayrollQueryService {
         })),
         payments: line.payments.map(payment => ({
           ...payment,
+          voucher: byPayment.has(payment.id) ? {id: byPayment.get(payment.id)!.id,code:byPayment.get(payment.id)!.code}:null,
+          reversalVoucher: byPayment.get(payment.id)?.reversal ?? null,
           paidAt: isoDateTime(payment.paidAt),
           createdAt: isoDateTime(payment.createdAt),
           reversedAt: payment.reversedAt ? isoDateTime(payment.reversedAt) : null

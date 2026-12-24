@@ -4,13 +4,13 @@ import { setupSocketServer } from './socket';
 import { currentStaffRevocationEpoch, markStaffSocketRevoked } from '../lib/socket';
 
 describe('staff socket connection', () => {
-  function fixture(epoch: number) {
+  function fixture(epoch: number, role='KITCHEN') {
     let connect!: (socket: Socket) => void;
     const io = { use: vi.fn(), on: vi.fn((_event, handler) => { connect = handler; }) };
     setupSocketServer(io as unknown as Server);
     const handlers = new Map<string, (value: string) => void>();
     const socket = {
-      data: { user: { id: 3, role: 'KITCHEN' }, sessionEpoch: epoch }, connected: true,
+      data: { user: { id: 3, role }, sessionEpoch: epoch }, connected: true,
       join: vi.fn(), on: vi.fn((event, handler) => { handlers.set(event, handler); }),
       disconnect: vi.fn(), emit: vi.fn()
     };
@@ -26,6 +26,10 @@ describe('staff socket connection', () => {
     expect(socket.join).not.toHaveBeenCalled();
     handlers.get('join:room')!('allowed-room');
     expect(socket.join).toHaveBeenCalledWith('allowed-room');
+  });
+  it('exposes payroll invalidations only to server-verified Admin sessions', () => {
+    const admin=fixture(currentStaffRevocationEpoch(),'ADMIN');expect(admin.socket.join).toHaveBeenCalledWith('restaurant:payroll-admin');
+    const cashier=fixture(currentStaffRevocationEpoch(),'CASHIER');expect(cashier.socket.join).not.toHaveBeenCalledWith('restaurant:payroll-admin'); cashier.handlers.get('join:room')!('restaurant:payroll-admin'); expect(cashier.socket.join).not.toHaveBeenCalledWith('restaurant:payroll-admin');
   });
   it('disconnects a handshake racing a lock without joining any application room', () => {
     const staleEpoch = currentStaffRevocationEpoch();

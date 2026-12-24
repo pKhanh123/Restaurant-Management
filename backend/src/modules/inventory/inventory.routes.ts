@@ -1,3 +1,4 @@
+import { procurementTraceRouter } from './procurement-links.routes';
 import { Router } from 'express';
 import { InventoryController } from './inventory.controller';
 import { SupplierController } from './supplier.controller';
@@ -8,17 +9,21 @@ import { PurchaseReturnController } from './purchase-return.controller';
 import { authenticate } from '../../middlewares/authenticate';
 import { authorize } from '../../middlewares/authorize';
 
+import { orderKitchenStockTrace } from './order-kitchen-stock-trace';
+
 export const inventoryRouter = Router();
 
 // File mau Excel la tai nguyen mau khong chua du lieu nhay cam
 inventoryRouter.get('/excel/template', InventoryController.downloadTemplate);
 
 // Cac route danh cho Bep va Quan ly (KITCHEN & ADMIN)
+inventoryRouter.get('/orders/:id/kitchen-trace', authenticate, authorize('ADMIN', 'CASHIER', 'KITCHEN'), orderKitchenStockTrace);
 inventoryRouter.post('/kitchen-waste', authenticate, authorize('KITCHEN', 'ADMIN'), InventoryController.recordKitchenWaste);
 inventoryRouter.get('/low-stock-alerts', authenticate, authorize('KITCHEN', 'ADMIN'), InventoryController.getLowStockAlerts);
 
 // Tat ca cac route con lai quan ly kho va dinh luong yeu cau quyen ADMIN
 inventoryRouter.use(authenticate, authorize('ADMIN'));
+inventoryRouter.use(procurementTraceRouter);
 
 // Danh sach kho hop nhat (read-only)
 inventoryRouter.get('/catalog', InventoryController.getCatalog);

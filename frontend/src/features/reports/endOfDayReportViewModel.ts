@@ -41,6 +41,8 @@ export function detailCells(row: EndOfDayReportRow): string[] {
   const kind = 'recordKind' in row ? row.recordKind : 'sourceType' in detail ? detail.sourceType : 'source' in detail ? detail.source : detail.recordType;
   const notes: string[] = [];
   if ('reason' in detail && detail.reason) notes.push(detail.reason);
+  if ('cancelledByUserName' in detail) notes.push('Người hủy: ' + formatReceiver(detail.cancelledByUserName));
+  if ('direction' in detail) notes.push(detail.direction === 'RECEIPT' ? 'Thu' : 'Chi');
   if ('note' in detail && detail.note) notes.push(detail.note);
   if ('dataQuality' in detail && detail.dataQuality !== 'RECORDED') notes.push(detail.dataQuality);
   if ('legacyPaymentMethodFallback' in detail && detail.legacyPaymentMethodFallback) notes.push('Phương thức thanh toán lịch sử');

@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { Prisma, PrismaClient } from '@prisma/client';
 import { prisma } from '../../config/prisma';
 import { ApiError } from '../../lib/api-error';
-import { emitToAll } from '../../lib/socket';
+import { emitPayrollChange } from './payroll-trace.events';
 import { CashVoucherSourceType } from '@prisma/client';
 import { CashbookPostingService, normalizeCashbookPersistenceError, resolveCashbookAccountForPayment } from '../cashbook/cashbook-posting.service';
 import { cashbookChangedEvent } from '../cashbook/cashbook.events';
@@ -94,7 +94,7 @@ function paymentResult(
 export class EmployeePayrollPaymentService {
   constructor(
     private readonly db: PrismaClient = prisma,
-    private readonly emit: PayrollEmitter = emitToAll
+    private readonly emit: PayrollEmitter = emitPayrollChange
   ) {}
 
   async recordPayment(

@@ -30,6 +30,7 @@ export interface EmployeePayrollAdjustmentDto {
   reversedAt: string | null; reverseReason: string | null; createdBy?: { id: number; name: string }; reversedBy?: { id: number; name: string } | null;
 }
 export interface EmployeePayrollPaymentDto {
+  voucher?: PayrollVoucherIdentity|null; reversalVoucher?: PayrollVoucherIdentity|null;
   id: number; amount: number; method: 'CASH' | 'BANK_TRANSFER' | 'OTHER'; status: 'SUCCESS' | 'REVERSED';
   externalReference: string | null; note: string | null; paidAt: string; createdAt?: string;
   reversedAt: string | null; reverseReason: string | null; createdBy?: { id: number; name: string }; reversedBy?: { id: number; name: string } | null;
@@ -112,3 +113,6 @@ export async function downloadEmployeePayrollApi(token: string | null, batchId: 
   if (!response.ok) await fail(response, 'Không thể xuất bảng lương');
   return response.blob();
 }
+export interface PayrollVoucherIdentity { id:number; code:string }
+export interface PayrollVoucherLink { batchId:number; lineId:number; paymentId:number }
+export const fetchVoucherPayrollLinkApi=(token:string|null,voucherId:number)=>request<PayrollVoucherLink|null>(token,'/from-voucher/'+voucherId);

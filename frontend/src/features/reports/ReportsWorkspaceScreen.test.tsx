@@ -7,6 +7,8 @@ vi.mock('react-native', () => ({
   Platform: { OS: 'web' }, useWindowDimensions: () => ({ width: 1200, height: 800 }),
   StyleSheet: { create: (styles: unknown) => styles }
 }));
+// Source document and journal APIs load native Expo configuration only outside this shell test.
+vi.mock('../../api/config', () => ({ getApiBaseUrl: () => 'https://report.test' }));
 vi.mock('../../contexts/AuthContext', () => ({ useAuth: () => ({ token: 'admin' }) }));
 vi.mock('../../api/endOfDayReports', () => ({ buildEndOfDayReportQuery: () => '', fetchEndOfDayReportApi: vi.fn().mockRejectedValue(new Error('Offline')), downloadEndOfDayReportApi: vi.fn() }));
 vi.mock('../../contexts/ThemeContext', () => ({ useTheme: () => ({ theme: { surfaceCanvas: '#fff', surfaceBase: '#fff', borderSubtle: '#ccc', textPrimary: '#111', textSecondary: '#555', primary: '#078', interactiveSecondary: '#eef' } }) }));

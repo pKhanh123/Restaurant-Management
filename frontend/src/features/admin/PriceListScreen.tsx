@@ -20,6 +20,7 @@ import { PriceFormulaOperation, PriceListItemDto } from '../../api/contracts';
 import { AppIcon, Button, EmptyState, InlineAlert, ScreenHeader, Surface } from '../../ui';
 import { radii, spacing, typography } from '../../theme';
 import { PriceListImportModal } from './PriceListImportModal';
+import { averageBOMMargin } from './priceListCosting';
 
 const money = new Intl.NumberFormat('vi-VN');
 const formatMoney = (value: number | null) => value === null ? '—' : `${money.format(value)} đ`;
@@ -66,7 +67,8 @@ export const PriceListScreen: React.FC = () => {
     });
   }, [items, query, categoryId]);
   const allFilteredSelected = filteredItems.length > 0 && filteredItems.every(item => selectedIds.includes(item.menuItemId));
-  const averageMargin = items.length ? items.reduce((sum, item) => sum + (item.marginPercent || 0), 0) / items.length : 0;
+  const { value: averageMargin, known: knownMarginCount } = averageBOMMargin(items);
+  const averageMarginColor = averageMargin === null ? theme.textSecondary : averageMargin < 0 ? theme.danger : theme.success;
 
   const toggleSelection = (id: number) => {
     setSelectedIds(previous => previous.includes(id) ? previous.filter(itemId => itemId !== id) : [...previous, id]);
@@ -161,7 +163,7 @@ export const PriceListScreen: React.FC = () => {
 
       <View style={styles.statsRow}>
         <Surface level="raised" style={styles.statCard}><Text style={[styles.statLabel, { color: theme.textSecondary }]}>Số món áp dụng</Text><Text style={[styles.statValue, { color: theme.textPrimary }]}>{items.length}</Text><Text style={[styles.statHint, { color: theme.textSecondary }]}>đang dùng Bảng giá chung</Text></Surface>
-        <Surface level="raised" style={styles.statCard}><Text style={[styles.statLabel, { color: theme.textSecondary }]}>Biên lợi nhuận TB</Text><Text style={[styles.statValue, { color: averageMargin >= 0 ? theme.success : theme.danger }]}>{averageMargin.toFixed(1)}%</Text><Text style={[styles.statHint, { color: theme.textSecondary }]}>tính theo giá vốn BOM</Text></Surface>
+        <Surface level="raised" style={styles.statCard}><Text style={[styles.statLabel, { color: theme.textSecondary }]}>Biên lợi nhuận TB</Text><Text style={[styles.statValue, { color: averageMarginColor }]}>{averageMargin === null ? '—' : averageMargin.toFixed(1) + '%'}</Text><Text style={[styles.statHint, { color: theme.textSecondary }]}>{knownMarginCount}/{items.length} món đủ dữ liệu để tính</Text></Surface>
         <Surface level="raised" style={styles.statCard}><Text style={[styles.statLabel, { color: theme.textSecondary }]}>Phiên bản dữ liệu</Text><Text style={[styles.statValue, { color: theme.primary }]}>v{Math.max(0, ...items.map(item => item.version))}</Text><Text style={[styles.statHint, { color: theme.textSecondary }]}>cập nhật realtime</Text></Surface>
       </View>
 
@@ -186,7 +188,7 @@ export const PriceListScreen: React.FC = () => {
                 {filteredItems.map(item => {
                   const selected = selectedIds.includes(item.menuItemId);
                   const draft = drafts[item.menuItemId] ?? String(item.salePrice);
-                  const marginColor = (item.marginPercent || 0) >= 0 ? theme.success : theme.danger;
+                  const marginColor = item.marginPercent === null ? theme.textSecondary : item.marginPercent < 0 ? theme.danger : theme.success;
                   return <View key={item.menuItemId} style={[styles.dataRow, { borderBottomColor: theme.borderSubtle, backgroundColor: selected ? theme.interactiveQuiet : theme.surfaceBase }]}>
                     <Pressable onPress={() => toggleSelection(item.menuItemId)} style={styles.checkCol}><View style={[styles.checkbox, { borderColor: selected ? theme.primary : theme.borderStrong, backgroundColor: selected ? theme.primary : 'transparent' }]}>{selected && <AppIcon icon={Check} color="#fff" size={13} />}</View></Pressable>
                     <Text style={[styles.cell, styles.skuCol, { color: theme.primary }]}>{item.sku}</Text>

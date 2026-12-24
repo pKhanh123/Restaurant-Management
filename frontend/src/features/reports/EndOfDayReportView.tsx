@@ -6,7 +6,13 @@ import { Button } from '../../ui/Button';
 import { InlineAlert } from '../../ui/Feedback';
 import { CONCERN_OPTIONS, DETAIL_HEADERS, detailCells, formatNumber, formatTimestamp, qualityFlags, summarySections } from './endOfDayReportViewModel';
 
-export interface EndOfDayReportViewProps { snapshot: EndOfDayReportResponse; compact: boolean; onPageChange?: (page: number) => void }
+import { documentLabels, documentTarget, type ReportDocumentTarget } from './reportDrilldown';
+export interface EndOfDayReportViewProps {
+  snapshot: EndOfDayReportResponse;
+  compact: boolean;
+  onPageChange?: (page: number) => void;
+  onOpenDocument?: (target: ReportDocumentTarget) => void;
+}
 const EMPTY_TITLES = {
   SALES: 'Không có hóa đơn bán hàng trong phạm vi đã chọn.',
   CASHFLOW: 'Không có giao dịch thu hoặc chi trong phạm vi đã chọn.',
@@ -14,7 +20,7 @@ const EMPTY_TITLES = {
   CANCELLED_ITEMS: 'Không có món hoặc đơn bị hủy trong phạm vi đã chọn.',
   SUMMARY: 'Không có hoạt động trong ngày trong phạm vi đã chọn.',
 };
-export const EndOfDayReportView = ({ snapshot, compact, onPageChange }: EndOfDayReportViewProps) => {
+export const EndOfDayReportView = ({ snapshot, compact, onPageChange, onOpenDocument }: EndOfDayReportViewProps) => {
   const { metadata, summary, rows, pagination } = snapshot;
   const flags = qualityFlags(summary.invariantCounters);
   return <View testID="report-sheet" style={styles.sheet}>
@@ -36,7 +42,20 @@ export const EndOfDayReportView = ({ snapshot, compact, onPageChange }: EndOfDay
     </View> : <View style={styles.sections}>
       <ScrollView testID="report-detail-scroll" horizontal accessibilityLabel="Chi tiết báo cáo, cuộn ngang để xem các cột" contentContainerStyle={styles.table}>
         <View role="table"><View role="row" style={styles.tableRow}>{DETAIL_HEADERS.map(label => <Text key={label} role="columnheader" style={[styles.cell, styles.columnTitle]}>{label}</Text>)}</View>
-          {rows.map((row, index) => <View key={'sourceKey' in row ? row.sourceKey : 'rowKey' in row ? row.rowKey : 'key' in row ? row.key : `${'orderId' in row ? row.orderId : ''}:${'orderReturnId' in row ? row.orderReturnId : ''}:${index}`} role="row" style={styles.tableRow}>{detailCells(row).map((cell, column) => <Text key={column} role="cell" style={[styles.cell, column === 3 || column === 8 ? styles.operational : undefined]}>{cell}</Text>)}</View>)}
+          {rows.map((row, index) => {
+            const target = onOpenDocument ? documentTarget(row) : null;
+            const rowKey = 'sourceKey' in row ? row.sourceKey : 'rowKey' in row ? row.rowKey : 'key' in row ? row.key
+              : `${'orderId' in row ? row.orderId : ''}:${'orderReturnId' in row ? row.orderReturnId : ''}:${index}`;
+            return <View key={rowKey} role="row" style={styles.tableRow}>
+              {detailCells(row).map((cell, column) => column === 0 && target
+                ? <View key={column} role="cell" style={styles.cell}>
+                  <Text style={styles.copy}>{cell}</Text>
+                  <Button testID={`report-open-doc-${target.kind}-${target.id}`} label={documentLabels[target.kind]}
+                    variant="quiet" onPress={() => onOpenDocument?.(target)} />
+                </View>
+                : <Text key={column} role="cell" style={[styles.cell, column === 3 || column === 8 ? styles.operational : undefined]}>{cell}</Text>)}
+            </View>;
+          })}
         </View>
       </ScrollView>
       {!rows.length ? <Text style={styles.copy}>Trang này không có bản ghi chi tiết.</Text> : null}

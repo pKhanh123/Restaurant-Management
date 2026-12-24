@@ -31,6 +31,14 @@ const menuItem = {
   modifierGroups: []
 };
 
+function mockUntrackedMenuLock() {
+  return vi.fn(async (sql: TemplateStringsArray, menuItemId: number) => {
+    expect(sql.join('?')).toMatch(/FROM\s+MenuItem\s+WHERE\s+id\s*=\s*\?\s+FOR UPDATE\s*$/i);
+    expect(menuItemId).toBe(menuItem.id);
+    return [{ id: menuItem.id, name: menuItem.name, trackStock: false, stockQuantity: 0, isAvailable: true }];
+  });
+}
+
 describe('atomic order idempotency', () => {
   beforeEach(() => {
     vi.resetAllMocks();
@@ -42,7 +50,9 @@ describe('atomic order idempotency', () => {
     ['staff', 7, 'user:7']
   ])('stores a non-null scope and request hash for %s orders', async (_name, userId, expectedScope) => {
     let createData: any;
+    const lockMenu = mockUntrackedMenuLock();
     (prisma.$transaction as any).mockImplementation(async (callback: (tx: any) => Promise<unknown>) => callback({
+      $queryRaw: lockMenu,
       employee: { findUnique: vi.fn().mockResolvedValue(null) },
       order: {
         findUnique: vi.fn().mockResolvedValue(null),
@@ -57,17 +67,23 @@ describe('atomic order idempotency', () => {
 
     await OrdersService.createOrder(input, userId);
 
+    expect(lockMenu).toHaveBeenCalledTimes(1);
     expect(createData).toMatchObject({
       idempotencyScope: expectedScope,
       idempotencyKey: 'retry-key',
-      requestHash: expect.stringMatching(/^[a-f0-9]{64}$/)
+      requestHash: expect.stringMatching(/^[a-f0-9]{64}$/),
+      items: { create: [expect.objectContaining({ finishedStockHeldQuantity: 0 })] }
     });
   });
 
   it('returns the existing order when the same scoped key and payload are retried', async () => {
     let createData: any;
+    const firstLock = mockUntrackedMenuLock();
+    const retryLock = mockUntrackedMenuLock();
+    const retryCreate = vi.fn();
     (prisma.$transaction as any)
       .mockImplementationOnce(async (callback: (tx: any) => Promise<unknown>) => callback({
+        $queryRaw: firstLock,
         order: {
           findUnique: vi.fn().mockResolvedValue(null),
           create: vi.fn(async ({ data }) => {
@@ -79,9 +95,10 @@ describe('atomic order idempotency', () => {
         diningTable: { update: vi.fn() }
       }))
       .mockImplementationOnce(async (callback: (tx: any) => Promise<unknown>) => callback({
+        $queryRaw: retryLock,
         order: {
           findUnique: vi.fn().mockResolvedValue({ id: 10, ...createData, items: [] }),
-          create: vi.fn()
+          create: retryCreate
         },
         diningTable: { update: vi.fn() }
       }));
@@ -90,6 +107,9 @@ describe('atomic order idempotency', () => {
     const retry = await OrdersService.createOrder(input);
 
     expect(retry).toMatchObject({ isDuplicate: true, order: { id: 10 } });
+    expect(firstLock).toHaveBeenCalledTimes(1);
+    expect(retryLock).not.toHaveBeenCalled();
+    expect(retryCreate).not.toHaveBeenCalled();
   });
 
   it('rejects a different payload that reuses the same scoped key', async () => {

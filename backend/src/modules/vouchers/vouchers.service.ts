@@ -212,9 +212,17 @@ export class VouchersService {
       throw new ApiError(404, 'VOUCHER_NOT_FOUND', `Mã voucher "${normalizedCode}" không tồn tại trong hệ thống`);
     }
 
-    const calculated = this.calculateDiscount(voucher, subtotal);
+    const appliedAt = new Date();
+    const calculated = this.calculateDiscount(voucher, subtotal, appliedAt);
     await tx.voucher.update({ where: { id: voucher.id }, data: { usedCount: { increment: 1 } } });
-    return calculated;
+    return {
+      ...calculated,
+      terms: {
+        id: voucher.id, code: voucher.code, title: voucher.title, discountType: voucher.discountType,
+        discountValue: voucher.discountValue, minOrderValue: voucher.minOrderValue, maxDiscount: voucher.maxDiscount,
+        startsAt: voucher.startDate.toISOString(), endsAt: voucher.endDate.toISOString(), appliedAt: appliedAt.toISOString()
+      }
+    };
   }
 
   static async releaseOrderQuota(tx: Prisma.TransactionClient, voucherId: number | null) {

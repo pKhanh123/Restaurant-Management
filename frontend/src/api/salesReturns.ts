@@ -2,6 +2,7 @@ import { getApiBaseUrl } from './config';
 import type { ApiErrorResponse, SalesReturnCandidateDataDto, SalesReturnCreateInput, SalesReturnFilter, SalesReturnListDataDto, SalesReturnDto } from './contracts';
 
 export type SalesReturnDetailsDto = SalesReturnDto & {
+  trace?: {voucher:{id:number;code:string} | null; stockMovementCount:number; stockMovements?: Array<{id:number;ingredientId:number;ingredientName:string;unit:string;quantity:number;occurredAt:string}>};
   inventoryReversal?: { status: 'APPLIED'; sourceTransactionIds: number[] } |
     { status: 'MANUAL_REVIEW'; reason: string };
 };

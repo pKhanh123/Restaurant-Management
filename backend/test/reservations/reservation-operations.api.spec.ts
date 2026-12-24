@@ -40,7 +40,7 @@ describe('reservation deposit reconciliation API', () => {
     expect(created.status).toBe(201);
     expect(declared.status).toBe(200);
     const reservation = await prismaTest.reservation.findUniqueOrThrow({ where: { accessToken: created.body.data.accessToken } });
-    return { ...created.body.data, id: reservation.id };
+    return { ...created.body.data, id: reservation.id, customerId: reservation.customerId };
   }
 
   async function confirmReservation(booking: { id: number }) {
@@ -128,6 +128,88 @@ describe('reservation deposit reconciliation API', () => {
     expect(await prismaTest.reservationDepositTransaction.findFirst({ where: { reservationId: booking.id, type: 'REFUND', status: 'SUCCESS' } })).toMatchObject({
       amount: 300000, externalReference: 'REFUND-001', reason: 'Nhà hàng hủy đặt bàn', confirmedByUserId: cashierId
     });
+  });
+
+  it('links only the reserved visit and never collects the same deposit twice; only its unused balance can be refunded', async () => {
+    const booking = await createWaitingReservation('0903000255');
+    const bank = await prismaTest.financialAccount.create({ data: { name: 'Ngân hàng đặt bàn', code: 'BK-TRACE', type: 'BANK', openingAt: new Date(Date.now() - 86400000) } });
+    await prismaTest.cashbookSetting.update({ where: { id: 1 }, data: { activatedAt: new Date(Date.now() - 3600000) } });
+    const auth = { Authorization: `Bearer ${cashierToken}` };
+    const table = await prismaTest.diningTable.create({ data: { tableNumber: 92, capacity: 4, qrCodeToken: 'table-92' } });
+    await request(app).post(`/api/reservations/${booking.id}/deposit/confirm`).set(auth)
+      .send({ amount: 300000, paymentMethod: 'BANK_TRANSFER', externalReference: 'BK-TEST-300', financialAccountId: bank.id }).expect(200);
+    await request(app).post(`/api/reservations/${booking.id}/check-in`).set(auth).send({ tableId: table.id }).expect(200);
+    const tableBefore = (await request(app).get(`/api/tables/${table.id}`).set(auth).expect(200)).body.data.table;
+    expect(tableBefore.reservations).toEqual([expect.objectContaining({ id: booking.id, code: booking.code })]);
+    const makeOrder = (code: string, amount: number, reservationId: number | null) => prismaTest.order.create({ data: {
+      code, tableId: table.id, reservationId, customerId: booking.customerId, totalAmount: amount, vatAmount: 0, finalAmount: amount, createdByUserId: cashierId
+    } });
+    const unrelated = await makeOrder('BK-OLD', 50000, null);
+    await prismaTest.order.update({ where: { id: unrelated.id }, data: { status: 'CANCELLED' } });
+    const linked = [await makeOrder('BK-FIRST', 100000, booking.id), await makeOrder('BK-NEXT', 150000, booking.id)];
+    for (const order of linked) {
+      const expectedQuote = (await request(app).get(`/api/orders/${order.id}/staff-payment-quote`).set(auth).expect(200)).body.data;
+      await request(app).post(`/api/orders/${order.id}/pay`).set(auth).send({ expectedQuote }).expect(200);
+      await prismaTest.order.update({ where: { id: order.id }, data: { status: 'COMPLETED' } });
+    }
+    const detail = () => request(app).get(`/api/reservations/${booking.id}`).set(auth).expect(200);
+    const before = (await detail()).body.data;
+    expect(before.orders.map((o: any) => o.id).sort()).toEqual(linked.map(o => o.id).sort());
+    expect(before.depositBalance).toMatchObject({ received: 300000, applied: 250000, refunded: 0, available: 50000 });
+    expect(before.transactions.filter((t: any) => t.type === 'APPLY_TO_BILL')).toHaveLength(2);
+    expect(before.transactions.filter((t: any) => t.type === 'APPLY_TO_BILL').every((t: any) => t.voucher === null)).toBe(true);
+    expect(before.transactions.find((t: any) => t.type === 'DEPOSIT').voucher.code).toBeTruthy();
+    expect(await prismaTest.cashVoucher.count({ where: { sourceType: 'ORDER_PAYMENT' } })).toBe(0);
+    const refund = (amount: number, externalReference: string) => request(app).post(`/api/reservations/${booking.id}/deposit/refund`)
+      .set(auth).send({ amount, externalReference, reason: 'Hoàn cọc dư sau khi trả bàn', financialAccountId: bank.id });
+    await refund(50000, 'EARLY').expect(409);
+    await prismaTest.reservation.update({ where: { id: booking.id }, data: { status: 'COMPLETED' } });
+    await refund(50001, 'OVER').expect(400);
+    const race = await Promise.all([refund(50000, 'FIRST'), refund(50000, 'SECOND')]);
+    expect(race.filter(r => r.status === 200)).toHaveLength(1);
+    const after = (await detail()).body.data;
+    expect(after.depositBalance).toMatchObject({ received: 300000, applied: 250000, refunded: 50000, available: 0 });
+    expect(after.transactions.find((t: any) => t.type === 'PARTIAL_REFUND').voucher.code).toBeTruthy();
+    expect(await prismaTest.cashVoucher.count({ where: { sourceType: 'RESERVATION_REFUND' } })).toBe(1);
+    const publicView = (await request(app).get(`/api/reservations/public/${booking.accessToken}`).expect(200)).body.data;
+    for (const key of ['orders', 'transactions', 'depositBalance']) expect(publicView).not.toHaveProperty(key);
+    await request(app).get(`/api/reservations/${booking.id}`).expect(401);
+    const kitchen = await prismaTest.user.create({ data: { username: 'kitchen-booking', name: 'Bếp', role: 'KITCHEN', passwordHash: 'hash' } });
+    const kt = jwt.sign({ sub: String(kitchen.id), username: kitchen.username, name: kitchen.name, role: kitchen.role },
+      env.JWT_SECRET, { algorithm: 'HS256', expiresIn: '1h', issuer: env.JWT_ISSUER, audience: env.JWT_AUDIENCE });
+    await request(app).get(`/api/reservations/${booking.id}`).set('Authorization', 'Bearer ' + kt).expect(403);
+    const kitchenTable = (await request(app).get(`/api/tables/${table.id}`).set('Authorization', 'Bearer ' + kt).expect(200)).body.data.table;
+    expect(kitchenTable).not.toHaveProperty('reservations');
+  });
+
+  it('queues only the outstanding deposit after an earlier partial refund', async () => {
+    const booking = await createWaitingReservation('0903000256');
+    expect((await confirmReservation(booking)).status).toBe(200);
+    const post = (suffix: string, body: object) => request(app).post(`/api/reservations/${booking.id}/${suffix}`)
+      .set('Authorization', `Bearer ${cashierToken}`).send(body);
+    await post('deposit/refund', { amount: 100000, externalReference: 'PART-100', reason: 'Hoàn phần cọc' }).expect(200);
+    await post('cancel', { reason: 'Nhà hàng đóng cửa' }).expect(200);
+    const pending = await prismaTest.reservationDepositTransaction.findFirstOrThrow({ where: { reservationId: booking.id, status: 'PENDING', type: { in: ['REFUND','PARTIAL_REFUND'] } } });
+    expect(pending.amount).toBe(200000);
+    await post('deposit/refund', { amount: 200000, externalReference: 'REMAIN-200', reason: 'Hoàn số dư' }).expect(200);
+  });
+
+  it.each(['cancel-public', 'no-show'])('honors the original refund percentage less earlier refunds: %s', async procedure => {
+    const booking = await createWaitingReservation('0903000277');
+    expect((await confirmReservation(booking)).status).toBe(200);
+    const path = `/api/reservations/${booking.id}`;
+    const auth = { Authorization: `Bearer ${cashierToken}` };
+    await request(app).post(path + '/deposit/refund').set(auth).send({ amount: 100000, externalReference: 'EARLIER', reason: 'Hoàn trước' }).expect(200);
+    await prismaTest.reservation.update({ where: { id: booking.id }, data: {
+      scheduledAt: procedure === 'no-show' ? new Date(Date.now() - 3600000) : new Date(Date.now() + 1800000),
+      lateCancelRefundPercentSnapshot: 50, noShowRefundPercentSnapshot: 50
+    } });
+    if (procedure === 'no-show') await request(app).post(path + '/no-show').set(auth).send({ reason: 'Không đến' }).expect(200);
+    else await request(app).post(`/api/reservations/public/${booking.accessToken}/cancellation-request`).send({ reason: 'Khách hủy' }).expect(200);
+    const pending = await prismaTest.reservationDepositTransaction.findFirstOrThrow({ where: { reservationId: booking.id, status: 'PENDING', type: { in: ['REFUND', 'PARTIAL_REFUND'] } } });
+    expect(pending.amount).toBe(50000);
+    const forfeited = await prismaTest.reservationDepositTransaction.findFirstOrThrow({ where: { reservationId: booking.id, type: 'FORFEIT' } });
+    expect(forfeited.amount).toBe(150000);
   });
 
   it('reschedules a confirmed reservation without changing its paid deposit', async () => {

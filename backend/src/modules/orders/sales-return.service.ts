@@ -1,13 +1,17 @@
 import { Prisma, OrderReturnStatus, PaymentStatus, OrderStatus } from '@prisma/client';
 import type { PrismaClient } from '@prisma/client';
 import { createHash, randomUUID } from 'crypto';
+import { addFinishedStock, finishedUnitsToReturn } from './order-finished-stock';
 import { ApiError } from '../../lib/api-error';
-import { emitToAll } from '../../lib/socket';
+import { emitToAll, emitToRoom } from '../../lib/socket';
 import { emitInventoryChanged } from '../inventory/inventory.events';
 import type { SalesReturnCandidateQuery, SalesReturnCreateInput, SalesReturnQuery } from './sales-return.schemas';
 import type { SalesReturnExportRow } from './sales-return.export';
 import { manualInventoryReview, planSingleLineInventoryReversal, readInventoryDecision, type InventoryReversalDecision } from './sales-return-inventory';
 import { CashbookPostingService, normalizeCashbookPersistenceError, resolveCashbookAccountForPayment } from '../cashbook/cashbook-posting.service';
+import { sourceTransactionKey } from '../cashbook/cashbook.domain';
+import { voucherSourceId } from '../cashbook/sales-reconciliation.domain';
+import { collectInvoiceCredits } from '../cashbook/sales-reconciliation.service';
 import { cashbookChangedEvent } from '../cashbook/cashbook.events';
 import { EmployeeCommissionRecognitionService } from '../employee-commissions/employee-commission.recognition.service';
 
@@ -45,7 +49,7 @@ function toDto(row: ReturnRecord, inventoryReversal?: InventoryReversalDecision)
     createdByUserId: row.createdByUserId, createdByName: row.createdByName, completedAt: row.completedAt,
     createdAt: row.createdAt, updatedAt: row.updatedAt,
     ...(inventoryReversal ? { inventoryReversal } : {}),
-    lines: row.lines.map(line => ({ id: line.id, orderItemId: line.orderItemId, menuItemId: line.menuItemId, menuItemSku: line.menuItemSku, menuItemName: line.menuItemName, quantity: line.quantity, unitPrice: line.unitPrice, lineAmount: line.lineAmount }))
+    lines: row.lines.map(line => ({ id: line.id, orderItemId: line.orderItemId, menuItemId: line.menuItemId, menuItemSku: line.menuItemSku, menuItemName: line.menuItemName, quantity: line.quantity, unitPrice: line.unitPrice, lineAmount: line.lineAmount, finishedStockRestoredQuantity: line.finishedStockRestoredQuantity }))
   };
 }
 
@@ -101,6 +105,12 @@ const reconciliationRequired = () => ApiError.conflict(
   'SALES_RETURN_RECONCILIATION_REQUIRED'
 );
 
+// Null denotes pre-activation history without verifiable receipts, not 0 VND.
+function refundableEvidence(order:{paidAt:Date|null;createdAt:Date}, credit:{directReceived:number;depositApplied:number;refunded:number}, activatedAt:Date|null) {
+  const received = credit.directReceived + credit.depositApplied;
+  return received > 0 || (activatedAt !== null && (order.paidAt ?? order.createdAt) >= activatedAt)
+    ? Math.max(0, received - credit.refunded) : null;
+}
 type RefundHistory = { quantity: number; amount: number };
 function collectRefundHistory(returns: Array<{ refundedAmount: number; lines: Array<{ orderItemId: number; quantity: number; lineAmount: number }> }>) {
   const byItem = new Map<number, RefundHistory>();
@@ -144,7 +154,14 @@ export class SalesReturnService {
     }).filter(order => order.remainingItems.length > 0);
     const start = (query.page - 1) * query.pageSize;
     const page = items.slice(start, start + query.pageSize);
-    return { items: page, pagination: { page: query.page, pageSize: query.pageSize, totalRows: items.length, totalPages: Math.max(1, Math.ceil(items.length / query.pageSize)) } };
+    const ids = new Set(page.map(o=>o.orderId));
+    const heads = new Map(orders.filter(o=>ids.has(o.id)).map(o=>[o.id,o]));
+    const [credits,setting] = await Promise.all([
+      collectInvoiceCredits(prisma,[...heads.values()],true),
+      prisma.cashbookSetting.findUnique({where:{id:1},select:{activatedAt:true}})
+    ]);
+    const withEvidence = page.map(o=>({...o, verifiedRefundRemaining:refundableEvidence(heads.get(o.orderId)!,credits.get(o.orderId)!,setting?.activatedAt ?? null)}));
+    return { items: withEvidence, pagination: { page: query.page, pageSize: query.pageSize, totalRows: items.length, totalPages: Math.max(1, Math.ceil(items.length / query.pageSize)) } };
   }
 
   static async list(query: SalesReturnQuery) {
@@ -157,11 +174,24 @@ export class SalesReturnService {
     return { items: rows.map(row => toDto(row)), pagination: { page: query.page, pageSize: query.pageSize, totalRows, totalPages: Math.max(1, Math.ceil(totalRows / query.pageSize)) }, summary: { totalRefundDue: aggregate._sum.totalRefundDue ?? 0, totalRefunded: aggregate._sum.refundedAmount ?? 0 } };
   }
 
-  static async detail(id: number) {
+  static async detail(id: number, showIngredientDetails = false) {
     const prisma = await getPrisma();
-    const row = await prisma.orderReturn.findUnique({ where: { id }, include: returnInclude });
-    if (!row) throw ApiError.notFound('Phiếu trả hàng không tồn tại');
-    return toDto(row, await readPersistedInventoryDecision(prisma, id));
+    return prisma.$transaction(async tx => {
+      const row = await tx.orderReturn.findUnique({where:{ id },include:returnInclude});
+      if (!row) throw ApiError.notFound('Phiếu trả hàng không tồn tại');
+      const sourceType = 'SALES_RETURN_REFUND' as const;
+      const [decision, candidates, movements] = await Promise.all([
+        readPersistedInventoryDecision(tx,id),
+        tx.cashVoucher.findMany({where:{OR:[{sourceType,sourceTransactionId:id},{sourceKey:sourceTransactionKey(sourceType,id)}]}, select:{id:true, code:true, sourceType:true, sourceKey:true, sourceTransactionId:true}}),
+        tx.inventoryTransaction.findMany({where:{orderReturnId:id,type:'SALES_RETURN'},orderBy:{id:'asc'},select:{id:true,ingredientId:true,quantity:true,createdAt:true,ingredient:{select:{name:true,unit:true}}}})
+      ]);
+      const v=candidates.length === 1 && candidates[0].sourceType === sourceType && voucherSourceId(candidates[0]) === id ? candidates[0] : null;
+      return {...toDto(row,decision), trace:{
+        voucher:v ? {id:v.id,code:v.code} : null,
+        stockMovementCount:movements.length,
+        stockMovements:showIngredientDetails ? movements.map(m=>({id:m.id,ingredientId:m.ingredientId,quantity:m.quantity,ingredientName:m.ingredient.name,unit:m.ingredient.unit,occurredAt:m.createdAt})) : undefined
+      }};
+    }, {isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
   }
 
   static async exportRows(query: SalesReturnQuery): Promise<SalesReturnExportRow[]> { const prisma = await getPrisma(); const where = baseWhere(query); if (query.statuses) where.status = { in: query.statuses }; const rows = await prisma.orderReturn.findMany({ where, include: returnInclude, orderBy: [{ returnedAt: 'desc' }, { id: 'desc' }] }); return rows.map(row => ({ returnCode: row.returnCode, orderCode: row.order.code, returnedAt: row.returnedAt.toISOString(), tableNumber: row.order.table?.tableNumber ?? null, customerName: null, totalRefundDue: row.totalRefundDue, refundedAmount: row.refundedAmount, status: row.status })); }
@@ -198,14 +228,32 @@ export class SalesReturnService {
       const lines = input.lines.map(inputLine => {
         const item = sourceItems.find(source => source.id === inputLine.orderItemId)!;
         const returned = history.get(item.id)?.quantity ?? 0;
+        if (inputLine.expectedRemainingQuantity !== undefined && item.quantity - returned !== inputLine.expectedRemainingQuantity) {
+          throw ApiError.conflict('Số lượng còn được trả đã đổi. Tải lại hóa đơn trước khi hoàn.');
+        }
         if (returned + inputLine.quantity > item.quantity) throw ApiError.conflict(`Số lượng trả món ${item.menuItem.name} vượt số lượng còn được trả`);
         const lineTotal = allocation.get(item.id)!;
         const lineAmount = cumulativeRefund(lineTotal, returned + inputLine.quantity, item.quantity) - cumulativeRefund(lineTotal, returned, item.quantity);
-        return { orderItemId: item.id, menuItemId: item.menuItemId, menuItemSku: item.menuItem.sku, menuItemName: item.menuItem.name, quantity: inputLine.quantity, unitPrice: Math.floor(lineAmount / inputLine.quantity), lineAmount };
+        return { orderItemId: item.id, menuItemId: item.menuItemId, menuItemSku: item.menuItem.sku, menuItemName: item.menuItem.name, quantity: inputLine.quantity, unitPrice: Math.floor(lineAmount / inputLine.quantity), lineAmount,
+          finishedStockRestoredQuantity: finishedUnitsToReturn(item, inputLine.quantity) };
       });
       const totalRefundDue = lines.reduce((sum, line) => sum + line.lineAmount, 0); const refundedAmount = input.refundedAmount ?? totalRefundDue;
       if (order.returns.reduce((sum, row) => sum + row.refundedAmount, refundedAmount) > order.finalAmount - order.deliveryFee) throw reconciliationRequired();
       if (refundedAmount !== totalRefundDue) throw ApiError.badRequest('Số tiền đã trả phải bằng số tiền hệ thống tính trong MVP');
+      // A PAID flag is not a money source. For traceable sales never disburse more
+      // than actual successful receipts + this invoice's allocated deposit less prior refunds.
+      // Pre-cashbook legacy sales retain their existing review path; do not fabricate a receipt.
+      if (refundedAmount > 0) {
+        const [credits,setting] = await Promise.all([
+          collectInvoiceCredits(tx,[order],true),
+          tx.cashbookSetting.findUnique({where:{id:1},select:{activatedAt:true}})
+        ]);
+        const credit = credits.get(order.id)!;
+        const remaining = refundableEvidence(order,credit,setting?.activatedAt ?? null);
+        if (remaining !== null && refundedAmount > remaining) {
+          throw ApiError.conflict('Tiền hoàn vượt số đã thu có chứng từ sau khi trừ các lần hoàn trước. Cần đối soát hóa đơn.', 'SALES_RETURN_EXCEEDS_VERIFIED_CREDIT');
+        }
+      }
       const completedAt = new Date();
       const financialAccountId = refundedAmount > 0
         ? await resolveCashbookAccountForPayment(tx, input.refundMethod, input.financialAccountId)
@@ -256,8 +304,7 @@ export class SalesReturnService {
           ingredientIds.push(adjustment.ingredientId);
         }
       }
-      const menuChanges: Array<{ menuItemId: number; stockQuantity: number; trackStock: boolean; isAvailable: boolean }> = [];
-      for (const line of lines) { const menu = await tx.menuItem.findUnique({ where: { id: line.menuItemId } }); if (menu?.trackStock) { const updated = await tx.menuItem.update({ where: { id: menu.id }, data: { stockQuantity: { increment: line.quantity } }, select: { id: true, stockQuantity: true, trackStock: true, isAvailable: true } }); menuChanges.push({ menuItemId: updated.id, stockQuantity: updated.stockQuantity, trackStock: updated.trackStock, isAvailable: updated.isAvailable }); } }
+      const menuChanges = await addFinishedStock(tx, lines.map(line => ({ menuItemId: line.menuItemId, quantity: line.finishedStockRestoredQuantity })));
       await tx.auditLog.create({ data: {
         action: 'ORDER_RETURN_COMPLETED', targetType: 'OrderReturn', targetId: saved.id,
         actorId: actor.id, actorName: actor.name,
@@ -280,7 +327,7 @@ export class SalesReturnService {
     });
     if (!outcome.replayed && outcome.ingredientIds.length) emitInventoryChanged({ sourceType: 'INGREDIENT', sourceIds: outcome.ingredientIds, reason: 'SALES_RETURN', updatedAt: outcome.row.updatedAt.toISOString() });
     if (!outcome.replayed && outcome.menuChanges.length) emitToAll('menu:stockChanged', { items: outcome.menuChanges });
-    if (!outcome.replayed) emitToAll('order:returnCompleted', { returnId: outcome.row.id, returnCode: outcome.row.returnCode, orderId: outcome.row.orderId });
+    if (!outcome.replayed) emitToRoom('restaurant:cash-documents', 'order:returnCompleted', { returnId: outcome.row.id, orderId: outcome.row.orderId });
     if (!outcome.replayed && outcome.voucher) emitToAll('cashbook:changed', cashbookChangedEvent(outcome.voucher));
     if (!outcome.replayed && outcome.commission?.changed) emitToAll('employee-commission:changed', {
       revision: Date.now(), branchId: 1, reason: 'RETURN_REVERSED', affectedPlanIds: [], affectedEmployeeIds: [],

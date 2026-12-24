@@ -40,6 +40,14 @@ const menuItem = {
   ]
 };
 
+function mockUntrackedMenuLock() {
+  return vi.fn(async (sql: TemplateStringsArray, menuItemId: number) => {
+    expect(sql.join('?')).toMatch(/FROM\s+MenuItem\s+WHERE\s+id\s*=\s*\?\s+FOR UPDATE\s*$/i);
+    expect(menuItemId).toBe(menuItem.id);
+    return [{ id: menuItem.id, name: menuItem.name, trackStock: false, stockQuantity: 0, isAvailable: true }];
+  });
+}
+
 function modifier(modifierGroupId: number, optionId: number, priceDelta = -99_999) {
   return {
     modifierGroupId,
@@ -58,11 +66,14 @@ function orderInput(selectedModifiers: ReturnType<typeof modifier>[]) {
 }
 
 describe('OrdersService modifier validation', () => {
+  let lockMenu: ReturnType<typeof mockUntrackedMenuLock>;
   beforeEach(() => {
     vi.resetAllMocks();
+    lockMenu = mockUntrackedMenuLock();
     vi.mocked(prisma.menuItem.findMany).mockResolvedValue([menuItem] as never);
     (prisma.$transaction as any).mockImplementation(async (callback: (client: any) => Promise<unknown>) => {
       const tx = {
+        $queryRaw: lockMenu,
         order: {
           create: async ({ data }: { data: Record<string, unknown> }) => ({ id: 42, ...data })
         },
@@ -89,10 +100,12 @@ describe('OrdersService modifier validation', () => {
   it('uses modifier price and names from DB instead of forged client values', async () => {
     const result = await OrdersService.createOrder(orderInput([modifier(10, 100)]));
 
+    expect(lockMenu).toHaveBeenCalledTimes(1);
     expect(result.order).toMatchObject({ totalAmount: 110_000, vatAmount: 8_800, finalAmount: 118_800 });
     expect((result.order as any).items.create[0]).toMatchObject({
       unitPrice: 55_000,
       subtotal: 110_000,
+      finishedStockHeldQuantity: 0,
       selectedModifiersJson: [{
         modifierGroupId: 10,
         groupName: 'Sot DB',

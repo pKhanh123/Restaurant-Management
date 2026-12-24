@@ -23,6 +23,7 @@ export const rejectDepositSchema = z.object({
 
 export const refundDepositSchema = z.object({
   amount: z.number().int().positive(),
+  expectedAvailableDeposit: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),
   financialAccountId: z.number().int().positive().nullable().optional(),
   externalReference: z.string().trim().min(1).max(120),
   reason: z.string().trim().min(3).max(500)

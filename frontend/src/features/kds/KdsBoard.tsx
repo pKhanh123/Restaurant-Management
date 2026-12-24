@@ -8,6 +8,8 @@ import { orderPaymentLabel } from '../../lib/orderWorkflow';
 import { radii, spacing, typography } from '../../theme';
 import { Button, Surface, type StatusTone } from '../../ui';
 
+import { OrderKitchenStockTrace } from './OrderKitchenStockTrace';
+
 export const kdsStatuses = ['PENDING', 'PREPARING', 'READY'] as const;
 export type KdsStatus = typeof kdsStatuses[number];
 const statusConfig: Record<KdsStatus, { title: string; emptyDescription: string; actionLabel: string; icon: LucideIcon }> = {
@@ -27,6 +29,7 @@ function getElapsedInfo(createdAt: string, now: number): { text: string; label: 
 }
 
 interface TicketProps {
+  token?: string | null;
   order: OrderDto;
   status: KdsStatus;
   now: number;
@@ -34,7 +37,7 @@ interface TicketProps {
   onTransition: (order: OrderDto) => void;
 }
 
-function OrderTicket({ order, status, now, updating, onTransition }: TicketProps) {
+function OrderTicket({ order, status, now, updating, onTransition, token }: TicketProps) {
   const { theme } = useTheme();
   const config = statusConfig[status];
   const elapsed = getElapsedInfo(order.createdAt, now);
@@ -87,6 +90,7 @@ function OrderTicket({ order, status, now, updating, onTransition }: TicketProps
             <Text style={[styles.itemMeta, { color: theme.textPrimary }]}>{order.notes}</Text>
           </View>
         )}
+        <OrderKitchenStockTrace orderId={order.id} token={token ?? null} revision={order.updatedAt + ':' + order.status + ':' + order.paymentStatus + ':' + parts} />
         <Button testID={`kds-action-btn-${order.code}`} variant="primary" label={config.actionLabel}
           icon={config.icon} loading={updating} onPress={() => onTransition(order)} />
       </Surface>
@@ -95,6 +99,7 @@ function OrderTicket({ order, status, now, updating, onTransition }: TicketProps
 }
 
 interface BoardProps {
+  token?: string | null;
   ordersByStatus: Record<KdsStatus, OrderDto[]>;
   now: number;
   updatingOrderId: number | null;
@@ -121,7 +126,7 @@ function StatusSegment({ status, count, selected, onPress }: { status: KdsStatus
   );
 }
 
-export function KdsBoard({ ordersByStatus, now, updatingOrderId, wide, onTransition }: BoardProps) {
+export function KdsBoard({ ordersByStatus, now, updatingOrderId, wide, onTransition, token }: BoardProps) {
   const { theme } = useTheme();
   const [activeStatus, setActiveStatus] = useState<KdsStatus>('PENDING');
   const renderTickets = (status: KdsStatus) => {
@@ -129,7 +134,7 @@ export function KdsBoard({ ordersByStatus, now, updatingOrderId, wide, onTransit
     return orders.length === 0 ? (
       <Text style={[styles.emptyLane, { color: theme.textSecondary, borderColor: theme.borderSubtle }]}>{statusConfig[status].emptyDescription}</Text>
     ) : orders.map(order => (
-      <OrderTicket key={order.id} order={order} status={status} now={now} updating={updatingOrderId === order.id} onTransition={onTransition} />
+      <OrderTicket key={order.id} token={token} order={order} status={status} now={now} updating={updatingOrderId === order.id} onTransition={onTransition} />
     ));
   };
 

@@ -1,3 +1,4 @@
+import { ProcurementTracePanel } from './ProcurementTracePanel';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
@@ -96,6 +97,7 @@ export const PurchaseReceiptComposerScreen: React.FC<PurchaseReceiptComposerScre
   const { width } = useWindowDimensions();
   const isNarrow = width < 900;
   const [receiptId, setReceiptId] = useState<number | null>(initialReceiptId);
+  const [storedReceiptCode,setStoredReceiptCode]=useState<string|null>(null);
   const [status, setStatus] = useState<PurchaseReceiptStatus>('DRAFT');
   const [supplierId, setSupplierId] = useState<number | null>(null);
   const [supplierSearch, setSupplierSearch] = useState('');
@@ -155,7 +157,7 @@ export const PurchaseReceiptComposerScreen: React.FC<PurchaseReceiptComposerScre
     setIsLoading(true);
     fetchPurchaseReceiptDetailApi(token, initialReceiptId).then((receipt) => {
       if (!active) return;
-      setReceiptId(receipt.id);
+      setReceiptId(receipt.id); setStoredReceiptCode(receipt.receiptCode);
       setStatus(receipt.status);
       setSupplierId(receipt.supplierId);
       setSelectedSupplierName(receipt.supplier?.name || '');
@@ -210,7 +212,7 @@ export const PurchaseReceiptComposerScreen: React.FC<PurchaseReceiptComposerScre
         note,
         lines
       }));
-      setReceiptId(saved.id);
+      setReceiptId(saved.id); setStoredReceiptCode(saved.receiptCode);
       setStatus(saved.status);
       setSuccessMessage(`Đã lưu tạm ${saved.receiptCode}`);
       return saved.id;
@@ -371,7 +373,7 @@ export const PurchaseReceiptComposerScreen: React.FC<PurchaseReceiptComposerScre
           <Text style={[styles.selectedSupplier, { color: theme.textSecondary }]}>{supplierId ? `Nhà cung cấp đã chọn: ${selectedSupplierName}` : 'Chưa chọn nhà cung cấp'}</Text>
           <Button testID="purchase-receipt-add-supplier" variant="quiet" label="Thêm nhà cung cấp" icon={Plus} disabled={isReadOnly || isSaving} onPress={() => setShowSupplierForm(true)} />
           <Text style={[styles.label, { color: theme.textPrimary }]}>Mã phiếu nhập</Text>
-          <TextInput value={receiptId ? `PN${String(receiptId).padStart(6, '0')}` : 'Mã phiếu tự động'} editable={false} style={[styles.input, styles.disabledInput, { borderColor: theme.borderSubtle, color: theme.textSecondary }]} />
+          <TextInput value={storedReceiptCode ?? (receiptId ? 'Đang tải mã phiếu…' : 'Mã phiếu tự động')} editable={false} style={[styles.input, styles.disabledInput, { borderColor: theme.borderSubtle, color: theme.textSecondary }]} />
           <Text style={[styles.label, { color: theme.textPrimary }]}>Ngày nhập</Text>
           <TextInput value={receivedAt} onChangeText={setReceivedAt} editable={!isReadOnly} style={[styles.input, { borderColor: theme.borderSubtle, color: theme.textPrimary }]} />
           <Text style={[styles.label, { color: theme.textPrimary }]}>Số hóa đơn</Text>
@@ -388,7 +390,8 @@ export const PurchaseReceiptComposerScreen: React.FC<PurchaseReceiptComposerScre
             <CashbookChoice label="Phương thức đã thanh toán" value={paymentMethod} options={['CASH', 'BANK_TRANSFER', 'CREDIT_CARD', 'E_WALLET']} onSelect={value => { setPaymentMethod(value as PaymentMethod); setFinancialAccountId(null); }} />
             <CashbookAccountChoice token={token} paymentMethod={paymentMethod} value={financialAccountId} onChange={setFinancialAccountId} />
           </>}
-          <SummaryRow label="Công nợ (MVP)" value={formatReceiptMoney(totals.outstandingAmount)} theme={theme} strong />
+          {receiptId!=null && <ProcurementTracePanel key={receiptId} token={token} kind="receipt" id={receiptId} />}
+          <SummaryRow label={status==='POSTED'?'Còn theo số ghi trên phiếu lúc nhập':'Còn phải trả khi nhập'} value={formatReceiptMoney(totals.outstandingAmount)} theme={theme} strong />
           <Text style={[styles.label, { color: theme.textPrimary }]}>Ghi chú</Text>
           <TextInput value={note} onChangeText={setNote} editable={!isReadOnly} multiline numberOfLines={3} style={[styles.noteInput, { borderColor: theme.borderSubtle, color: theme.textPrimary }]} />
           <View style={styles.actions}>

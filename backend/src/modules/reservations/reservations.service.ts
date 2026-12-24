@@ -1,3 +1,6 @@
+import { depositBalance } from './reservation-deposit-balance';
+import { invoiceOutstanding, voucherSourceId } from '../cashbook/sales-reconciliation.domain';
+import { collectInvoiceCredits } from '../cashbook/sales-reconciliation.service';
 import { Prisma } from '@prisma/client';
 import { randomBytes } from 'crypto';
 import { prisma } from '../../config/prisma';
@@ -38,6 +41,13 @@ const publicDto = (reservation: any) => ({
     : null
 });
 
+async function remainingDeposit(tx: Prisma.TransactionClient, reservationId: number) {
+  const rows = await tx.reservationDepositTransaction.findMany({
+    where: { reservationId, status: 'SUCCESS' }, select: { type: true, status: true, amount: true }
+  });
+  return depositBalance(rows);
+}
+
 export class ReservationsService {
   static async requireCheckedInToken(tx: Prisma.TransactionClient, accessToken: string, tableId: number) {
     await tx.$queryRaw`SELECT id FROM Reservation WHERE accessToken = ${accessToken} FOR UPDATE`;
@@ -55,10 +65,13 @@ export class ReservationsService {
       if (!current) throw ApiError.notFound('Không tìm thấy thông tin đặt bàn');
       if (!['PENDING_DEPOSIT', 'CONFIRMED'].includes(current.status)) throw ApiError.conflict('Đặt bàn hiện không thể hủy');
 
-      let depositStatus: 'UNPAID' | 'REFUND_PENDING' = 'UNPAID';
+      let depositStatus: 'UNPAID' | 'REFUNDED' | 'REFUND_PENDING' = current.depositStatus === 'REFUNDED' ? 'REFUNDED' : 'UNPAID';
+      let refundAmount = 0;
       if (current.depositStatus === 'PAID') {
+        refundAmount = (await remainingDeposit(tx, reservationId)).available;
+        if (refundAmount <= 0) throw ApiError.conflict('Cần đối soát số dư cọc trước khi hủy.');
         await tx.reservationDepositTransaction.create({ data: {
-          reservationId, type: 'REFUND', status: 'PENDING', amount: current.depositAmount, reason: input.reason
+          reservationId, type: refundAmount === current.depositAmount ? 'REFUND' : 'PARTIAL_REFUND', status: 'PENDING', amount: refundAmount, reason: input.reason
         } });
         depositStatus = 'REFUND_PENDING';
       }
@@ -67,7 +80,7 @@ export class ReservationsService {
       } });
       await AuditService.logInTransaction(tx, {
         action: 'RESERVATION_CANCELLED_BY_RESTAURANT', targetType: 'Reservation', targetId: reservationId,
-        actorId, actorName, metadata: { reason: input.reason, refundAmount: current.depositStatus === 'PAID' ? current.depositAmount : 0 }
+        actorId, actorName, metadata: { reason: input.reason, refundAmount }
       });
       return updated;
     });
@@ -83,13 +96,15 @@ export class ReservationsService {
       if (!['PENDING_DEPOSIT', 'CONFIRMED'].includes(current.status)) throw ApiError.conflict('Đặt bàn hiện không thể hủy');
       if (current.scheduledAt.getTime() <= Date.now()) throw ApiError.conflict('Đặt bàn đã đến giờ; vui lòng liên hệ nhà hàng');
 
-      let depositStatus: 'UNPAID' | 'FORFEITED' | 'REFUND_PENDING' = 'UNPAID';
+      let depositStatus: 'UNPAID' | 'REFUNDED' | 'FORFEITED' | 'REFUND_PENDING' = current.depositStatus === 'REFUNDED' ? 'REFUNDED' : 'UNPAID';
       if (current.depositStatus === 'PAID') {
         const minutesUntilReservation = Math.floor((current.scheduledAt.getTime() - Date.now()) / 60_000);
         const refundPercent = minutesUntilReservation >= current.freeCancelBeforeMinutesSnapshot
           ? 100 : current.lateCancelRefundPercentSnapshot;
-        const refundAmount = Math.floor(current.depositAmount * refundPercent / 100);
-        const forfeitedAmount = current.depositAmount - refundAmount;
+        const { available, refunded } = await remainingDeposit(tx, current.id);
+        if (available <= 0) throw ApiError.conflict('Cần đối soát số dư cọc trước khi hủy.');
+        const refundAmount = Math.min(available, Math.max(0, Math.floor(current.depositAmount * refundPercent / 100) - refunded));
+        const forfeitedAmount = available - refundAmount;
         if (forfeitedAmount > 0) await tx.reservationDepositTransaction.create({ data: {
           reservationId: current.id, type: 'FORFEIT', status: 'SUCCESS', amount: forfeitedAmount,
           reason: input.reason, confirmedAt: new Date()
@@ -144,16 +159,39 @@ export class ReservationsService {
   }
 
   static async getStaffDetail(reservationId: number) {
-    const reservation = await prisma.reservation.findUnique({
-      where: { id: reservationId },
-      include: {
-        customer: { include: { group: true } }, table: true,
-        transactions: { orderBy: { createdAt: 'desc' } }, changes: { orderBy: { createdAt: 'desc' } }
-      }
+    return prisma.$transaction(async tx => {
+      const reservation = await tx.reservation.findUnique({
+        where: { id: reservationId },
+        include: {
+          customer: { include: { group: true } }, table: { select: { id: true, tableNumber: true, displayName: true } },
+          orders: { orderBy: { id: 'asc' }, select: { id: true, reservationId: true, code: true, finalAmount: true, status: true, paymentStatus: true } },
+          transactions: { orderBy: [{ createdAt: 'desc' }, { id: 'desc' }] }, changes: { orderBy: { createdAt: 'desc' } }
+        }
+      });
+      if (!reservation) throw ApiError.notFound('Không tìm thấy thông tin đặt bàn');
+      const { accessToken: _accessToken, orders, transactions, ...staffReservation } = reservation;
+      const sourceFor = (row: typeof transactions[number]) => row.status !== 'SUCCESS' ? null : row.type === 'DEPOSIT'
+        ? 'RESERVATION_DEPOSIT' : row.type === 'REFUND' || row.type === 'PARTIAL_REFUND' ? 'RESERVATION_REFUND' : null;
+      const keys = transactions.flatMap(row => sourceFor(row) ? [sourceFor(row) + ':' + row.id] : []);
+      const [credits, vouchers] = await Promise.all([
+        collectInvoiceCredits(tx, orders),
+        keys.length ? tx.cashVoucher.findMany({
+          where: { sourceKey: { in: keys } },
+          select: { id: true, code: true, sourceType: true, sourceTransactionId: true, sourceKey: true }
+        }) : []
+      ]);
+      const byKey = new Map(vouchers.filter(v => voucherSourceId(v) !== null).map(v => [v.sourceKey, { id: v.id, code: v.code }]));
+      return {
+        ...staffReservation,
+        depositBalance: depositBalance(transactions),
+        transactions: transactions.map(t => ({ ...t, voucher: sourceFor(t) ? byKey.get(sourceFor(t) + ':' + t.id) ?? null : null })),
+        orders: orders.map(o => {
+          const c = credits.get(o.id)!;
+          return { id: o.id, code: o.code, finalAmount: o.finalAmount, applied: c.depositApplied, received: c.directReceived,
+            outstanding: invoiceOutstanding(o.finalAmount, o.paymentStatus, o.status, c.directReceived + c.depositApplied) };
+        })
+      };
     });
-    if (!reservation) throw ApiError.notFound('Không tìm thấy thông tin đặt bàn');
-    const { accessToken: _accessToken, ...staffReservation } = reservation;
-    return staffReservation;
   }
 
   static async confirmDeposit(reservationId: number, input: ConfirmDepositInput, actorId: number, actorName: string, actorRole: 'ADMIN' | 'CASHIER' = 'CASHIER') {
@@ -234,14 +272,13 @@ export class ReservationsService {
         await tx.$queryRaw`SELECT id FROM Reservation WHERE id = ${reservationId} FOR UPDATE`;
         const current = await tx.reservation.findUnique({ where: { id: reservationId } });
         if (!current) throw ApiError.notFound('Không tìm thấy thông tin đặt bàn');
-        if (!['PAID', 'REFUND_PENDING'].includes(current.depositStatus)) throw ApiError.conflict('Đặt bàn không có khoản cọc chờ hoàn');
-        const movements = await tx.reservationDepositTransaction.findMany({
-          where: { reservationId, status: 'SUCCESS' }, select: { type: true, amount: true }
-        });
-        const received = movements.filter(row => row.type === 'DEPOSIT').reduce((sum, row) => sum + row.amount, 0);
-        const alreadyRefunded = movements.filter(row => row.type === 'REFUND' || row.type === 'PARTIAL_REFUND').reduce((sum, row) => sum + row.amount, 0);
-        const alreadyApplied = movements.filter(row => row.type === 'APPLY_TO_BILL' || row.type === 'FORFEIT').reduce((sum, row) => sum + row.amount, 0);
-        const refundable = received - alreadyRefunded - alreadyApplied;
+        // The credit remains available for another order until the visit is closed.
+        const settledVisit = current.status === 'COMPLETED' && current.depositStatus === 'APPLIED_TO_BILL';
+        if (!settledVisit && !['PAID', 'REFUND_PENDING'].includes(current.depositStatus)) throw ApiError.conflict('Đặt bàn không có khoản cọc chờ hoàn');
+        const { available: refundable, applied } = await remainingDeposit(tx, reservationId);
+        if (input.expectedAvailableDeposit !== undefined && input.expectedAvailableDeposit !== refundable) {
+          throw ApiError.conflict('Số cọc còn lại đã đổi. Tải lại đặt bàn trước khi hoàn.');
+        }
         if (input.amount > refundable) throw ApiError.badRequest('Số tiền hoàn vượt quá tiền cọc còn lại');
         let pendingRefundId: number | null = null;
         if (current.depositStatus === 'REFUND_PENDING') {
@@ -276,7 +313,7 @@ export class ReservationsService {
         }, { id: actorId, name: actorName, role: actorRole });
         const remainingAfterRefund = refundable - input.amount;
         const updated = await tx.reservation.update({ where: { id: reservationId }, data: {
-          depositStatus: remainingAfterRefund === 0 ? 'REFUNDED' : 'PAID'
+          depositStatus: applied > 0 ? 'APPLIED_TO_BILL' : remainingAfterRefund === 0 ? 'REFUNDED' : 'PAID'
         } });
         await AuditService.logInTransaction(tx, {
           action: 'RESERVATION_DEPOSIT_REFUNDED', targetType: 'Reservation', targetId: reservationId,
@@ -324,10 +361,12 @@ export class ReservationsService {
       const allowedAt = current.scheduledAt.getTime() + current.gracePeriodMinutesSnapshot * 60_000;
       if (Date.now() < allowedAt) throw ApiError.conflict('Chưa hết thời gian chờ khách đến');
 
-      const refundable = Math.floor(current.depositAmount * current.noShowRefundPercentSnapshot / 100);
+      const { available, refunded } = await remainingDeposit(tx, reservationId);
+      if (available <= 0) throw ApiError.conflict('Cần đối soát số dư cọc trước khi ghi nhận vắng.');
+      const refundable = Math.min(available, Math.max(0, Math.floor(current.depositAmount * current.noShowRefundPercentSnapshot / 100) - refunded));
       let depositStatus: 'FORFEITED' | 'REFUND_PENDING' = 'FORFEITED';
       if (refundable > 0) {
-        const forfeited = current.depositAmount - refundable;
+        const forfeited = available - refundable;
         if (forfeited > 0) await tx.reservationDepositTransaction.create({ data: {
           reservationId, type: 'FORFEIT', status: 'SUCCESS', amount: forfeited, reason: input.reason,
           confirmedByUserId: actorId, confirmedAt: new Date()
@@ -339,7 +378,7 @@ export class ReservationsService {
         depositStatus = 'REFUND_PENDING';
       } else {
         await tx.reservationDepositTransaction.create({ data: {
-          reservationId, type: 'FORFEIT', status: 'SUCCESS', amount: current.depositAmount,
+          reservationId, type: 'FORFEIT', status: 'SUCCESS', amount: available,
           reason: input.reason, confirmedByUserId: actorId, confirmedAt: new Date()
         } });
       }

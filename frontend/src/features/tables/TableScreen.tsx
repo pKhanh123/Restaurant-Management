@@ -1,3 +1,4 @@
+import { useCashDocumentLinks } from '../../navigation/CashDocumentLinks';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -31,6 +32,7 @@ import {
 } from 'lucide-react-native';
 import type { LucideIcon } from 'lucide-react-native';
 import { DiningTableDto, OrderDto, OrderStatus, PaymentMethod, TableStatus } from '../../api/contracts';
+import { StaffDepositQuote, useStaffDepositQuote } from '../pos/StaffDepositQuote';
 import { PayLaterApproval } from '../pos/PayLaterApproval';
 import { useAuth } from '../../contexts/AuthContext';
 import { useRestaurant } from '../../contexts/RestaurantContext';
@@ -92,6 +94,7 @@ const paymentOptions: Array<{ value: PaymentMethod; label: string; icon: LucideI
 export const TableScreen: React.FC = () => {
   const { theme } = useTheme();
   const { user, token } = useAuth();
+  const { open } = useCashDocumentLinks();
   const { showToast } = useToast();
   const { width } = useWindowDimensions();
   const { categories, tables, isLoadingTables, fetchTables, payOrder, updateTableStatus, transferTable, voidOrder } = useRestaurant();
@@ -184,7 +187,10 @@ export const TableScreen: React.FC = () => {
     void fetchTables();
   };
 
-  const canPay = activeOrder ? canCollectOrderPayment(user?.role, activeOrder.status, activeOrder.paymentStatus) : false;
+  const canPay = activeOrder ? canCollectOrderPayment(user?.role, activeOrder.status, activeOrder.paymentStatus) &&
+    (!activeOrder.reservationId || activeOrder.createdByUserId != null || activeOrder.payLaterAuthorized === true) : false;
+  const deposit = useStaffDepositQuote(token, activeOrder, isDetailModalOpen && canPay);
+  const depositOnly = deposit.quote?.amountDue === 0;
   const isSelectedTableDirty =
     selectedTable?.status === 'DIRTY' || selectedTable?.status === 'NEED_CLEANING';
   const isNarrow = width < 768;
@@ -204,12 +210,13 @@ export const TableScreen: React.FC = () => {
   };
 
   const handlePay = async () => {
-    if (!selectedTable?.orders || !activeOrder || !canPay) return;
+    if (!selectedTable?.orders || !activeOrder || !canPay || isProcessingPay || (deposit.required && !deposit.quote)) return;
     setIsProcessingPay(true);
-    const result = await payOrder(activeOrder.id, paymentMethod, financialAccountId);
+    const result = await payOrder(activeOrder.id, depositOnly ? undefined : paymentMethod, depositOnly ? undefined : financialAccountId, deposit.quote ?? undefined);
     setIsProcessingPay(false);
 
     if (!result.success) {
+      if (deposit.required) deposit.invalidate();
       showToast({
         type: 'error',
         title: 'Thanh toán thất bại',
@@ -589,6 +596,8 @@ export const TableScreen: React.FC = () => {
             </View>
 
             <ScrollView style={styles.modalBody} contentContainerStyle={styles.modalBodyContent}>
+              {selectedTable?.reservations?.map(visit => <Button key={visit.id} variant="secondary" label={`Xem đặt bàn ${visit.code}`}
+                onPress={() => { closeDetailModal(); open('reservation', visit.id); }} />)}
               {paySuccessMsg && <InlineAlert tone="success" title="Đã cập nhật" message={paySuccessMsg} />}
 
               {activeOrder ? (
@@ -757,6 +766,8 @@ export const TableScreen: React.FC = () => {
                       </View>
                     </View>
 
+                    <StaffDepositQuote state={deposit} busy={isProcessingPay} />
+                    {(!deposit.required || (deposit.quote && !depositOnly)) && <>
                     <View style={styles.paymentMethods}>
                       {paymentOptions.map((option) => {
                         const selected = paymentMethod === option.value;
@@ -785,8 +796,9 @@ export const TableScreen: React.FC = () => {
                         );
                       })}
                     </View>
-                    <PayLaterApproval key={activeOrder.id} order={activeOrder} disabled={isProcessingPay || !!partialTarget} onApproved={() => { void fetchTables(); }} />
                     <CashbookAccountChoice token={token} paymentMethod={paymentMethod} value={financialAccountId} onChange={setFinancialAccountId} />
+                    </>}
+                    <PayLaterApproval key={activeOrder.id} order={activeOrder} disabled={isProcessingPay || !!partialTarget} onApproved={() => { void fetchTables(); }} />
                   </View>
                 </View>
               ) : isSelectedTableDirty ? (
@@ -833,10 +845,10 @@ export const TableScreen: React.FC = () => {
                     <Button
                       testID="btn-confirm-pay"
                       variant="primary"
-                      label={'Thu ' + formatVND(activeOrder.finalAmount)}
+                      label={depositOnly ? 'Xác nhận áp cọc' : deposit.required && !deposit.quote ? 'Chưa có số cần thu' : 'Thu ' + formatVND(deposit.quote?.amountDue ?? activeOrder.finalAmount)}
                       icon={CircleCheck}
                       loading={isProcessingPay}
-                      disabled={isProcessingVoid}
+                      disabled={isProcessingVoid || (deposit.required && !deposit.quote)}
                       onPress={() => void handlePay()}
                     />
                   </View>}

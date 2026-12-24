@@ -1,8 +1,11 @@
+import { OrderKitchenStockTrace } from '../kds/OrderKitchenStockTrace';
+import { OrderPricingSnapshotPanel } from './OrderPricingSnapshotPanel';
 import { InvoiceTracePanel } from '../cashbook/CashTracePanels';
 import { useCashDocumentLinks } from '../../navigation/CashDocumentLinks';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { Check, ChevronLeft, ChevronRight, Download, FileSpreadsheet, Printer, ReceiptText, RefreshCw, Search, X } from 'lucide-react-native';
+import { StaffDepositQuote, useStaffDepositQuote } from '../pos/StaffDepositQuote';
 import { PayLaterApproval } from '../pos/PayLaterApproval';
 import { CashbookAccountChoice } from '../cashbook/CashbookAccountChoice';
 import { canCollectOrderPayment, orderWorkflowLabel } from '../../lib/orderWorkflow';
@@ -58,7 +61,7 @@ function InvoiceRow({ item, onPress }: { item: OrderInvoiceListItemDto; onPress:
 }
 
 export const OrdersScreen: React.FC = () => {
-  const { theme } = useTheme(); const { token, user } = useAuth(); const { latestOrderStatusChanged, latestOrderPaymentChanged, payOrder, voidOrder } = useRestaurant(); const { width } = useWindowDimensions();
+  const { theme } = useTheme(); const { token, user } = useAuth(); const { latestOrderStatusChanged, latestOrderPaymentChanged, latestReturnChange, documentReconnectRevision, payOrder, voidOrder } = useRestaurant(); const { width } = useWindowDimensions();
   const compact = width < 980;
   const [method, setMethod] = useState<PaymentMethod>('CASH');
   const [accountId, setAccountId] = useState<number | null>(null);
@@ -77,38 +80,96 @@ export const OrdersScreen: React.FC = () => {
   const toggle = <T extends string>(field: 'statuses' | 'paymentStatuses', value: T) => {
     const selected = (filter[field] || []) as T[]; setFilterPatch({ [field]: selected.includes(value) ? selected.filter(item => item !== value) : [...selected, value] } as Partial<OrderInvoiceFilter>);
   };
-  const openDetail = async (id: number) => { setDetailError(null); setMethod('CASH'); setAccountId(null); setShowVoidConfirm(false); setVoidReason(''); try { setDetail(await fetchOrderInvoiceDetailApi(token, id)); } catch (e: any) { setError(e.message || 'Không thể tải chi tiết hóa đơn'); } };
+  const wantedDetail = useRef<number | null>(null);
+  const requestVersion = useRef(0);
+  const changeVersion = useRef(0);
+  const previouslySeen = useRef({ status: latestOrderStatusChanged, payment: latestOrderPaymentChanged, returned: latestReturnChange, reconnect: documentReconnectRevision });
+  const [detailStale, setDetailStale] = useState(false);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailRevision, setDetailRevision] = useState(0);
+  const invalidateDetail = useCallback(() => {
+    changeVersion.current++;
+    setDetailStale(true);
+  }, []);
+  useEffect(() => {
+    const prev = previouslySeen.current;
+    previouslySeen.current = { status: latestOrderStatusChanged, payment: latestOrderPaymentChanged, returned: latestReturnChange, reconnect: documentReconnectRevision };
+    const id = wantedDetail.current;
+    if (id !== null && ((prev.reconnect !== documentReconnectRevision) || (prev.returned !== latestReturnChange && latestReturnChange?.orderId === id) || (prev.status !== latestOrderStatusChanged && latestOrderStatusChanged?.orderId === id) ||
+                       (prev.payment !== latestOrderPaymentChanged && latestOrderPaymentChanged?.orderId === id))) {
+      invalidateDetail();
+    }
+  }, [documentReconnectRevision, invalidateDetail, latestOrderPaymentChanged, latestOrderStatusChanged, latestReturnChange]);
+  const readDetail = useCallback(async (id: number, opening: boolean) => {
+    const seq = ++requestVersion.current;
+    const changesAtStart = changeVersion.current;
+    setDetailLoading(true);
+    setDetailError(null);
+    try {
+      const result = await fetchOrderInvoiceDetailApi(token, id);
+      if (seq !== requestVersion.current || id !== wantedDetail.current || result.id !== id) return;
+      setDetail(result);
+      setDetailRevision(rev => rev+1);
+      const noNewChanges = changesAtStart === changeVersion.current;
+      setDetailStale(!noNewChanges);
+      return noNewChanges;
+    } catch (e: unknown) {
+      if (seq !== requestVersion.current || id !== wantedDetail.current) return;
+      const message = e instanceof Error ? e.message : 'Không tải được chi tiết hóa đơn.';
+      if (opening) setError(message); else { setDetailStale(true); setDetailError(message); }
+    } finally {
+      if (seq === requestVersion.current) setDetailLoading(false);
+    }
+  }, [token]);
+  const closeDetail = useCallback(() => {
+    wantedDetail.current = null; ++requestVersion.current;
+    setDetail(null); setDetailStale(false); setDetailLoading(false);
+  }, []);
+  const openDetail = useCallback((id: number) => {
+    wantedDetail.current = id;
+    setDetail(null); setDetailStale(false);
+    setMethod('CASH'); setAccountId(null); setShowVoidConfirm(false); setVoidReason('');
+    return readDetail(id, true);
+  }, [readDetail]);
   const { target } = useCashDocumentLinks();
   useEffect(() => {
+    if (target?.kind === 'return') { closeDetail(); setDetailError(null); setActiveSection('returns'); return; }
     if (target?.kind !== 'invoice') return;
-    let alive = true; setActiveSection('invoices'); setMethod('CASH'); setAccountId(null); setShowVoidConfirm(false); setVoidReason(''); setDetail(null); setDetailError(null);
-    fetchOrderInvoiceDetailApi(token,target.id).then(value => { if (alive) setDetail(value); })
-      .catch(e => { if (alive) setError(e.message || 'Không thể mở hóa đơn theo liên kết.'); });
-    return () => { alive = false; };
-  },[token,target]);
+    setActiveSection('invoices');
+    void openDetail(target.id);
+    return () => { ++requestVersion.current; };
+  }, [closeDetail, openDetail, target]);
   const refreshTraceAfterSave = async (id: number) => {
-    try {
-      const fresh = await fetchOrderInvoiceDetailApi(token,id);
-      setDetail(current => current?.id === id ? fresh : current);
-    } catch {
-      setDetailError('Thao tác đã ghi nhận. Chưa tải lại được dữ liệu đối soát; hãy mở lại hóa đơn trước khi đối chiếu.');
-    }
+    if (id === wantedDetail.current) await readDetail(id, false);
   };
   const exportFile = async (format: 'csv' | 'xlsx') => { setExporting(format); try { const blob = await downloadOrderInvoiceExportApi(token, query, format); if (!triggerDownload(blob, `Hoa_don_${new Date().toISOString().slice(0, 10)}.${format}`)) setError('File đã được tạo. Tải file hiện hỗ trợ trên giao diện Web.'); } catch (e: any) { setError(e.message || 'Không thể xuất hóa đơn'); } finally { setExporting(null); } };
-  const collectTakeaway = async () => {
-    if (!detail || collecting || voiding || showVoidConfirm || !canCollectOrderPayment(user?.role, detail.status, detail.paymentStatus)) return;
+  const canCollectInvoice = !!detail && canCollectOrderPayment(user?.role, detail.status, detail.paymentStatus) &&
+    (detail.orderType === 'TAKE_AWAY' || (detail.orderType === 'DINE_IN' && !!detail.reservationId &&
+      (detail.createdByUser != null || detail.payLaterAuthorized === true)));
+  const deposit = useStaffDepositQuote(token, detail, canCollectInvoice);
+  const depositOnly = deposit.quote?.amountDue === 0;
+  const collectInvoice = async () => {
+    if (!detail || detailStale || detailLoading || collecting || voiding || showVoidConfirm || !canCollectInvoice || (deposit.required && !deposit.quote)) return;
     setCollecting(true); setDetailError(null);
     try {
-      const result = await payOrder(detail.id, method, accountId);
-      if (!result.success || !result.order) { setDetailError(result.error || 'Không thể ghi nhận thanh toán.'); return; }
-      setDetail(current => current?.id === detail.id ? { ...current, paymentStatus: result.order!.paymentStatus, reconciliation: undefined, paymentMethod: result.order!.paymentMethod || method } : current);
+      const result = await payOrder(detail.id, depositOnly ? undefined : method, depositOnly ? undefined : accountId, deposit.quote ?? undefined, detail.finalAmount);
+      if (!result.success || !result.order) {
+        if (wantedDetail.current !== detail.id) return;
+        if (deposit.required) deposit.invalidate();
+        invalidateDetail();
+        setDetailError(result.error || 'Không thể ghi nhận thanh toán.'); return;
+      }
+      setDetail(current => current?.id === detail.id ? { ...current, paymentStatus: result.order!.paymentStatus, reconciliation: undefined, paymentMethod: result.order!.paymentMethod ?? null } : current);
       if (detail.reconciliation) await refreshTraceAfterSave(detail.id);
       void load();
-    } catch (e) { setDetailError(e instanceof Error ? e.message : 'Không thể ghi nhận thanh toán.'); }
+    } catch (e) {
+      if (deposit.required) deposit.invalidate();
+      setDetailError(e instanceof Error ? e.message : 'Không thể ghi nhận thanh toán.');
+    }
     finally { setCollecting(false); }
   };
   const voidUnpaidInvoice = async () => {
-    if (!detail || voiding || collecting || !canVoidUnpaidInvoice(user?.role, detail)) return;
+    if (!detail || detailStale || detailLoading || voiding || collecting || !canVoidUnpaidInvoice(user?.role, detail)) return;
     if (voidReason.trim().length < 3) { setDetailError('Lý do hủy đơn phải có ít nhất 3 ký tự.'); return; }
     setVoiding(true); setDetailError(null);
     try {
@@ -149,7 +210,7 @@ export const OrdersScreen: React.FC = () => {
         </View></ScrollView>}
       </Surface>
     </View>
-    <Modal visible={Boolean(detail)} transparent animationType="slide" onRequestClose={() => setDetail(null)}>
+    <Modal visible={Boolean(detail)} transparent animationType="slide" onRequestClose={closeDetail}>
       <View style={[styles.modalBackdrop, { backgroundColor: theme.overlay }]}>
         <Surface level="raised" style={styles.detailCard}>
           <View style={[styles.detailHeader, { borderBottomColor: theme.borderSubtle }]}>
@@ -157,28 +218,36 @@ export const OrdersScreen: React.FC = () => {
               <Text style={[styles.detailTitle, { color: theme.textPrimary }]}>{detail?.code}</Text>
               <Text style={[styles.muted, { color: theme.textSecondary }]}>{detail ? formatInvoiceDate(detail.createdAt) : ''}</Text>
             </View>
-            <Pressable accessibilityRole="button" style={styles.closeButton} accessibilityLabel="Đóng chi tiết hóa đơn" onPress={() => setDetail(null)}><AppIcon icon={X} color={theme.textPrimary} /></Pressable>
+            <Pressable accessibilityRole="button" style={styles.closeButton} accessibilityLabel="Đóng chi tiết hóa đơn" onPress={closeDetail}><AppIcon icon={X} color={theme.textPrimary} /></Pressable>
           </View>
           {detail && <ScrollView style={styles.detailScroll} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.detailContent}>
+            {detailStale && <View testID="invoice-detail-stale"><InlineAlert tone="warning" message="Dữ liệu đã đổi ở máy khác. Tải lại hóa đơn trước khi thao tác; nội dung đang nhập được giữ." /><Button variant="quiet" loading={detailLoading} label="Tải lại hóa đơn" onPress={() => { if (detail) { if (deposit.required) deposit.invalidate(); const id = detail.id; const request = readDetail(id, false); const seq = requestVersion.current; void request.then(current => { if (current && wantedDetail.current === id && requestVersion.current === seq && deposit.required) void deposit.refresh(); }); } }} /></View>}
+
             {detailError ? <InlineAlert title="Không thể xử lý hóa đơn" message={detailError} /> : null}
-                        {detail.orderType === 'TAKE_AWAY' && canCollectOrderPayment(user?.role, detail.status, detail.paymentStatus) && <View style={{ gap: spacing.sm }}>
+                        {canCollectInvoice && <View style={{ gap: spacing.sm }}>
               <Text style={{ color: theme.textPrimary }}>{orderWorkflowLabel(detail.status, detail.paymentStatus, detail.payLaterAuthorized)}</Text>
+              <StaffDepositQuote state={deposit} busy={collecting} />
+              {(!deposit.required || (deposit.quote && !depositOnly)) && <>
               <View accessibilityRole="radiogroup" style={styles.detailMethods}>
                 {(['CASH', 'BANK_TRANSFER', 'E_WALLET'] as const).map(value => <Pressable key={value} accessibilityRole="radio" accessibilityState={{ checked: method === value }} disabled={collecting} onPress={() => { setMethod(value); setAccountId(null); }}>
                   <Text style={{ color: value === method ? theme.primary : theme.textSecondary }}>{value === 'CASH' ? 'Tiền mặt' : value === 'BANK_TRANSFER' ? 'Chuyển khoản' : 'Ví điện tử'}</Text>
                 </Pressable>)}
               </View>
               <CashbookAccountChoice token={token} paymentMethod={method} value={accountId} onChange={setAccountId} />
-              <Button testID="invoice-collect-takeaway" label="Xác nhận đã nhận tiền" loading={collecting} disabled={voiding || showVoidConfirm} onPress={() => void collectTakeaway()} />
-              <PayLaterApproval key={detail.id} order={detail} disabled={collecting} onApproved={() => {
-                setDetail(current => current ? { ...current, payLaterAuthorized: true } : current); void load();
+              </>}
+              <Button testID={detail.reservationId ? 'invoice-collect-booking' : 'invoice-collect-takeaway'}
+                label={depositOnly ? 'Xác nhận áp cọc' : 'Xác nhận đã nhận tiền'} loading={collecting}
+                disabled={detailStale || detailLoading || voiding || showVoidConfirm || (deposit.required && !deposit.quote)} onPress={() => void collectInvoice()} />
+              <PayLaterApproval key={detail.id} order={detail} disabled={collecting || detailStale || detailLoading} onApproved={() => {
+                const approvedId = detail.id;
+                setDetail(current => current?.id === approvedId && wantedDetail.current === approvedId ? { ...current, payLaterAuthorized: true } : current); void load();
               }} />
             </View>}
             {canVoidUnpaidInvoice(user?.role, detail) && <View style={{ gap: spacing.sm }}>
-              {!showVoidConfirm ? <Button testID="invoice-open-void" variant="danger" label="Hủy đơn chưa thanh toán" disabled={collecting || voiding} onPress={() => { setDetailError(null); setShowVoidConfirm(true); }} /> : <Surface level="sunken" style={{ gap: spacing.sm, padding: spacing.md }}>
+              {!showVoidConfirm ? <Button testID="invoice-open-void" variant="danger" label="Hủy đơn chưa thanh toán" disabled={detailStale || detailLoading || collecting || voiding} onPress={() => { setDetailError(null); setShowVoidConfirm(true); }} /> : <Surface level="sunken" style={{ gap: spacing.sm, padding: spacing.md }}>
                 <Text style={{ color: theme.textPrimary }}>Xác nhận hủy đơn {detail.code}. Thao tác sẽ lưu lý do và hoàn tác đơn chưa thanh toán.</Text>
                 <TextInput testID="invoice-void-reason" accessibilityLabel="Lý do hủy đơn" value={voidReason} onChangeText={setVoidReason} placeholder="Lý do hủy đơn" placeholderTextColor={theme.textSecondary} style={[styles.dateInput, { color: theme.textPrimary, borderColor: theme.borderSubtle }]} />
-                <View style={styles.detailActions}><Button variant="quiet" label="Giữ đơn" disabled={voiding} onPress={() => { setShowVoidConfirm(false); setVoidReason(''); setDetailError(null); }} /><Button testID="invoice-confirm-void" variant="danger" label="Xác nhận hủy đơn" loading={voiding} onPress={() => void voidUnpaidInvoice()} /></View>
+                <View style={styles.detailActions}><Button variant="quiet" label="Giữ đơn" disabled={voiding} onPress={() => { setShowVoidConfirm(false); setVoidReason(''); setDetailError(null); }} /><Button testID="invoice-confirm-void" variant="danger" label="Xác nhận hủy đơn" loading={voiding} disabled={detailStale || detailLoading} onPress={() => void voidUnpaidInvoice()} /></View>
               </Surface>}
             </View>}
             <View style={styles.detailMeta}>
@@ -208,7 +277,9 @@ export const OrdersScreen: React.FC = () => {
               <View style={styles.detailSummaryRow}><Text style={[styles.muted, { color: theme.textSecondary }]}>Thuế GTGT</Text><Text style={[styles.detailValue, { color: theme.textPrimary }]}>{formatInvoiceMoney(detail.vatAmount)}</Text></View>
               <View style={styles.detailTotal}><Text style={[styles.detailValue, { color: theme.textPrimary }]}>Tổng thanh toán</Text><Text style={[styles.summaryValue, { color: theme.primary }]}>{formatInvoiceMoney(detail.finalAmount)}</Text></View>
             </View>
+            <OrderPricingSnapshotPanel key={'price:'+detail.id} invoice={detail} />
             <InvoiceTracePanel invoiceId={detail.id} data={detail.reconciliation} />
+            <OrderKitchenStockTrace key={detail.id} orderId={detail.id} token={token} revision={String(detailRevision)} />
           </ScrollView>}
           <View style={[styles.detailActions, { borderTopColor: theme.borderSubtle }]}>
             <Button variant="secondary" label="Đóng" onPress={() => setDetail(null)} />

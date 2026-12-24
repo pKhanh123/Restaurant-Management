@@ -1,3 +1,4 @@
+import { ProcurementTracePanel } from './ProcurementTracePanel';
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { useAuth } from '../../contexts/AuthContext';
@@ -31,6 +32,7 @@ export function SupplierDetailModal({ id, onClose, onEdit, onOpenReceipt }: { id
       <Text style={{ color: theme.textPrimary }}>Địa chỉ: {[data.address, data.ward, data.district, data.province].filter(Boolean).join(', ') || '—'}</Text>
       <Text style={{ color: theme.textPrimary }}>Công ty: {data.companyName || '—'}   Mã số thuế: {data.taxCode || '—'}</Text>
       <Text style={{ color: theme.textSecondary }}>{data.note || 'Chưa có ghi chú'}</Text>
+      <ProcurementTracePanel key={id} token={token} kind="supplier" id={id}/>
       <Text style={{ color: theme.primary, fontWeight: '600' }}>Tổng mua: {supplierMoney(data.totalPurchase)} đ   ·   Còn phải trả: {supplierMoney(data.outstandingAmount)} đ</Text>
       <Text style={{ color: theme.textSecondary }}>Còn phải trả được tổng hợp từ phiếu nhập đã hoàn thành, chưa bao gồm thanh toán hoặc trả hàng ngoài phiếu.</Text>
       <Text style={{ color: theme.textPrimary, fontWeight: '600', fontSize: 16 }}>Lịch sử nhập hàng</Text>

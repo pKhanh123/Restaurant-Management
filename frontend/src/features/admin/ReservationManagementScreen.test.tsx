@@ -36,6 +36,7 @@ vi.mock('../../ui', () => ({
   InlineAlert: native('InlineAlert'), ScreenHeader: native('ScreenHeader'), StatusBadge: native('StatusBadge')
 }));
 
+import { CashDocumentLinks } from '../../navigation/CashDocumentLinks';
 import { ReservationManagementScreen } from './ReservationManagementScreen';
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -43,9 +44,31 @@ describe('ReservationManagementScreen cashbook account selection', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     api.fetchReservationsApi.mockResolvedValue({ items: [reservation], pagination: { page: 1, totalPages: 1, totalRows: 1 } });
-    api.fetchReservationDetailApi.mockResolvedValue({ transactions: [] });
+    api.fetchReservationDetailApi.mockResolvedValue({ ...reservation, transactions: [], orders: [] });
     api.fetchOrderPaymentConfirmationsApi.mockResolvedValue([]);
     api.confirmReservationDepositApi.mockResolvedValue({});
+  });
+
+  it('opens persisted invoice and voucher IDs and offers only unused credit, not the face value', async () => {
+    const open = vi.fn();
+    const completed = { ...reservation, status: 'COMPLETED', depositStatus: 'APPLIED_TO_BILL' };
+    api.fetchReservationsApi.mockResolvedValue({ items: [completed], pagination: { page: 1, totalPages: 1, totalRows: 1 } });
+    api.fetchReservationDetailApi.mockResolvedValue({ ...completed,
+      depositBalance: { received: 300000, applied: 250000, refunded: 0, forfeited: 0, available: 50000 },
+      orders: [{ id: 81, code: 'HD-FK', finalAmount: 250000, received: 0, applied: 250000, outstanding: 0 }],
+      transactions: [{ id: 5, type: 'DEPOSIT', status: 'SUCCESS', amount: 300000, voucher: { id: 41, code: 'PT-41' } },
+        { id: 6, type: 'APPLY_TO_BILL', status: 'SUCCESS', amount: 250000, voucher: null }] });
+    let screen: any;
+    await act(async () => { screen = create(<CashDocumentLinks.Provider value={{ open, target: null }}><ReservationManagementScreen /></CashDocumentLinks.Provider>); });
+    const selectRow = () => screen.root.findAllByType('Pressable').find((item: any) => item.findAllByType('Text').some((t: any) => String(t.props.children).includes('RSV-7'))).props.onPress();
+    const tap = (id: string) => screen.root.findByProps({ testID: 'button-' + id }).props.onPress();
+    await act(async () => { await selectRow(); }); await act(async () => tap('Xem hóa đơn HD-FK'));
+    expect(open).toHaveBeenLastCalledWith('invoice', 81);
+    await act(async () => { await selectRow(); }); await act(async () => tap('Xem phiếu PT-41'));
+    expect(open).toHaveBeenLastCalledWith('voucher', 41);
+    await act(async () => { await selectRow(); }); await act(async () => tap('Ghi nhận hoàn cọc'));
+    expect(screen.root.findByProps({ accessibilityLabel: 'Số tiền (đ)' }).props.value).toBe('50000');
+    expect(api.refundReservationDepositApi).not.toHaveBeenCalled();
   });
 
   it('posts the account chosen in the deposit confirmation form', async () => {

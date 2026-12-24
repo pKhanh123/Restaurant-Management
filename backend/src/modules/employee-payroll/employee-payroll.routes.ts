@@ -1,10 +1,12 @@
 import { Router } from 'express';
+import { payrollTraceRouter } from './payroll-trace.routes';
 import { authenticate } from '../../middlewares/authenticate';
 import { authorize } from '../../middlewares/authorize';
 import { EmployeePayrollController } from './employee-payroll.controller';
 
 export const employeePayrollRouter = Router();
 employeePayrollRouter.use(authenticate, authorize('ADMIN'));
+employeePayrollRouter.use(payrollTraceRouter);
 employeePayrollRouter.get('/', EmployeePayrollController.list);
 employeePayrollRouter.post('/', EmployeePayrollController.create);
 employeePayrollRouter.get('/:id/export', EmployeePayrollController.export);

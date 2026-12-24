@@ -1,5 +1,6 @@
 import { OrderStatus, OrderType, PaymentStatus, Prisma } from '@prisma/client';
 import type { PrismaClient } from '@prisma/client';
+import { readOrderPricingSnapshot, type OrderPricingSnapshot } from './order-pricing-snapshot';
 import { ApiError } from '../../lib/api-error';
 import { collectInvoiceCredits, reconcileInvoice } from '../cashbook/sales-reconciliation.service';
 import { OrderInvoiceQuery } from './order-invoice.schemas';
@@ -27,7 +28,9 @@ export type OrderInvoiceListItem = {
 };
 
 export type OrderInvoiceDetail = OrderInvoiceListItem & {
+  pricingSnapshot: OrderPricingSnapshot | null;
   reconciliation: Awaited<ReturnType<typeof reconcileInvoice>>;
+  reservationId: number | null;
   deliveryFee: number; deliveryAddress: string | null; deliveryPartnerName: string | null; buzzerNumber: number | null;
   voucherCode: string | null; voidReason: string | null;
   paidAt: Date | null; notes: string | null; createdByUser: { id: number; name: string } | null;
@@ -78,11 +81,12 @@ function mapListItem(order: InvoiceRecord, paidAmount: number): OrderInvoiceList
   };
 }
 
-function mapDetail(order: InvoiceRecord, reconciliation: OrderInvoiceDetail['reconciliation']): OrderInvoiceDetail {
+function mapDetail(order: InvoiceRecord, reconciliation: OrderInvoiceDetail['reconciliation'], evidence: unknown): OrderInvoiceDetail {
   return {
     ...mapListItem(order, reconciliation.totals.directReceived + reconciliation.totals.depositApplied), reconciliation, deliveryFee: order.deliveryFee, deliveryAddress: order.deliveryAddress,
     deliveryPartnerName: order.deliveryPartner?.name ?? null, buzzerNumber: order.buzzerNumber,
-    voucherCode: order.voucherCode, voidReason: order.voidReason,
+    pricingSnapshot: readOrderPricingSnapshot(evidence),
+    voucherCode: order.voucherCode, voidReason: order.voidReason, reservationId: order.reservationId,
     paidAt: order.paidAt, notes: order.notes, createdByUser: order.createdByUser,
     items: order.items.map((item) => ({
       id: item.id, menuItemId: item.menuItemId, sku: item.menuItem.sku, menuItemName: item.menuItem.name,
@@ -123,7 +127,11 @@ export class OrderInvoiceService {
     return prisma.$transaction(async tx => {
       const order = await tx.order.findUnique({ where: { id }, include: invoiceInclude });
       if (!order) throw ApiError.notFound('Không tìm thấy hóa đơn');
-      return mapDetail(order, await reconcileInvoice(tx, order));
+      const [reconciliation,evidence] = await Promise.all([
+        reconcileInvoice(tx, order),
+        tx.orderPricingEvidence.findUnique({where:{orderId:id},select:{snapshot:true}})
+      ]);
+      return mapDetail(order,reconciliation,evidence?.snapshot);
     }, readSnapshot);
   }
 

@@ -93,12 +93,12 @@ export class TablesService {
   private static async requireArea(areaId?: number | null, client: Pick<typeof prisma, 'tableArea'> = prisma) { if (areaId && !await client.tableArea.findFirst({ where: { id: areaId, isActive: true } })) throw ApiError.badRequest('Khu vực không tồn tại hoặc đã ngừng hoạt động'); }
   static notify(ids: number[]) { emitToAll('tables:changed', { ids, updatedAt: new Date().toISOString() }); }
 
-  static async getAllTables() {
+  static async getAllTables(withBookings = false) {
     const tables = await prisma.diningTable.findMany({
       where: { isActive: true },
       orderBy: { tableNumber: 'asc' },
       include: {
-        _count: { select: { reservations: { where: { status: 'CHECKED_IN' } } } },
+        ...(withBookings ? { reservations: { where: { status: 'CHECKED_IN' as const }, orderBy: { id: 'asc' as const }, select: { id: true, code: true, contactName: true } } } : {}),
         orders: {
           where: activeTableOrders,
           orderBy: { createdAt: 'desc' },
@@ -112,11 +112,11 @@ export class TablesService {
     return { tables: tables.map(deriveTableState) };
   }
 
-  static async getTableById(id: number) {
+  static async getTableById(id: number, withBookings = false) {
     const table = await prisma.diningTable.findUnique({
       where: { id },
       include: {
-        _count: { select: { reservations: { where: { status: 'CHECKED_IN' } } } },
+        ...(withBookings ? { reservations: { where: { status: 'CHECKED_IN' as const }, orderBy: { id: 'asc' as const }, select: { id: true, code: true, contactName: true } } } : {}),
         orders: {
           where: activeTableOrders,
           orderBy: { createdAt: 'desc' },
@@ -157,7 +157,7 @@ export class TablesService {
         _count: { select: { reservations: { where: { status: 'CHECKED_IN' } } } },
         orders: {
           where: reservationToken ? {
-            status: { not: 'CANCELLED' },
+            createdByUserId: null, status: { not: 'CANCELLED' },
             reservation: { is: { accessToken: reservationToken, status: 'CHECKED_IN' } }
           } : { id: { in: [] } },
           orderBy: { createdAt: 'desc' },
@@ -184,7 +184,7 @@ export class TablesService {
         _count: { select: { reservations: { where: { status: 'CHECKED_IN' } } } },
         orders: {
           where: reservationToken ? {
-            status: { not: 'CANCELLED' },
+            createdByUserId: null, status: { not: 'CANCELLED' },
             reservation: { is: { accessToken: reservationToken, status: 'CHECKED_IN' } }
           } : { id: { in: [] } },
           orderBy: { createdAt: 'desc' },

@@ -8,13 +8,13 @@ import { IdempotencyKeyStore } from '../../lib/idempotency';
 import { MoneyLine, parseVnd, TraceText, traceActions, traceStack, vnd, vnStamp } from './CashTraceParts';
 
 const shiftKeys = new IdempotencyKeyStore();
-interface Props { token: string | null; userId?: number; isAdmin: boolean; settings: CashbookSettingsDto | null; revision: number; target: CashTarget | null }
+interface Props { token: string | null; userId?: number; isAdmin: boolean; settings: CashbookSettingsDto | null; revision: number; target: CashTarget | null; drawerChange?: {shiftId: number; accountId: number; revision: string} | null; voucherChange?: { accountIds: number[] } | null; reconnectRevision?: number }
 const pageCount = (total: number, size: number) => Math.max(1, Math.ceil(total / size));
 function Pages({ page,total,size,go }: { page:number; total:number; size:number; go:(n:number)=>void }) {
   const pages = pageCount(total,size);
   return pages <= 1 ? null : <View style={traceActions}><Button label="Trước" variant="quiet" disabled={page <= 1} onPress={() => go(page-1)} /><TraceText>Trang {page}/{pages}</TraceText><Button label="Sau" variant="quiet" disabled={page >= pages} onPress={() => go(page+1)} /></View>;
 }
-export function CashDrawerPanel({ token, userId, isAdmin, settings, revision, target }: Props) {
+export function CashDrawerPanel({ token, userId, isAdmin, settings, revision, target, drawerChange, voucherChange, reconnectRevision }: Props) {
   const { open } = useCashDocumentLinks();
   const accounts = settings?.accounts.filter(a => a.type === 'CASH') || [];
   const [chosen, setChosen] = useState<number | null>(null);
@@ -25,22 +25,42 @@ export function CashDrawerPanel({ token, userId, isAdmin, settings, revision, ta
   const [listError,setListError] = useState(''); const [detailError,setDetailError] = useState(''); const [error,setError] = useState('');
   const [opening,setOpening] = useState(''); const [counted,setCounted] = useState(''); const [reason,setReason] = useState('');
   const [busy,setBusy] = useState(false); const latch = useRef(false);
-  const [reload,setReload] = useState(0); const refresh = () => setReload(n => n+1);
+  const [reload,setReload] = useState(0);
+  const [stale,setStale] = useState(false);
+  const [loadingDetail,setLoadingDetail] = useState(false);
+  const changed = useRef(0);
+  const [listChange, setListChange] = useState(0);
+  const seen = useRef({ drawerChange, voucherChange, reconnectRevision, token });
+  const refresh = () => { setReload(n => n+1); };
   useEffect(() => {
-    if (target?.kind === 'shift') { setId(target.id); setVPage(1); setCounted(''); setReason(''); setError(''); }
+    const previous = seen.current;
+    seen.current = { drawerChange, voucherChange, reconnectRevision, token };
+    const ownAccount = account?.id;
+    const remoteDrawer = previous.drawerChange !== drawerChange && drawerChange?.accountId === ownAccount;
+    const remoteVoucher = previous.voucherChange !== voucherChange && ownAccount != null && voucherChange?.accountIds.includes(ownAccount);
+    const reconnected = previous.reconnectRevision !== reconnectRevision || previous.token !== token;
+    if (remoteDrawer || remoteVoucher || reconnected) setListChange(i => i+1);
+    if (id != null && ((previous.drawerChange !== drawerChange && drawerChange?.shiftId === id) || remoteVoucher || reconnected)) {
+      changed.current++; setStale(true);
+    }
+  }, [id, account?.id, drawerChange, voucherChange, reconnectRevision, token]);
+  useEffect(() => {
+    if (target?.kind === 'shift') { setId(target.id); setStale(false); setDetail(null); setVPage(1); setCounted(''); setReason(''); setError(''); }
   }, [target]);
   useEffect(() => {
     let alive = true; setRows(null); setListError(''); if (!account) return;
     fetchCashShiftsApi(token,account.id,page).then(r => { if (alive) setRows(r); }).catch(e => { if (alive) setListError(e.message || 'Không tải được danh sách phiên.'); });
     return () => { alive = false; };
-  }, [account?.id,page,token,revision,reload]);
+  }, [account?.id,page,token,revision,reload,listChange]);
   useEffect(() => {
-    let alive = true; setDetail(null); setDetailError(''); if (!id) return;
-    fetchCashShiftDetailApi(token,id,vPage).then(r => { if (alive) { setDetail(r); setChosen(r.shift.accountId); } }).catch(e => { if (alive) setDetailError(e.message || 'Không tải được phiên két.'); });
+    let alive = true; setDetailError('');
+    if (!id) { setLoadingDetail(false); return; }
+    const revisionAtRequest = changed.current; setLoadingDetail(true);
+    fetchCashShiftDetailApi(token,id,vPage).then(r => { if (alive && r.shift.id === id) { setDetail(r); setChosen(r.shift.accountId); setStale(revisionAtRequest !== changed.current); } }).catch(e => { if (alive) { setStale(true); setDetailError(e.message || 'Không tải được phiên két.'); } }).finally(() => { if (alive) setLoadingDetail(false); });
     return () => { alive = false; };
-  }, [id,vPage,token,revision,reload]);
-  const chooseAccount = (newId: number) => { setId(null); setChosen(newId); setPage(1); setOpening(''); setError(''); };
-  const chooseShift = (newId:number) => { setId(newId); setVPage(1); setCounted(''); setReason(''); setError(''); };
+  }, [id,vPage,token,reload]);
+  const chooseAccount = (newId: number) => { setId(null); setDetail(null); setStale(false); setChosen(newId); setPage(1); setOpening(''); setError(''); };
+  const chooseShift = (newId:number) => { setId(newId); setStale(false); setVPage(1); setCounted(''); setReason(''); setError(''); };
   const shift = detail?.shift.id === id ? detail.shift : null;
   const openingValue = parseVnd(opening); const countedValue = parseVnd(counted);
   const variance = shift && countedValue !== null ? countedValue - shift.expectedCash : null;
@@ -49,14 +69,14 @@ export function CashDrawerPanel({ token, userId, isAdmin, settings, revision, ta
   const canOpen = !!account?.isActive && !!settings?.activatedAt && !!rows && rows.page === 1 && !rows.items.some(r => r.status === 'OPEN');
   const save = async (action:'open'|'close') => {
     if (latch.current || !userId || !account ||
-      (action === 'open' ? !canOpen || openingValue == null : !shift || !canClose || countedValue == null || (reasonRequired && !reason.trim()))) return;
+      (action === 'open' ? !canOpen || openingValue == null : !shift || !canClose || stale || loadingDetail || countedValue == null || (reasonRequired && !reason.trim()))) return;
     const closingReason = reasonRequired ? reason.trim() : undefined;
-    const input = action === 'open' ? [userId,action,account.id,openingValue] : [userId,action,shift!.id,countedValue,closingReason];
+    const input = action === 'open' ? [userId,action,account.id,openingValue] : [userId,action,shift!.id,countedValue,closingReason,shift!.expectedCash];
     const requestId = shiftKeys.get(JSON.stringify(input));
     latch.current = true; setBusy(true); setError('');
     try {
       const saved = action === 'open' ? await openCashShiftApi(token,{accountId:account.id,openingFloat:openingValue!,requestId}) :
-        await closeCashShiftApi(token,shift!.id,{countedCash:countedValue!,varianceReason:closingReason,requestId});
+        await closeCashShiftApi(token,shift!.id,{countedCash:countedValue!,varianceReason:closingReason,expectedCash:shift!.expectedCash,requestId});
       shiftKeys.complete(requestId); setOpening(''); chooseShift(saved.id); setPage(1); refresh();
     } catch (e) { setError(e instanceof Error ? e.message : 'Không ghi nhận được thay đổi.'); refresh(); }
     finally { setBusy(false); latch.current = false; }
@@ -68,7 +88,8 @@ export function CashDrawerPanel({ token, userId, isAdmin, settings, revision, ta
     {error ? <InlineAlert message={error} /> : null}
     <Button label="Làm mới phiên két" variant="quiet" disabled={busy} onPress={refresh} />
     {id != null ? <>
-      <Button label="Về danh sách phiên" variant="secondary" disabled={busy} onPress={() => { setId(null);setError(''); }} />
+      <Button label="Về danh sách phiên" variant="secondary" disabled={busy} onPress={() => { setId(null);setStale(false);setError(''); }} />
+      {stale && <InlineAlert tone="warning" message="Dữ liệu đã đổi ở máy khác. Làm mới phiên két trước khi chốt; số đếm và lý do đang nhập được giữ." />}
       {detailError ? <InlineAlert message={detailError} /> : !shift ? <TraceText>Đang tải chi tiết phiên…</TraceText> : <>
         <TraceText title>Phiên #{shift.id} · {shift.status === 'OPEN' ? 'Đang mở' : 'Đã chốt'}</TraceText>
         <TraceText>Mở lúc {vnStamp(shift.openedAt)} · {shift.openedBy.name}</TraceText>
@@ -80,7 +101,7 @@ export function CashDrawerPanel({ token, userId, isAdmin, settings, revision, ta
           <Field label="Tiền mặt đếm thực tế (đồng)" testID="drawer-counted" value={counted} editable={!busy} keyboardType="number-pad" onChangeText={setCounted} error={counted !== '' && countedValue === null ? 'Nhập số nguyên không âm, không có dấu phân cách.' : undefined} />
           {variance !== null && <MoneyLine label="Chênh lệch nếu chốt" amount={variance} />}
           {reasonRequired && <Field label="Lý do chênh lệch" testID="drawer-variance-reason" maxLength={500} value={reason} editable={!busy} onChangeText={setReason} multiline />}
-          <Button testID="drawer-close" label="Xác nhận chốt phiên" loading={busy} disabled={countedValue === null || (reasonRequired && !reason.trim())} onPress={() => void save('close')} />
+          <Button testID="drawer-close" label="Xác nhận chốt phiên" loading={busy} disabled={stale || loadingDetail || countedValue === null || (reasonRequired && !reason.trim())} onPress={() => void save('close')} />
         </> : <TraceText>Chỉ người mở phiên hoặc quản trị viên được chốt.</TraceText>}
         <TraceText title>Phiếu tiền mặt thuộc phiên</TraceText>
         {detail!.vouchers.items.length === 0 && <TraceText>Không có phiếu tiền mặt gắn với phiên này.</TraceText>}

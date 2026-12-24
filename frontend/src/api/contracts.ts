@@ -350,6 +350,7 @@ export interface DiningTableDto {
   status: TableStatus;
   capacity: number;
   currentOrderId?: number | null;
+  reservations?: { id: number; code: string; contactName?: string }[]; // Staff-only checked-in visits at this table.
   orders?: OrderDto[];
 }
 
@@ -400,6 +401,8 @@ export interface OrderItemDto {
 }
 
 export interface OrderDto {
+  // Enriched by the POS after the server successfully settles the same displayed quote.
+  receiptPayment?: { depositApplied: number; directReceived: number };
   createdByUserId?: number | null;
   reservationId?: number | null;
   id: number;
@@ -474,7 +477,14 @@ export interface OrderInvoiceListItemDto {
   itemCount: number;
 }
 
+export interface OrderInvoicePricingSnapshotDto {
+  version:1; vatPercent:number; pricedAt:string;
+  promotion: {id:number;code:string;title:string;discountType:'PERCENTAGE'|'FIXED_AMOUNT';discountValue:number;minOrderValue:number;maxDiscount:number|null;startsAt:string;endsAt:string;appliedAt:string}|null;
+  lines: Array<{menuItemId:number;name:string;unitBase:number;unitPrice:number;modifierDelta:number;modifiers:Array<{groupName:string;optionName:string;priceDelta:number}>;priceList:{id:number;code:string;name:string;version:number|null}|null}>;
+}
 export interface OrderInvoiceDetailDto extends OrderInvoiceListItemDto {
+  pricingSnapshot?: OrderInvoicePricingSnapshotDto | null;
+  reservationId?: number | null;
   reconciliation?: import('./cashTrace').InvoiceReconciliation;
   deliveryFee: number;
   deliveryAddress: string | null;
@@ -537,6 +547,7 @@ export interface SalesReturnCandidateDto {
   customerName: string | null;
   finalAmount: number;
   refundReviewRequired?: boolean;
+  verifiedRefundRemaining?: number | null;
   remainingItems: SalesReturnCandidateLineDto[];
 }
 
@@ -558,7 +569,7 @@ export interface SalesReturnDto {
   completedAt: string | null;
   createdAt: string;
   updatedAt: string;
-  lines: Array<{ id: number; orderItemId: number; menuItemId: number; menuItemSku: string; menuItemName: string; quantity: number; unitPrice: number; lineAmount: number }>;
+  lines: Array<{ id: number; orderItemId: number; menuItemId: number; menuItemSku: string; menuItemName: string; quantity: number; unitPrice: number; lineAmount: number; finishedStockRestoredQuantity?: number | null }>;
 }
 
 export interface SalesReturnListDataDto {
@@ -574,7 +585,7 @@ export interface SalesReturnCandidateDataDto {
 
 export interface SalesReturnCreateInput {
   orderId: number;
-  lines: Array<{ orderItemId: number; quantity: number }>;
+  lines: Array<{ orderItemId: number; quantity: number; expectedRemainingQuantity?: number }>;
   refundMethod?: PaymentMethod;
   financialAccountId?: number | null;
   refundedAmount?: number;
@@ -1228,8 +1239,12 @@ export interface MenuItemRecipeDto {
   menuItemId: number;
   menuItemName: string;
   basePrice: number;
+  /** Legacy numeric projections. Use costing for an estimate and its availability. */
   totalCost: number;
   profitMargin: number;
+  costing?:
+    | { status: 'PRICED'; totalCost: number; marginPercent: number | null }
+    | { status: 'NO_BOM' | 'NO_FINISHED_GOODS_COST' | 'UNPRICED_INGREDIENT'; totalCost: null; marginPercent: null };
   ingredients: RecipeIngredientDto[];
 }
 

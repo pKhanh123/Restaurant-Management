@@ -29,6 +29,7 @@ export function InvoiceTracePanel({ data, invoiceId }: { data?: InvoiceReconcili
   const { open } = useCashDocumentLinks();
   return <Surface level="sunken" style={{ padding: 12, ...traceStack }}><TraceText title>Đối soát hóa đơn</TraceText>
     {!data ? <TraceText>Chưa có dữ liệu đối soát cho hóa đơn này. Trạng thái thanh toán không thay thế chứng từ thu tiền.</TraceText> : <>
+      {data.reservationId != null && <Button variant="secondary" label={'Xem đặt bàn nguồn #' + data.reservationId} onPress={() => open('reservation', data.reservationId!)} />}
       <MoneyLine label="Tiền hóa đơn" amount={data.totals.invoiceAmount} />
       <MoneyLine label="Thu trực tiếp" amount={data.totals.directReceived} />
       <MoneyLine label="Cọc đã áp dụng" amount={data.totals.depositApplied} />
@@ -44,6 +45,7 @@ export function InvoiceTracePanel({ data, invoiceId }: { data?: InvoiceReconcili
         <TraceText>{[vnStamp(entry.occurredAt), entry.paymentMethod && (methodLabels[entry.paymentMethod] || entry.paymentMethod), statusLabels[entry.status] || entry.status, entry.reservationCode].filter(Boolean).join(' · ')}</TraceText>
         {entry.kind === 'DEPOSIT_APPLIED' && <TraceText>Khấu trừ tiền đã cọc, không phát sinh lần thu mới.</TraceText>}
         {(entry.kind === 'DEPOSIT_RECEIVED' || entry.kind === 'DEPOSIT_REFUND') && <TraceText>Lịch sử của đặt bàn, không cộng lần nữa vào tiền thu hóa đơn.</TraceText>}
+        {entry.kind === 'SALES_REFUND' && <Button variant="secondary" label={'Xem phiếu trả hàng #' + entry.id} onPress={() => open('return',entry.id)} />}
         {entry.voucher ? <Button variant="secondary" label={'Xem phiếu ' + entry.voucher.code} onPress={() => open('voucher', entry.voucher!.id)} /> :
           entry.kind !== 'DEPOSIT_APPLIED' && <TraceText>Không có phiếu liên kết.</TraceText>}
       </View>)}
@@ -62,9 +64,13 @@ export function VoucherSourcePanel({ token, voucher }: { token: string | null; v
   }, [token, voucher.id, retry]);
   return <View style={traceStack}><TraceText title>Liên kết đối soát</TraceText>
     {error ? <><InlineAlert message={error} /><Button variant="quiet" label="Tải lại liên kết" onPress={() => setRetry(n => n + 1)} /></> : !data ? <TraceText>Đang tìm chứng từ nguồn…</TraceText> : <>
+      {data.procurement?.purchaseReceipt && <Button variant="secondary" label={'Xem phiếu nhập ' + data.procurement.purchaseReceipt.code} onPress={() => open('purchaseReceipt',data.procurement!.purchaseReceipt!.id)} />}
+      {data.procurement?.purchaseReturn && <Button variant="secondary" label={'Xem phiếu trả NCC ' + data.procurement.purchaseReturn.code} onPress={() => open('purchaseReturn',data.procurement!.purchaseReturn!.id)} />}
+      {data.procurement?.supplier && <Button variant="secondary" label={'Xem nhà cung cấp ' + data.procurement.supplier.code} onPress={() => open('supplier',data.procurement!.supplier!.id)} />}
+      {data.salesReturn && <Button variant="secondary" label={'Xem phiếu trả hàng ' + data.salesReturn.code} onPress={() => open('return', data.salesReturn!.id)} />}
       {data.orders.map(order => <Button key={order.id} variant="secondary" label={'Xem hóa đơn ' + order.code} onPress={() => open('invoice', order.id)} />)}
       {data.reservation && <Button variant="secondary" label={'Xem đặt bàn ' + data.reservation.code} onPress={() => open('reservation', data.reservation!.id)} />}
-      {data.reason ? <TraceText>{data.reason}</TraceText> : data.orders.length === 0 && !data.reservation && <TraceText>Không có liên kết đến hóa đơn hoặc đặt bàn.</TraceText>}
+      {data.reason ? <TraceText>{data.reason}</TraceText> : data.orders.length === 0 && !data.reservation && !data.procurement && <TraceText>Không có liên kết đến hóa đơn hoặc đặt bàn.</TraceText>}
     </>}
     {voucher.drawerShiftId != null ? <Button variant="secondary" label={'Xem phiên két #' + voucher.drawerShiftId} onPress={() => open('shift',voucher.drawerShiftId!)} /> :
       voucher.account?.type === 'CASH' || (!voucher.account && voucher.paymentMethod === 'CASH') ? <TraceText>Tiền mặt · Không gắn phiên két.</TraceText> :

@@ -35,11 +35,16 @@ const cashbookDependencies = () => ({
   cashFlowCategory: { findUniqueOrThrow: vi.fn().mockResolvedValue({ id: 1 }) }
 });
 
-const mockRawQueries = (transactionEvents?: string[]) => vi.fn((strings: TemplateStringsArray) => {
+type MenuLockFixture = { id: number; name: string; trackStock: boolean; stockQuantity: number; isAvailable: boolean };
+const mockRawQueries = (transactionEvents?: string[], menuToLock?: MenuLockFixture) => vi.fn((strings: TemplateStringsArray, ...values: unknown[]) => {
   const sql = strings.join(' ');
   if (sql.includes('DiningTable')) {
     transactionEvents?.push('lock-table');
     return Promise.resolve([{ id: 1, isActive: true, status: 'AVAILABLE' }]);
+  }
+  if (menuToLock && values[0] === menuToLock.id && sql.includes('FROM MenuItem') && sql.includes('FOR UPDATE')) {
+    transactionEvents?.push('lock-menu');
+    return Promise.resolve([menuToLock]);
   }
   if (sql.includes('CashbookSetting')) return Promise.resolve([{ activatedAt: null }]);
   return Promise.resolve([]);
@@ -146,7 +151,7 @@ describe('multiple unpaid orders on one table', () => {
     }] as never);
     (prisma.$transaction as any).mockImplementation(async (callback: (client: any) => Promise<unknown>) => {
       const tx = {
-        $queryRaw: mockRawQueries(transactionEvents),
+        $queryRaw: mockRawQueries(transactionEvents, { id: 10, name: 'Ga ran', trackStock: false, stockQuantity: 0, isAvailable: true }),
         priceList: { findFirst: vi.fn().mockResolvedValue(null) },
         priceListItem: { findMany: vi.fn().mockResolvedValue([]) },
         employee: { findUnique: vi.fn().mockResolvedValue(null) },
@@ -172,7 +177,7 @@ describe('multiple unpaid orders on one table', () => {
       items: [{ menuItemId: 10, quantity: 1, selectedModifiers: [] }]
     }, 2);
 
-    expect(transactionEvents).toEqual(['lock-table', 'create-order', 'update-table']);
+    expect(transactionEvents).toEqual(['lock-table', 'lock-menu', 'create-order', 'update-table']);
   });
 
   it('keeps the table occupied after its last already served order is paid', async () => {

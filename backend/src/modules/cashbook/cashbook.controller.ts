@@ -69,12 +69,12 @@ export class CashbookController {
   }
 
   static async list(req: Request, res: Response, next: NextFunction) {
-    try { res.json({ data: await CashbookService.list(parseCashbookListQuery(req.query)) }); }
+    try { res.json({ data: await CashbookService.list(parseCashbookListQuery(req.query),req.user!.role) }); }
     catch (error) { next(error); }
   }
 
   static async getVoucher(req: Request, res: Response, next: NextFunction) {
-    try { res.json({ data: await CashbookService.getVoucher(parseCashbookRouteId(req.params.id)) }); }
+    try { res.json({ data: await CashbookService.getVoucher(parseCashbookRouteId(req.params.id),req.user!.role) }); }
     catch (error) { next(error); }
   }
 
@@ -98,13 +98,13 @@ export class CashbookController {
     try {
       const query = parseCashbookListQuery(req.query);
       const { format } = parseCashbookExportQuery({ format: req.query.format });
-      const file = await CashbookService.export(query, format);
+      const file = await CashbookService.export(query, format,req.user!.role);
       res.type(file.contentType).attachment(file.filename).send(file.body);
     } catch (error) { next(error); }
   }
 
   static async print(req: Request, res: Response, next: NextFunction) {
-    try { res.json({ data: await CashbookService.getVoucher(parseCashbookRouteId(req.params.id)) }); }
+    try { res.json({ data: await CashbookService.getVoucher(parseCashbookRouteId(req.params.id),req.user!.role) }); }
     catch (error) { next(error); }
   }
 }

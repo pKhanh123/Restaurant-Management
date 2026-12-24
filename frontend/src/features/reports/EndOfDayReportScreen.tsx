@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
-import { downloadEndOfDayReportApi, EndOfDayReportApiError, type EndOfDayReportFilter, type EndOfDayReportResponse } from '../../api/endOfDayReports';
+import { downloadEndOfDayReportApi, EndOfDayReportApiError, type EndOfDayConcern, type EndOfDayReportFilter, type EndOfDayReportResponse } from '../../api/endOfDayReports';
 import { useAuth } from '../../contexts/AuthContext';
 import { useTheme } from '../../contexts/ThemeContext';
 import { spacing } from '../../theme';
@@ -11,6 +11,9 @@ import { Surface } from '../../ui/Surface';
 import { EndOfDayReportFilters } from './EndOfDayReportFilters';
 import { EndOfDayReportView } from './EndOfDayReportView';
 import { useEndOfDayReport } from './useEndOfDayReport';
+import { CONCERN_OPTIONS } from './endOfDayReportViewModel';
+import { ReportTraceModal, type ReportTraceEntry } from './ReportTraceModal';
+import { drillFilter } from './reportDrilldown';
 import { escapeHtml } from '../../lib/pdfExport';
 
 export interface EndOfDayReportScreenProps {
@@ -29,6 +32,12 @@ export const EndOfDayReportScreen = ({ snapshot: suppliedSnapshot, initialFilter
   const startup = useRef({ filter, suppliedSnapshot });
   const [actionError, setActionError] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
+  const [trace, setTrace] = useState<ReportTraceEntry | null>(null);
+  const openRows = (concern?: EndOfDayConcern) => {
+    if (snapshot && report.committedFilter) {
+      setTrace({ filter: drillFilter(report.committedFilter, snapshot.metadata, concern) });
+    }
+  };
   useEffect(() => { if (!startup.current.suppliedSnapshot) void load(startup.current.filter); }, [load]);
   const apply = () => { setActionError(null); onApply?.(filter); return report.load(filter); };
   const pageChange = (page: number) => { onPageChange?.(page); if (report.committedFilter) void report.load({ ...report.committedFilter, page }); };
@@ -91,6 +100,7 @@ export const EndOfDayReportScreen = ({ snapshot: suppliedSnapshot, initialFilter
     reportHeading.className = 'report-print-heading';
     reportHeading.innerHTML = `<span class="report-print-mark">CB</span><div><div class="report-print-brand">CRISPY BITE</div><div class="report-print-detail">Báo cáo cuối ngày - ${escapeHtml(snapshot.metadata.operatingScope.name)}</div></div><div class="report-print-period">${concernLabels[snapshot.metadata.concern]}<div class="report-print-detail">${escapeHtml(snapshot.metadata.date)} | ${escapeHtml(formatLocalTime(snapshot.metadata.from))}-${escapeHtml(formatLocalTime(snapshot.metadata.to))}</div></div>`;
     printedSurface.prepend(reportHeading);
+    printedSurface.querySelectorAll('[data-testid^="report-open-doc-"]').forEach(control => control.remove());
     // Native header groups repeat across printed pages; the scrolling screen table stays intact.
     for (const sourceTable of Array.from(printedSurface.querySelectorAll('[role="table"]'))) {
       const table = printDocument.createElement('table');
@@ -117,12 +127,18 @@ export const EndOfDayReportScreen = ({ snapshot: suppliedSnapshot, initialFilter
     frame.onload = () => { printWindow.focus(); printWindow.print(); };
     printDocument.close();
   };
-  return <ScrollView testID="reports-end-of-day-shell" style={{ backgroundColor: theme.surfaceCanvas }} contentContainerStyle={styles.container}>
+  return <><ScrollView testID="reports-end-of-day-shell" style={{ backgroundColor: theme.surfaceCanvas }} contentContainerStyle={styles.container}>
     <ScreenHeader title="Báo cáo cuối ngày" description="Tổng hợp hoạt động trong ngày tại Nhà hàng chính." />
     <View style={styles.actions}>
       <Button testID="report-print" variant="secondary" label="In / lưu PDF" disabled={!snapshot} onPress={printReport} />
       <Button testID="report-export" variant="secondary" label="Xuất XLSX" disabled={!snapshot} loading={exporting} onPress={exportReport} />
       <Button testID="report-refresh" variant="quiet" label="Làm mới" onPress={report.refresh} />
+      {snapshot?.hasData && snapshot.metadata.view === 'VERTICAL' && report.committedFilter
+        ? snapshot.metadata.concern === 'SUMMARY'
+          ? CONCERN_OPTIONS.filter(({ value }) => value !== 'SUMMARY').map(({ value, label }) =>
+            <Button key={value} testID={'report-drill-' + value} variant="secondary" label={'Xem dòng ' + label} onPress={() => openRows(value)} />)
+          : <Button testID="report-drill-open" variant="secondary" label="Xem dòng tạo nên báo cáo" onPress={() => openRows()} />
+        : null}
     </View>
     {actionError ? <InlineAlert testID="report-action-error" message={actionError} /> : null}
     <View testID="report-layout" style={[styles.layout, { flexDirection: compact ? 'column' : 'row' }]}>
@@ -134,10 +150,11 @@ export const EndOfDayReportScreen = ({ snapshot: suppliedSnapshot, initialFilter
         {report.error && !snapshot ? <View style={styles.loading}><InlineAlert testID="report-error" title="Không thể tải báo cáo" message={report.error} /><Button testID="report-retry" label="Thử lại" onPress={report.refresh} /></View> : null}
         {snapshot ? <View testID="report-print-surface">
           {report.stale ? <InlineAlert testID="report-stale" tone="warning" title="Đang hiển thị báo cáo cũ" message={`${report.error} Snapshot được tạo: ${snapshot.metadata.generatedAt}. Thử làm mới: ${report.refreshAttemptedAt}. Xuất XLSX dùng bộ lọc này và tạo snapshot mới với thời điểm riêng trong file.`} /> : null}
-          <EndOfDayReportView snapshot={snapshot} compact={width < 600} onPageChange={pageChange} />
+          <EndOfDayReportView snapshot={snapshot} compact={width < 600} onPageChange={pageChange}
+            onOpenDocument={target => setTrace({ target })} />
         </View> : !report.loading && !report.error ? <EmptyState title="Chọn phạm vi báo cáo" description="Chọn mối quan tâm, ngày và kiểu xem để tải báo cáo cuối ngày." /> : null}
       </Surface>
     </View>
-  </ScrollView>;
+  </ScrollView>{trace ? <ReportTraceModal entry={trace} onClose={() => setTrace(null)} /> : null}</>;
 };
 const styles = StyleSheet.create({ container: { padding: spacing.lg, gap: spacing.lg }, actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm }, loading: { minHeight: 160, gap: spacing.md, justifyContent: 'center' }, layout: { gap: spacing.md, alignItems: 'flex-start' }, rail: { flexShrink: 0, borderWidth: 1 }, viewer: { flex: 1, minWidth: 0, width: '100%', minHeight: 300 } });

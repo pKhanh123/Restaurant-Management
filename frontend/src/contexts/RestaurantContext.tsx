@@ -1,3 +1,4 @@
+import type { StaffPaymentQuote } from '../api/reservations';
 import React, { createContext, useContext, useState, useEffect, ReactNode, useCallback, useRef } from 'react';
 import io, { Socket } from 'socket.io-client';
 import {
@@ -110,6 +111,7 @@ interface RestaurantContextType {
     orderType: OrderType;
     tableId?: number | null;
     customerId?: number | null;
+    reservationId?: number;
     qrCodeToken?: string;
     voucherCode?: string;
     deliveryPartnerId?: number;
@@ -118,7 +120,7 @@ interface RestaurantContextType {
     notes?: string;
   }) => Promise<{ success: boolean; order?: OrderDto; error?: string }>;
   createDineInOrder: (tableId: number, notes?: string, qrCodeToken?: string, voucherCode?: string, reservationAccessToken?: string) => Promise<{ success: boolean; order?: OrderDto; error?: string }>;
-  payOrder: (orderId: number, paymentMethod: PaymentMethod, financialAccountId?: number | null) => Promise<{ success: boolean; order?: OrderDto; error?: string }>;
+  payOrder: (orderId: number, paymentMethod?: PaymentMethod, financialAccountId?: number | null, expectedQuote?: StaffPaymentQuote, expectedInvoiceTotal?: number) => Promise<{ success: boolean; order?: OrderDto; error?: string }>;
   updateTableStatus: (tableId: number, status: 'AVAILABLE' | 'DIRTY' | 'NEED_CLEANING') => Promise<{ success: boolean; table?: DiningTableDto; error?: string }>;
   transferTable: (fromTableId: number, toTableId: number) => Promise<{ success: boolean; data?: { fromTable: DiningTableDto; toTable: DiningTableDto }; error?: string }>;
   voidOrder: (orderId: number, reason: string) => Promise<{ success: boolean; order?: OrderDto; error?: string }>;
@@ -138,6 +140,11 @@ interface RestaurantContextType {
   reservationsRevision: number;
   orderPaymentsRevision: number;
   cashbookRevision: number;
+  latestReservationChange?: { ids: number[] } | null;
+  latestReturnChange?: { returnId: number; orderId: number } | null;
+  latestDrawerChange?: { shiftId: number; accountId: number; revision: string } | null;
+  latestCashbookAccounts?: { accountIds: number[] } | null;
+  documentReconnectRevision?: number;
 
   // KDS State (Bếp thời gian thực)
   kdsOrders: OrderDto[];
@@ -199,6 +206,12 @@ export const RestaurantProvider: React.FC<{ children: ReactNode }> = ({ children
 
   // Real-time Order Updates
   const [latestOrderPaymentChanged, setLatestOrderPaymentChanged] = useState<OrderPaymentEvent | null>(null);
+  const [latestReservationChange, setLatestReservationChange] = useState<{ ids: number[] } | null>(null);
+  const [latestReturnChange, setLatestReturnChange] = useState<{ returnId: number; orderId: number } | null>(null);
+  const [latestDrawerChange, setLatestDrawerChange] = useState<{ shiftId: number; accountId: number; revision: string } | null>(null);
+  const [latestCashbookAccounts, setLatestCashbookAccounts] = useState<{ accountIds: number[] } | null>(null);
+  const [documentReconnectRevision, setDocumentReconnectRevision] = useState(0);
+  const lastDocumentConnectionToken = useRef<string | null>(null);
   const [latestOrderStatusChanged, setLatestOrderStatusChanged] = useState<SocketOrderStatusChangedPayload | null>(null);
 
   // KDS State (Bếp thời gian thực)
@@ -572,6 +585,10 @@ export const RestaurantProvider: React.FC<{ children: ReactNode }> = ({ children
     );
 
     socket.on('connect', () => {
+      if (token) {
+        if (lastDocumentConnectionToken.current === token) setDocumentReconnectRevision(revision => revision + 1);
+        lastDocumentConnectionToken.current = token;
+      }
       console.log('⚡ Socket connected to Crispy Bite Server:', socketUrl);
     });
 
@@ -659,7 +676,13 @@ export const RestaurantProvider: React.FC<{ children: ReactNode }> = ({ children
 
     socket.on('customers:changed', () => setCustomersRevision(revision => revision + 1));
     socket.on('employees:changed', () => setEmployeesRevision(revision => revision + 1));
-    socket.on('reservations:changed', () => setReservationsRevision(revision => revision + 1));
+    socket.on('reservations:changed', (event?: { ids?: number[] }) => {
+      setReservationsRevision(revision => revision + 1);
+      if (Array.isArray(event?.ids)) setLatestReservationChange({ ids: event!.ids!.filter(id => Number.isSafeInteger(id) && id > 0) });
+    });
+    socket.on('order:returnCompleted', (event?: { returnId: number; orderId: number }) => {
+      if (event && Number.isSafeInteger(event.returnId) && event.returnId > 0 && Number.isSafeInteger(event.orderId) && event.orderId > 0) setLatestReturnChange(event);
+    });
     socket.on('order:paymentChanged', (event: OrderPaymentEvent) => {
       setOrderPaymentsRevision(revision => revision + 1);
       if (!event?.orderId || !event.paymentStatus) return;
@@ -676,7 +699,14 @@ export const RestaurantProvider: React.FC<{ children: ReactNode }> = ({ children
       }
       if (user?.role === 'ADMIN' || user?.role === 'CASHIER') void fetchTables();
     });
-    socket.on('cashbook:changed', () => setCashbookRevision(revision => revision + 1));
+    socket.on('drawer:changed', (event: { shiftId: number; accountId: number; revision: string }) => {
+      if (!event || !Number.isSafeInteger(event.shiftId) || event.shiftId <= 0 || !Number.isSafeInteger(event.accountId) || event.accountId <= 0) return;
+      setLatestDrawerChange(event);
+    });
+    socket.on('cashbook:changed', (event: { accountIds?: number[] } | undefined) => {
+      setCashbookRevision(revision => revision + 1);
+      if (Array.isArray(event?.accountIds)) setLatestCashbookAccounts({ accountIds: event!.accountIds!.filter(id => Number.isSafeInteger(id) && id > 0) });
+    });
 
     // Table Status Changed
     socket.on('table:statusChanged', (payload: SocketTableStatusChangedPayload) => {
@@ -913,6 +943,7 @@ export const RestaurantProvider: React.FC<{ children: ReactNode }> = ({ children
     orderType,
     tableId,
     customerId,
+    reservationId,
     qrCodeToken,
     reservationAccessToken,
     voucherCode,
@@ -924,6 +955,7 @@ export const RestaurantProvider: React.FC<{ children: ReactNode }> = ({ children
     orderType: OrderType;
     tableId?: number | null;
     customerId?: number | null;
+    reservationId?: number;
     qrCodeToken?: string;
     reservationAccessToken?: string;
     voucherCode?: string;
@@ -945,6 +977,7 @@ export const RestaurantProvider: React.FC<{ children: ReactNode }> = ({ children
     const orderPayload = {
       ...(orderType === 'DINE_IN' && tableId ? { tableId } : {}),
       ...(customerId ? { customerId } : {}),
+      ...(orderType === 'DINE_IN' && reservationId ? { reservationId } : {}),
       ...(orderType === 'DINE_IN' && qrCodeToken ? { qrCodeToken } : {}),
       ...(orderType === 'DINE_IN' && reservationAccessToken ? { reservationAccessToken } : {}),
       ...(voucherCode ? { voucherCode } : {}),
@@ -1002,8 +1035,10 @@ export const RestaurantProvider: React.FC<{ children: ReactNode }> = ({ children
 
   const payOrder = async (
     orderId: number,
-    paymentMethod: PaymentMethod,
-    financialAccountId?: number | null
+    paymentMethod?: PaymentMethod,
+    financialAccountId?: number | null,
+    expectedQuote?: StaffPaymentQuote,
+    expectedInvoiceTotal?: number
   ): Promise<{ success: boolean; order?: OrderDto; error?: string }> => {
     try {
       const response = await fetch(`${getApiBaseUrl()}/api/orders/${orderId}/pay`, {
@@ -1012,7 +1047,7 @@ export const RestaurantProvider: React.FC<{ children: ReactNode }> = ({ children
           'Content-Type': 'application/json',
           ...(token ? { Authorization: `Bearer ${token}` } : {})
         },
-        body: JSON.stringify({ paymentMethod, ...(financialAccountId ? { financialAccountId } : {}) })
+        body: JSON.stringify({ paymentMethod, ...(financialAccountId ? { financialAccountId } : {}), ...(expectedQuote ? { expectedQuote } : {}), ...(expectedInvoiceTotal === undefined ? {} : { expectedInvoiceTotal }) })
       });
 
       if (response.status === 401) {
@@ -1381,6 +1416,7 @@ export const RestaurantProvider: React.FC<{ children: ReactNode }> = ({ children
         transferTable,
         voidOrder,
         latestOrderStatusChanged,
+        latestDrawerChange, latestCashbookAccounts, latestReservationChange, latestReturnChange, documentReconnectRevision,
         latestOrderPaymentChanged,
         inventoryRevision,
         tablesRevision,

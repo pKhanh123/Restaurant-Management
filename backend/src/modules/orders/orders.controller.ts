@@ -76,6 +76,15 @@ export class OrdersController {
     }
   }
 
+  static async staffPaymentQuote(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const orderId = Number(req.params.id);
+      if (!Number.isSafeInteger(orderId) || orderId < 1 || orderId > 2147483647) throw ApiError.badRequest('Mã đơn không hợp lệ.');
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(200).json({ data: await OrdersService.staffPaymentQuote(orderId) });
+    } catch (error) { next(error); }
+  }
+
   static async payOrder(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const orderId = parseInt(req.params.id, 10);

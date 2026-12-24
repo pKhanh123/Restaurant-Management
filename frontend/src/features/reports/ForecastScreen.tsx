@@ -7,6 +7,7 @@ import { radii, spacing, typography } from '../../theme';
 import { Button } from '../../ui/Button';
 import { InlineAlert } from '../../ui/Feedback';
 import { ScreenHeader } from '../../ui/ScreenHeader';
+import { ProcurementPreviewPanel } from './ProcurementPreviewPanel';
 
 const dateLabel = (day: string) => {
   const [year, month, date] = day.split('-');
@@ -15,7 +16,8 @@ const dateLabel = (day: string) => {
 
 export function ForecastScreen() {
   const { theme } = useTheme();
-  const { token } = useAuth();
+  const { token, user } = useAuth();
+  const [showProcurement, setShowProcurement] = useState(false);
   const [data, setData] = useState<WeeklyForecast | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -55,6 +57,10 @@ export function ForecastScreen() {
         {' · Giờ Việt Nam'}
       </Text>}
     </View>
+    {user?.role === 'ADMIN' ? <Button variant="secondary" testID="forecast-procurement-toggle"
+      label={showProcurement ? 'Đóng kế hoạch mua' : 'Xem kế hoạch mua'}
+      onPress={() => setShowProcurement(value => !value)} /> : null}
+    {showProcurement ? <ProcurementPreviewPanel /> : null}
     {loading && <View testID="forecast-status" style={styles.loading} accessibilityLiveRegion="polite">
       <ActivityIndicator color={theme.primary} /><Text style={{ color: theme.textSecondary }}>Đang tải dự báo…</Text>
     </View>}

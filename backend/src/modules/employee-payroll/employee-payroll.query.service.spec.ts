@@ -152,6 +152,7 @@ describe('EmployeePayrollQueryService', () => {
         findUnique: vi.fn().mockResolvedValue(detailBatch),
         findMany: vi.fn(), count: vi.fn(), aggregate: vi.fn()
       },
+      cashVoucher: { findMany: vi.fn().mockResolvedValue([]) },
       employee: { findMany: vi.fn().mockResolvedValue([{ id: 8, updatedAt: new Date('2026-09-30T09:00:00.000Z') }]) },
       employeeCompensation: { findMany: vi.fn().mockResolvedValue([{ id: 4, createdAt: new Date('2026-01-01T00:00:00.000Z') }]) },
       employeeAttendanceSession: { findMany: vi.fn().mockResolvedValue([{ id: 71, updatedAt: new Date('2026-09-30T07:00:00.000Z') }]) },

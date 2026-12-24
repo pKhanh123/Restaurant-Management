@@ -353,4 +353,19 @@ describe('sales reconciliation, real POS receipts, deposits and drawer', () => {
     await request(app).get(reverse(999999999999)).set('Authorization', f.auth).expect(400);
     await request(app).get(reverse(2147483640)).set('Authorization', f.auth).expect(404);
   });
+  it('flags historic over-refunds on the refund date and invoice, without creating money or a balancing voucher',async()=>{
+    const f=await createCashTraceFixture('fixture-only-password');
+    const yesterday = new Date(Date.now()-86400000);
+    await prismaTest.order.update({where:{id:f.order.id},data:{createdAt:yesterday}});
+    const ret=await prismaTest.orderReturn.create({data:{orderId:f.order.id,returnCode:'LEGACY-OVER-REFUND',status:'COMPLETED',totalRefundDue:600000,refundedAmount:500001,refundMethod:'CASH',completedAt:new Date()}});
+    const get=(p:string)=>request(app).get(p).set('Authorization',f.auth);
+    const docs=await prismaTest.cashVoucher.count();
+    const invoiceData=(await get(invoice(f.order.id)).expect(200)).body.data.invoice.reconciliation;
+    expect(invoiceData.reservationId).toBe(f.reservation.id);
+    expect(invoiceData.issues).toContainEqual(expect.objectContaining({code:'REFUND_EXCEEDS_VERIFIED_CREDIT',orderId:f.order.id}));
+    const daily=(await get('/api/cashbook/reconciliation?date='+dayOf(ret.completedAt!)).expect(200)).body.data;
+    expect(daily.issues.filter((i:{code:string})=>i.code==='REFUND_EXCEEDS_VERIFIED_CREDIT')).toEqual([expect.objectContaining({orderId:f.order.id})]);
+    expect(await prismaTest.cashVoucher.count()).toBe(docs);
+  });
+
 });

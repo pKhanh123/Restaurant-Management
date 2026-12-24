@@ -29,6 +29,7 @@ import {
   ChevronRight
 } from 'lucide-react-native';
 import { useTheme } from '../../contexts/ThemeContext';
+import { RecipeCostSummary } from './RecipeCostSummary';
 import { useAuth } from '../../contexts/AuthContext';
 import { useRestaurant } from '../../contexts/RestaurantContext';
 import {
@@ -50,6 +51,7 @@ import {
 import { getApiBaseUrl } from '../../api/config';
 import { radii, spacing, typography } from '../../theme';
 import { AppIcon, Button, EmptyState, InlineAlert, ScreenHeader, StatusBadge, Surface } from '../../ui';
+import { useCashDocumentLinks } from '../../navigation/CashDocumentLinks';
 import { InventoryCatalogScreen } from './InventoryCatalogScreen';
 import { PurchaseReceiptListScreen } from './PurchaseReceiptListScreen';
 import { PurchaseReceiptComposerScreen } from './PurchaseReceiptComposerScreen';
@@ -801,24 +803,7 @@ const LegacyInventoryOperations: React.FC<{ initialTab?: ActiveTab; initialMenuI
                     </Text>
                   </View>
 
-                  <View style={styles.recipeKpis}>
-                    <View style={styles.recipeKpiBox}>
-                      <Text style={styles.recipeKpiLabel}>GIÁ VỐN (COGS)</Text>
-                      <Text style={[styles.recipeKpiVal, { color: '#EF4444' }]}>
-                        {currentRecipe.totalCost.toLocaleString('vi-VN')} đ
-                      </Text>
-                    </View>
-
-                    <View style={styles.recipeKpiBox}>
-                      <Text style={styles.recipeKpiLabel}>LỢI NHUẬN GỘP</Text>
-                      <Text style={[styles.recipeKpiVal, { color: '#10B981' }]}>
-                        {Math.max(0, currentRecipe.basePrice - currentRecipe.totalCost).toLocaleString('vi-VN')} đ
-                      </Text>
-                      <Text style={{ fontSize: 11, color: '#10B981', fontWeight: 'bold' }}>
-                        ({currentRecipe.profitMargin}%)
-                      </Text>
-                    </View>
-                  </View>
+                  <RecipeCostSummary recipe={currentRecipe} />
                 </View>
 
                 {/* Recipe Ingredients Table */}
@@ -832,7 +817,7 @@ const LegacyInventoryOperations: React.FC<{ initialTab?: ActiveTab; initialMenuI
                 {recipeItems.map((item, idx) => {
                   const ing = ingredients.find((i) => i.id === item.ingredientId);
                   const grossQuantity = item.yieldPercent > 0 ? item.quantityRequired * 100 / item.yieldPercent : 0;
-                  const itemCost = ing ? Math.round(grossQuantity * ing.costPerUnit) : 0;
+                  const itemCost = ing && ing.costPerUnit > 0 ? Math.round(grossQuantity * ing.costPerUnit) : null;
 
                   return (
                     <View key={idx} style={[styles.recipeItemRow, { borderColor: theme.borderSubtle }]}>
@@ -841,7 +826,7 @@ const LegacyInventoryOperations: React.FC<{ initialTab?: ActiveTab; initialMenuI
                           {ing?.name || `NVL #${item.ingredientId}`}
                         </Text>
                         <Text style={{ fontSize: 11, color: theme.textSecondary }}>
-                          Đơn giá: {ing?.costPerUnit.toLocaleString('vi-VN')} đ / {ing?.unit}
+                          Đơn giá: {ing && ing.costPerUnit > 0 ? ing.costPerUnit.toLocaleString('vi-VN') + ' đ / ' + ing.unit : 'Chưa có giá vốn'}
                         </Text>
                         <Text style={{ fontSize: 11, color: theme.textSecondary }}>
                           Xuất kho: {grossQuantity.toLocaleString('vi-VN', { maximumFractionDigits: 4 })} {ing?.unit} / suất
@@ -879,7 +864,7 @@ const LegacyInventoryOperations: React.FC<{ initialTab?: ActiveTab; initialMenuI
 
                       <View style={{ flex: 1.5, alignItems: 'flex-end' }}>
                         <Text style={{ fontWeight: '700', color: theme.textPrimary }}>
-                          {itemCost.toLocaleString('vi-VN')} đ
+                          {itemCost === null ? '—' : itemCost.toLocaleString('vi-VN') + ' đ'}
                         </Text>
                       </View>
 
@@ -1231,6 +1216,12 @@ export const InventoryScreen: React.FC = () => {
   const [wasteComposer, setWasteComposer] = useState<{ mode: 'create' | 'edit'; id: number | null } | null>(null);
   const [returnComposer, setReturnComposer] = useState<{ mode: 'create' | 'edit'; id: number | null } | null>(null);
 
+  const {target} = useCashDocumentLinks();
+  useEffect(()=>{
+    if(target?.kind==='supplier')setSection('suppliers');
+    if(target?.kind==='purchaseReceipt'){setReceiptComposer({mode:'edit',id:target.id});setSection('receipt-composer');}
+    if(target?.kind==='purchaseReturn'){setReturnComposer({mode:'edit',id:target.id});setSection('return-composer');}
+  },[target]);
   const openLegacyOperations = (row?: InventoryCatalogRowDto, action?: LegacyInventoryAction) => {
     setLegacyAction(action);
     setLegacyTab(row?.sourceType === 'MENU_ITEM' ? 'bom' : 'inventory');
@@ -1345,7 +1336,7 @@ export const InventoryScreen: React.FC = () => {
       {section === 'catalog'
         ? <InventoryCatalogScreen onOpenLegacyOperations={openLegacyOperations} onCreateIngredient={() => openLegacyOperations(undefined, 'create-ingredient')} onImportIngredients={() => openLegacyOperations(undefined, 'import-ingredients')} onOpenPurchaseReceipts={openPurchaseReceipts} onOpenInventoryChecks={openInventoryChecks} onOpenInventoryWastes={openInventoryWastes} onOpenPurchaseReturns={openPurchaseReturns} onOpenSuppliers={() => setSection('suppliers')} />
         : section === 'suppliers'
-          ? <SupplierListScreen onOpenReceipt={openPurchaseReceipt} />
+          ? <SupplierListScreen onOpenReceipt={openPurchaseReceipt} sourceTarget={target?.kind==='supplier'?target:undefined} />
         : section === 'operations'
           ? <LegacyInventoryOperations initialAction={legacyAction} initialTab={legacyTab} initialMenuItemId={legacyMenuItemId} />
           : section === 'receipts'
@@ -1574,6 +1565,8 @@ const styles = StyleSheet.create({
   },
   recipeHeader: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
     justifyContent: 'space-between',
     alignItems: 'flex-start',
     borderBottomWidth: 1,
@@ -1585,27 +1578,6 @@ const styles = StyleSheet.create({
     fontSize: 18,
     fontWeight: '800',
     marginBottom: 4
-  },
-  recipeKpis: {
-    flexDirection: 'row',
-    gap: 12
-  },
-  recipeKpiBox: {
-    padding: 10,
-    borderRadius: radii.sm,
-    backgroundColor: '#F8FAFC',
-    alignItems: 'flex-end',
-    borderWidth: 1,
-    borderColor: '#E2E8F0'
-  },
-  recipeKpiLabel: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: '#64748B'
-  },
-  recipeKpiVal: {
-    fontSize: 16,
-    fontWeight: '800'
   },
   sectionHeading: {
     fontSize: 14,

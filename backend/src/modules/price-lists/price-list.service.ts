@@ -6,7 +6,7 @@ import { AuditService } from '../audit/audit.service';
 import { PriceDataClient, PriceResolveContext, ResolvedPrice } from './price-list.types';
 import { BulkPriceOperation } from './price-list.schemas';
 import { parsePriceImportBuffer, serializePriceListCsv } from './price-list.import';
-import { calculateRecipeCostOrNull } from '../inventory/inventory.math';
+import { menuItemCosting } from '../inventory/inventory.math';
 
 function isWithinEffectiveWindow(priceList: { effectiveFrom: Date | null; effectiveTo: Date | null }, at: Date) {
   if (priceList.effectiveFrom && priceList.effectiveFrom > at) return false;
@@ -73,11 +73,11 @@ export class PriceListService {
         effectiveTo: priceList.effectiveTo
       },
       items: items.map(item => {
-        const costPrice = calculateRecipeCostOrNull(item.menuItem.menuItemIngredients.map(recipe => ({
+        const costing = menuItemCosting(item.menuItem.menuItemIngredients.map(recipe => ({
           quantityRequired: recipe.quantityRequired,
           yieldPercent: recipe.yieldPercent,
           costPerUnit: recipe.ingredient.costPerUnit
-        })));
+        })), item.menuItem.trackStock, item.salePrice);
         return {
           id: item.id,
           priceListId: item.priceListId,
@@ -86,11 +86,9 @@ export class PriceListService {
           name: item.menuItem.name,
           categoryId: item.menuItem.categoryId,
           categoryName: item.menuItem.category.name,
-          costPrice: costPrice !== null && costPrice > 0 ? costPrice : null,
+          costPrice: costing.totalCost,
           salePrice: item.salePrice,
-          marginPercent: costPrice !== null && costPrice > 0
-            ? Number((((item.salePrice - costPrice) / item.salePrice) * 100).toFixed(2))
-            : null,
+          marginPercent: costing.marginPercent,
           version: item.version,
           updatedAt: item.updatedAt
         };
@@ -181,16 +179,16 @@ export class PriceListService {
     if (rows.length === 0) throw ApiError.notFound('Bảng giá không có món để xuất');
 
     return serializePriceListCsv(rows.map(row => {
-      const costPrice = calculateRecipeCostOrNull(row.menuItem.menuItemIngredients.map(recipe => ({
+      const { totalCost } = menuItemCosting(row.menuItem.menuItemIngredients.map(recipe => ({
         quantityRequired: recipe.quantityRequired,
         yieldPercent: recipe.yieldPercent,
         costPerUnit: recipe.ingredient.costPerUnit
-      })));
+      })), row.menuItem.trackStock, row.salePrice);
       return {
         sku: row.menuItem.sku,
         name: row.menuItem.name,
         categoryName: row.menuItem.category.name,
-        costPrice: costPrice !== null && costPrice > 0 ? costPrice : null,
+        costPrice: totalCost,
         salePrice: row.salePrice
       };
     }));

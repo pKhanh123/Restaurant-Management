@@ -1219,6 +1219,7 @@ model Order {
   finalAmount        Int // Tong thanh toan (VND)
   voucherId          Int?
   voucherCode        String?
+  pricingEvidence      OrderPricingEvidence?
   paymentMethod      PaymentMethod?
   paymentStatus      PaymentStatus  @default(UNPAID)
   payLaterAuthorized Boolean        @default(false)
@@ -1293,6 +1294,13 @@ model OrderPaymentTransaction {
   @@index([financialAccountId, confirmedAt])
 }
 
+
+model OrderPricingEvidence {
+  orderId  Int      @id
+  snapshot Json
+  order    Order    @relation(fields: [orderId], references: [id], onDelete: Restrict)
+}
+
 model OrderItem {
   id                    Int      @id @default(autoincrement())
   orderId               Int
@@ -1303,6 +1311,9 @@ model OrderItem {
   selectedModifiersJson Json? // Snapshot cac options da chon
   notes                 String?
   commissionEmployeeId  Int?
+  // NULL: unrecorded (including pre-migration orders); 0: confirmed no finished stock held.
+  finishedStockHeldQuantity Int?
+  finishedStockHeldAt DateTime?
   createdAt             DateTime @default(now())
   updatedAt             DateTime @updatedAt
 
@@ -1337,6 +1348,7 @@ model OrderItemCancellation {
   inventoryEffect          CancellationInventoryEffect
   // VOID_RESTORE is reconciled via orderId; waste has an explicit source FK.
   inventoryWasteId         Int?
+  finishedStockRestoredQuantity Int?
   source                   OrderItemCancellationSource
   // ORDER_VOID:<orderId>:<orderItemId>; writers must preserve this exact key.
   sourceKey                String                       @unique @db.VarChar(191)
@@ -1400,6 +1412,8 @@ model OrderReturnLine {
   quantity      Int
   unitPrice     Int
   lineAmount    Int
+  // NULL is not established, never merged into stock totals.
+  finishedStockRestoredQuantity Int?
   createdAt     DateTime @default(now())
 
   orderReturn       OrderReturn       @relation(fields: [orderReturnId], references: [id], onDelete: Cascade)

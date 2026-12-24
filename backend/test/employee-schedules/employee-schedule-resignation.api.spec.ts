@@ -55,11 +55,16 @@ describe('employee schedule resignation integration', () => {
       }
     });
     employeeId = employee.id;
-    const shifts = await Promise.all([
-      prismaTest.workShift.create({ data: { code: 'MORNING', name: 'Ca sáng', startMinute: 480, endMinute: 720 } }),
-      prismaTest.workShift.create({ data: { code: 'AFTERNOON', name: 'Ca chiều', startMinute: 780, endMinute: 1020 } }),
-      prismaTest.workShift.create({ data: { code: 'EVENING', name: 'Ca tối', startMinute: 1080, endMinute: 1320 } })
-    ]);
+    // Test setup is not testing concurrent inserts. Avoid MySQL deadlocks on
+    // unique WorkShift codes when rebuilding this fixture.
+    const shifts = [];
+    for (const data of [
+      { code: 'MORNING', name: 'Ca sáng', startMinute: 480, endMinute: 720 },
+      { code: 'AFTERNOON', name: 'Ca chiều', startMinute: 780, endMinute: 1020 },
+      { code: 'EVENING', name: 'Ca tối', startMinute: 1080, endMinute: 1320 }
+    ]) {
+      shifts.push(await prismaTest.workShift.create({ data }));
+    }
     const pastMonday = day('2026-09-07');
     weeklyRuleId = (await prismaTest.employeeScheduleRule.create({
       data: { employeeId, shiftId: shifts[0].id, recurrenceType: 'WEEKLY', startDate: pastMonday, dayOfWeek: 1, createdByUserId: actorId }

@@ -5,6 +5,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useRestaurant } from '../../contexts/RestaurantContext';
 import { useTheme } from '../../contexts/ThemeContext';
 import { createCustomerApi, createCustomerGroupApi, CustomerFilter, CustomerGroupDto, CustomerInput, CustomerListData, fetchCustomerGroupsApi, fetchCustomersApi } from '../../api/customers';
+import { CustomerTimelineSheet } from './CustomerTimelineSheet';
 import { radii, spacing, typography } from '../../theme';
 import { AppIcon, Button, EmptyState, Field, InlineAlert, ScreenHeader } from '../../ui';
 
@@ -41,6 +42,7 @@ export const CustomerManagementScreen: React.FC = () => {
   const [debtFrom, setDebtFrom] = useState(''); const [debtTo, setDebtTo] = useState('');
   const [groups, setGroups] = useState<CustomerGroupDto[]>([]);
   const [data, setData] = useState<CustomerListData | null>(null);
+  const [historyCustomer, setHistoryCustomer] = useState<{ id: number; code: string; name: string } | null>(null);
   const [loading, setLoading] = useState(true); const [error, setError] = useState('');
   const [revision, setRevision] = useState(0); const [filterOpen, setFilterOpen] = useState(false);
   const [customerFormOpen, setCustomerFormOpen] = useState(false); const [groupFormOpen, setGroupFormOpen] = useState(false);
@@ -174,7 +176,12 @@ export const CustomerManagementScreen: React.FC = () => {
             <View style={[styles.tableRow, styles.summaryRow, { borderBottomColor: theme.borderSubtle }]}><Text style={[styles.code, { color: theme.textSecondary }]}>Tổng {data?.pagination.totalRows || 0} khách hàng</Text><Text style={styles.name} /><Text style={styles.phone} /><Text style={[styles.amount, styles.total, { color: theme.textPrimary }]}>{formatMoney(data?.summary.outstandingDebt ?? 0)}</Text><Text style={[styles.amount, styles.total, { color: theme.textPrimary }]}>{formatMoney(data?.summary.totalSales ?? 0)}</Text><Text style={[styles.netSales, styles.total, { color: theme.textPrimary }]}>{formatMoney(data?.summary.netSales ?? 0)}</Text><Text style={styles.lastSale} /></View>
             {loading ? <ActivityIndicator style={{ padding: 48 }} color={theme.primary} /> : !data?.items.length ? <EmptyState title="Chưa có khách hàng phù hợp" description="Thay đổi bộ lọc hoặc thêm khách hàng để bắt đầu lưu lịch sử mua hàng." action={<Button variant="primary" label="Thêm khách hàng" icon={Plus} onPress={() => setCustomerFormOpen(true)} />} /> : <ScrollView>
               {data.items.map(customer => <View key={customer.id} style={[styles.tableRow, { borderBottomColor: theme.borderSubtle }]}>
-                <Text style={[styles.code, { color: theme.primary }]}>{customer.code}</Text><View style={styles.name}><Text style={{ color: theme.textPrimary }}>{customer.name}</Text><Text style={{ color: theme.textSecondary, fontSize: 12 }}>{customer.group?.name || (customer.type === 'COMPANY' ? 'Công ty' : 'Cá nhân')}{!customer.isActive ? ' · Ngừng hoạt động' : ''}</Text></View><Text style={[styles.phone, { color: theme.textPrimary }]}>{customer.phone || '—'}</Text><Text style={[styles.amount, { color: theme.textPrimary }]}>{formatMoney(customer.outstandingDebt)}</Text><Text style={[styles.amount, { color: theme.textPrimary }]}>{formatMoney(customer.totalSales)}</Text><Text style={[styles.netSales, { color: theme.textPrimary }]}>{formatMoney(customer.netSales)}</Text><Text style={[styles.lastSale, { color: theme.textSecondary }]}>{customer.lastTransactionAt ? new Date(customer.lastTransactionAt).toLocaleDateString('vi-VN') : '—'}</Text>
+                <Pressable style={[styles.code, styles.historyLink]} accessibilityRole="button" accessibilityLabel={`Xem lịch sử ${customer.code}`}
+                  testID={`customer-history-${customer.id}`}
+                  onPress={() => setHistoryCustomer({ id: customer.id, code: customer.code, name: customer.name })}>
+                  <Text style={{ color: theme.primary, fontFamily: typography.families.bodySemibold }}>{customer.code}</Text>
+                  <Text style={{ color: theme.textSecondary, fontSize: 12 }}>Xem lịch sử</Text>
+                </Pressable><View style={styles.name}><Text style={{ color: theme.textPrimary }}>{customer.name}</Text><Text style={{ color: theme.textSecondary, fontSize: 12 }}>{customer.group?.name || (customer.type === 'COMPANY' ? 'Công ty' : 'Cá nhân')}{!customer.isActive ? ' · Ngừng hoạt động' : ''}</Text></View><Text style={[styles.phone, { color: theme.textPrimary }]}>{customer.phone || '—'}</Text><Text style={[styles.amount, { color: theme.textPrimary }]}>{formatMoney(customer.outstandingDebt)}</Text><Text style={[styles.amount, { color: theme.textPrimary }]}>{formatMoney(customer.totalSales)}</Text><Text style={[styles.netSales, { color: theme.textPrimary }]}>{formatMoney(customer.netSales)}</Text><Text style={[styles.lastSale, { color: theme.textSecondary }]}>{customer.lastTransactionAt ? new Date(customer.lastTransactionAt).toLocaleDateString('vi-VN') : '—'}</Text>
               </View>)}
             </ScrollView>}
           </View>
@@ -183,6 +190,7 @@ export const CustomerManagementScreen: React.FC = () => {
       </View>
     </View>
     {customerModal}{groupModal}
+    {historyCustomer && <CustomerTimelineSheet key={historyCustomer.id} customer={historyCustomer} onClose={() => setHistoryCustomer(null)} />}
   </View>;
 };
 
@@ -190,6 +198,7 @@ const styles = StyleSheet.create({
   container: { flex: 1, gap: spacing.md, padding: spacing.md }, header: { gap: spacing.sm }, workspace: { flex: 1, flexDirection: 'row', gap: spacing.md, minHeight: 0 },
   filters: { borderRadius: radii.md, borderWidth: 1, maxWidth: 280, width: 260 }, filterContent: { gap: spacing.sm, padding: spacing.md }, filterHeading: { fontFamily: typography.families.bodySemibold, fontSize: typography.sizes.md, marginTop: spacing.sm },
   labelRow: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' }, choice: { alignItems: 'center', flexDirection: 'row', gap: spacing.sm, minHeight: 32 }, radio: { alignItems: 'center', borderRadius: 12, borderWidth: 1, height: 16, justifyContent: 'center', width: 16 }, radioDot: { borderRadius: 6, height: 8, width: 8 }, chips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs }, chip: { borderRadius: 18, borderWidth: 1, minHeight: 34, justifyContent: 'center', paddingHorizontal: spacing.md },
+  historyLink: { minHeight: 44, justifyContent: 'center', paddingVertical: spacing.xs },
   main: { flex: 1, minWidth: 0 }, searchBox: { alignItems: 'center', alignSelf: 'flex-start', borderRadius: radii.md, borderWidth: 1, flexDirection: 'row', gap: spacing.sm, minHeight: 44, paddingHorizontal: spacing.md, width: 430, maxWidth: '100%' }, searchInput: { flex: 1, fontFamily: typography.families.body, fontSize: typography.sizes.md, outlineStyle: 'none' as any }, table: { borderRadius: radii.md, borderWidth: 1, flex: 1, maxHeight: '100%' }, tableHeader: { alignItems: 'center', borderBottomWidth: 1, flexDirection: 'row', minHeight: 46, paddingHorizontal: spacing.sm }, tableRow: { alignItems: 'center', borderBottomWidth: 1, flexDirection: 'row', minHeight: 48, paddingHorizontal: spacing.sm }, summaryRow: { minHeight: 40 }, code: { flex: 1.0, minWidth: 125 }, name: { flex: 2, minWidth: 190 }, phone: { flex: 1.1, minWidth: 140 }, amount: { flex: 1, minWidth: 120, textAlign: 'right' }, netSales: { flex: 1.35, minWidth: 170, textAlign: 'right' }, lastSale: { flex: 1, minWidth: 120, textAlign: 'center' }, heading: { fontFamily: typography.families.bodySemibold }, total: { fontFamily: typography.families.bodyBold }, pagination: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', paddingVertical: spacing.sm }, pager: { flexDirection: 'row', gap: spacing.xs },
   overlay: { alignItems: 'center', backgroundColor: 'rgba(20,20,20,.55)', flex: 1, justifyContent: 'center', padding: spacing.lg }, modal: { borderRadius: radii.lg, borderWidth: 1, maxHeight: '90%', maxWidth: 620, width: '100%' }, modalContent: { gap: spacing.md, padding: spacing.lg }, groupModal: { borderRadius: radii.lg, borderWidth: 1, flexGrow: 0, maxHeight: '100%', maxWidth: 460, width: '100%' }, modalHeading: { alignItems: 'center', flexDirection: 'row', gap: spacing.sm, justifyContent: 'space-between' }, modalTitle: { flex: 1, minWidth: 0, fontFamily: typography.families.operationalBold, fontSize: typography.sizes.xl }, fieldLabel: { fontFamily: typography.families.bodySemibold, fontSize: typography.sizes.sm }, modalActions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, justifyContent: 'flex-end', marginTop: spacing.sm }
 });

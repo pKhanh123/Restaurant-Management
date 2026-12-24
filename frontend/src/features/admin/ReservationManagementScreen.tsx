@@ -1,5 +1,5 @@
 import { useCashDocumentLinks } from '../../navigation/CashDocumentLinks';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { Check, RefreshCw, Search, X } from 'lucide-react-native';
 import { useAuth } from '../../contexts/AuthContext';
@@ -11,7 +11,7 @@ import {
   confirmReservationDepositApi, fetchOrderPaymentConfirmationsApi, fetchReservationDetailApi,
   fetchReservationsApi, markReservationNoShowApi, refundReservationDepositApi,
   rejectOrderPaymentApi, rejectReservationDepositApi, rescheduleReservationApi,
-  type DepositStatus, type PaymentConfirmationDto, type ReservationDto, type ReservationFilter,
+  type DepositStatus, type PaymentConfirmationDto, type ReservationDto, type ReservationDetailDto, type ReservationFilter,
   type ReservationStatus
 } from '../../api/reservations';
 import { CashbookAccountChoice } from '../cashbook/CashbookAccountChoice';
@@ -30,7 +30,7 @@ const depositLabels: Record<DepositStatus, string> = { UNPAID: 'Chưa thanh toá
 export const ReservationManagementScreen: React.FC = () => {
   const compact = useWindowDimensions().width < 560;
   const { token, user } = useAuth(); const { theme } = useTheme();
-  const { reservationsRevision, orderPaymentsRevision, tables, tablesRevision, fetchTables } = useRestaurant();
+  const { reservationsRevision, orderPaymentsRevision, latestReservationChange, latestOrderPaymentChanged, documentReconnectRevision, tables, tablesRevision, fetchTables } = useRestaurant();
   const [tab, setTab] = useState<QueueTab>('reservations');
   const [filter, setFilter] = useState<ReservationFilter>({ page: 1, pageSize: 50 });
   const [search, setSearch] = useState('');
@@ -38,7 +38,7 @@ export const ReservationManagementScreen: React.FC = () => {
   const [orderPayments, setOrderPayments] = useState<PaymentConfirmationDto[]>([]);
   const [pagination, setPagination] = useState({ page: 1, totalPages: 1, totalRows: 0 });
   const [loading, setLoading] = useState(true); const [error, setError] = useState('');
-  const [selected, setSelected] = useState<SelectedItem | null>(null); const [detail, setDetail] = useState<Record<string, any> | null>(null);
+  const [selected, setSelected] = useState<SelectedItem | null>(null); const [detail, setDetail] = useState<ReservationDetailDto | null>(null);
   const [action, setAction] = useState<Action | null>(null); const [reason, setReason] = useState(''); const [receipt, setReceipt] = useState('');
   const [financialAccountId, setFinancialAccountId] = useState<number | null>(null);
   const [amount, setAmount] = useState(''); const [scheduledAt, setScheduledAt] = useState(''); const [tableId, setTableId] = useState<number | null>(null);
@@ -66,32 +66,74 @@ export const ReservationManagementScreen: React.FC = () => {
     setAvailableTables(tables.filter(table => table.isActive !== false && table.status === 'AVAILABLE' && table.capacity >= selected.value.partySize));
   }, [action, selected, tables]);
 
-  const { target } = useCashDocumentLinks();
+  const { target, open } = useCashDocumentLinks();
+  const detailVersion = useRef(0);
+  const changeVersion = useRef(0);
+  const wanted = useRef<{kind: 'reservation' | 'order'; id: number} | null>(null);
+  const [detailStale, setDetailStale] = useState(false);
+  const [refreshingDetail, setRefreshingDetail] = useState(false);
+  const previousChange = useRef({ reservation: latestReservationChange, payment: latestOrderPaymentChanged, reconnect: documentReconnectRevision });
+  useEffect(() => {
+    const previous = previousChange.current;
+    previousChange.current = { reservation: latestReservationChange, payment: latestOrderPaymentChanged, reconnect: documentReconnectRevision };
+    const requested = wanted.current;
+    if (!requested) return;
+    if (previous.reconnect !== documentReconnectRevision || (requested.kind === 'reservation' && previous.reservation !== latestReservationChange && latestReservationChange?.ids.includes(requested.id)) || (requested.kind === 'order' && previous.payment !== latestOrderPaymentChanged && latestOrderPaymentChanged?.orderId === requested.id)) {
+      changeVersion.current++; setDetailStale(true);
+    }
+  }, [documentReconnectRevision, latestOrderPaymentChanged, latestReservationChange, selected]);
+  const reloadSelected = async () => {
+    if (!selected || busy || refreshingDetail) return;
+    const version = ++detailVersion.current; const since = changeVersion.current;
+    setRefreshingDetail(true); setActionError('');
+    try {
+      if (selected.kind === 'reservation') {
+        const fresh = await fetchReservationDetailApi(token, selected.value.id);
+        if (version !== detailVersion.current || fresh.id !== selected.value.id) return;
+        setDetail(fresh); setSelected({kind:'reservation', value:fresh});
+      } else {
+        const fresh = (await fetchOrderPaymentConfirmationsApi(token)).find(o => o.id === selected.value.id);
+        if (version !== detailVersion.current) return;
+        if (!fresh) { setActionError('Đơn không còn trong hàng chờ xác nhận. Nội dung đang nhập chưa được gửi.'); return; }
+        setSelected({kind:'order',value:fresh});
+      }
+      setDetailStale(since !== changeVersion.current);
+    } catch (e: unknown) {
+      if (version === detailVersion.current) setActionError(e instanceof Error ? e.message : 'Không tải lại được chứng từ.');
+    } finally { if (version === detailVersion.current) setRefreshingDetail(false); }
+  };
   useEffect(() => {
     if (target?.kind !== 'reservation') return;
-    let alive = true; setTab('reservations'); setSelected(null); setDetail(null); setAction(null); setActionError('');
+    const version = ++detailVersion.current;
+    const since = changeVersion.current; wanted.current = {kind:'reservation', id:target.id};
+    let alive = true; setDetailStale(false); setRefreshingDetail(false); setTab('reservations'); setSelected(null); setDetail(null); setAction(null); setActionError('');
     fetchReservationDetailApi(token,target.id).then(value => {
-      if (alive) { setSelected({kind:'reservation',value}); setDetail(value); }
-    }).catch(e => { if (alive) setError(e.message || 'Không thể mở đặt bàn theo liên kết.'); });
+      if (alive && version === detailVersion.current) { setSelected({kind:'reservation',value}); setDetail(value); setDetailStale(since !== changeVersion.current); }
+    }).catch(e => { if (alive && version === detailVersion.current) setError(e.message || 'Không thể mở đặt bàn theo liên kết.'); });
     return () => { alive = false; };
   },[target,token]);
   const openReservation = async (reservation: ReservationDto) => {
-    setSelected({ kind: 'reservation', value: reservation }); setDetail(null); setAction(null); setActionError('');
-    try { setDetail(await fetchReservationDetailApi(token, reservation.id)); }
-    catch (failure: any) { setError(failure.message || 'Không thể tải chi tiết đặt bàn'); }
+    const version = ++detailVersion.current;
+    const since = changeVersion.current; wanted.current = {kind:'reservation', id:reservation.id};
+    setDetailStale(false); setRefreshingDetail(false); setSelected({ kind: 'reservation', value: reservation }); setDetail(null); setAction(null); setActionError('');
+    try {
+      const result = await fetchReservationDetailApi(token, reservation.id);
+      if (version === detailVersion.current) { setDetail(result); setSelected({ kind: 'reservation', value: result }); setDetailStale(since !== changeVersion.current); }
+    } catch (failure: any) { if (version === detailVersion.current) setError(failure.message || 'Không thể tải chi tiết đặt bàn'); }
   };
   const startAction = (next: Action, initialAmount?: number) => {
+    if (detailStale || refreshingDetail) return;
     setAction(next); setReason(''); setReceipt(''); setFinancialAccountId(null); setAmount(initialAmount === undefined ? '' : String(initialAmount)); setScheduledAt(''); setTableId(null); setActionError('');
   };
   const runAction = async () => {
-    if (!selected || !action || busy) return;
+    if (!selected || !action || busy || detailStale || refreshingDetail) return;
     setBusy(true); setActionError('');
     try {
       if (selected.kind === 'reservation') {
         const reservation = selected.value;
         if (action === 'confirm-deposit') await confirmReservationDepositApi(token, reservation.id, Number(amount), receipt.trim(), financialAccountId);
         else if (action === 'reject-deposit') await rejectReservationDepositApi(token, reservation.id, reason.trim());
-        else if (action === 'refund') await refundReservationDepositApi(token, reservation.id, Number(amount), receipt.trim(), reason.trim(), financialAccountId);
+        else if (action === 'refund') await refundReservationDepositApi(token, reservation.id, Number(amount), receipt.trim(), reason.trim(), financialAccountId, detail?.depositBalance?.available);
         else if (action === 'reschedule') await rescheduleReservationApi(token, reservation.id, new Date(scheduledAt).toISOString(), reason.trim());
         else if (action === 'no-show') await markReservationNoShowApi(token, reservation.id, reason.trim());
         else if (action === 'check-in') { if (!tableId) throw new Error('Chọn bàn để check-in'); await checkInReservationApi(token, reservation.id, tableId); }
@@ -102,16 +144,23 @@ export const ReservationManagementScreen: React.FC = () => {
         else if (action === 'reject-order') await rejectOrderPaymentApi(token, order.id, reason.trim());
         else if (action === 'authorize-pay-later') await authorizeReservationOrderPayLaterApi(token, order.id, reason.trim());
       }
-      setAction(null); setSelected(null); setDetail(null); setRevision(value => value + 1);
+      setAction(null); wanted.current = null; setSelected(null); setDetail(null); setRevision(value => value + 1);
     } catch (failure: any) { setActionError(failure.message || 'Không thể hoàn tất thao tác'); }
     finally { setBusy(false); }
   };
 
-  const openOrder = (order: PaymentConfirmationDto) => { setSelected({ kind: 'order', value: order }); setDetail(null); setAction(null); setFinancialAccountId(null); setAmount(String(order.paymentDeclaration?.amount || 0)); setActionError(''); };
+  const openOrder = (order: PaymentConfirmationDto) => { ++detailVersion.current; wanted.current = {kind:'order', id:order.id}; setDetailStale(false); setRefreshingDetail(false); setSelected({ kind: 'order', value: order }); setDetail(null); setAction(null); setFinancialAccountId(null); setAmount(String(order.paymentDeclaration?.amount || 0)); setActionError(''); };
+  const closeDetail = () => { ++detailVersion.current; wanted.current = null; setDetailStale(false); setRefreshingDetail(false); setSelected(null); setDetail(null); };
+  const openSource = (kind: 'invoice' | 'voucher', id: number) => { closeDetail(); open(kind, id); };
   const currentReservation = selected?.kind === 'reservation' ? selected.value : null;
   const tabs: Array<[QueueTab, string]> = [['reservations', 'Đặt bàn'], ['deposits', 'Xác nhận cọc'], ['orders', 'Order chờ thanh toán']];
   const canCheckin = currentReservation?.status === 'CONFIRMED' && ['PAID', 'APPLIED_TO_BILL'].includes(currentReservation.depositStatus);
 
+  const balance = detail?.depositBalance;
+  const refundEnabled = Boolean(currentReservation && balance && balance.available > 0 && (
+    currentReservation.depositStatus === 'PAID' || currentReservation.depositStatus === 'REFUND_PENDING' ||
+    (currentReservation.depositStatus === 'APPLIED_TO_BILL' && currentReservation.status === 'COMPLETED')
+  ));
   const actionTitle: Record<Action, string> = {
     'confirm-deposit': 'Xác nhận đã nhận cọc', 'reject-deposit': 'Từ chối xác nhận cọc', refund: 'Ghi nhận hoàn cọc',
     reschedule: 'Đổi lịch đặt bàn', 'no-show': 'Xác nhận khách không đến', 'check-in': 'Check-in và gán bàn', cancel: 'Hủy từ phía nhà hàng',
@@ -119,11 +168,13 @@ export const ReservationManagementScreen: React.FC = () => {
   };
   const needsReason = ['reject-deposit', 'refund', 'reschedule', 'no-show', 'cancel', 'reject-order', 'authorize-pay-later'].includes(action || '');
   const needsReceipt = ['confirm-deposit', 'refund', 'confirm-order'].includes(action || '');
-  const actionValid = !busy && (!needsReason || reason.trim().length >= 3) && (!needsReceipt || (Number(amount) > 0 && receipt.trim().length >= 1)) && (action !== 'reschedule' || (!!scheduledAt && Number.isFinite(new Date(scheduledAt).getTime()))) && (action !== 'check-in' || !!tableId);
+  const actionValid = !busy && !detailStale && !refreshingDetail && (action !== 'refund' || (refundEnabled && Number.isSafeInteger(Number(amount)) && Number(amount) <= (balance?.available ?? 0))) && (!needsReason || reason.trim().length >= 3) && (!needsReceipt || (Number(amount) > 0 && receipt.trim().length >= 1)) && (action !== 'reschedule' || (!!scheduledAt && Number.isFinite(new Date(scheduledAt).getTime()))) && (action !== 'check-in' || !!tableId);
 
+  const staleBanner = detailStale ? <View testID="reservation-detail-stale"><InlineAlert tone="warning" message="Dữ liệu đã đổi ở máy khác. Tải lại chi tiết trước khi xác nhận; nội dung đang nhập được giữ." /><Button variant="quiet" label="Tải lại đặt bàn" disabled={busy} loading={refreshingDetail} onPress={() => void reloadSelected()} /></View> : null;
   const actionModal = <Modal transparent visible={!!action} animationType="fade" onRequestClose={() => !busy && setAction(null)}>
     <View style={styles.overlay}><ScrollView keyboardShouldPersistTaps="handled" style={[styles.actionModal, { backgroundColor: theme.surfaceRaised, borderColor: theme.borderSubtle }]} contentContainerStyle={styles.modalContent}>
       <View style={styles.modalHeading}><Text style={[styles.modalTitle, { color: theme.textPrimary }]}>{action ? actionTitle[action] : ''}</Text><Pressable accessibilityRole="button" accessibilityLabel="Đóng" disabled={busy} onPress={() => setAction(null)}><AppIcon icon={X} color={theme.textSecondary} /></Pressable></View>
+      {staleBanner}
       {!!actionError && <InlineAlert message={actionError} />}
       {needsReceipt && <><Field label="Số tiền (đ)" value={amount} keyboardType="numeric" onChangeText={setAmount} editable={!busy} /><Field label="Mã tham chiếu giao dịch" value={receipt} onChangeText={setReceipt} editable={!busy} placeholder="Mã ngân hàng / nội dung đối chiếu" /></>}
       {needsReceipt && <CashbookAccountChoice token={token} paymentMethod="BANK_TRANSFER" value={financialAccountId} onChange={setFinancialAccountId} />}
@@ -134,22 +185,42 @@ export const ReservationManagementScreen: React.FC = () => {
     </ScrollView></View>
   </Modal>;
 
-  const detailModal = <Modal transparent visible={!!selected && !action} animationType="fade" onRequestClose={() => { setSelected(null); setDetail(null); }}>
+  const detailModal = <Modal transparent visible={!!selected && !action} animationType="fade" onRequestClose={closeDetail}>
     <View style={styles.overlay}><ScrollView style={[styles.detailModal, { backgroundColor: theme.surfaceRaised, borderColor: theme.borderSubtle }]} contentContainerStyle={styles.modalContent}>
-      <View style={styles.modalHeading}><Text style={[styles.modalTitle, { color: theme.textPrimary }]}>{selected?.kind === 'order' ? selected.value.code : selected?.value.code || 'Chi tiết đặt bàn'}</Text><Pressable accessibilityRole="button" accessibilityLabel="Đóng" onPress={() => { setSelected(null); setDetail(null); }}><AppIcon icon={X} color={theme.textSecondary} /></Pressable></View>
+      <View style={styles.modalHeading}><Text style={[styles.modalTitle, { color: theme.textPrimary }]}>{selected?.kind === 'order' ? selected.value.code : selected?.value.code || 'Chi tiết đặt bàn'}</Text><Pressable accessibilityRole="button" accessibilityLabel="Đóng" onPress={closeDetail}><AppIcon icon={X} color={theme.textSecondary} /></Pressable></View>
+      {staleBanner}
       {!selected ? null : selected.kind === 'order' ? <>
         <View style={[styles.factPanel, { backgroundColor: theme.surfaceSunken }]}><Fact label="Khách" value={selected.value.customer?.name || selected.value.reservation?.contactName || 'Khách đặt bàn'} /><Fact label="Điện thoại" value={selected.value.customer?.phone || selected.value.reservation?.contactPhone || '—'} /><Fact label="Bàn" value={selected.value.tableNumber ? `Bàn ${selected.value.tableNumber}` : 'Chưa gán'} /><Fact label="Cần xác nhận" value={vnd(selected.value.paymentDeclaration?.amount || 0)} /><Fact label="Mã order" value={selected.value.code} /></View>
-        <View style={styles.modalActions}><Button variant="danger" label="Từ chối" onPress={() => startAction('reject-order')} />{selected.value.paymentStatus === 'WAITING_CONFIRMATION' && selected.value.paymentDeclaration && <Button variant="primary" icon={Check} label="Xác nhận tiền" onPress={() => startAction('confirm-order', selected.value.paymentDeclaration!.amount)} />}{user?.role === 'ADMIN' && <Button variant="secondary" label="Duyệt trả sau" onPress={() => startAction('authorize-pay-later')} />}</View>
+        <View style={styles.modalActions}><Button variant="danger" label="Từ chối" disabled={detailStale || refreshingDetail} onPress={() => startAction('reject-order')} />{selected.value.paymentStatus === 'WAITING_CONFIRMATION' && selected.value.paymentDeclaration && <Button variant="primary" icon={Check} label="Xác nhận tiền" disabled={detailStale || refreshingDetail} onPress={() => startAction('confirm-order', selected.value.paymentDeclaration!.amount)} />}{user?.role === 'ADMIN' && <Button variant="secondary" label="Duyệt trả sau" disabled={detailStale || refreshingDetail} onPress={() => startAction('authorize-pay-later')} />}</View>
       </> : <>
         {detail ? <View style={[styles.factPanel, { backgroundColor: theme.surfaceSunken }]}>
-          <Fact label="Khách" value={selected.value.contactName} /><Fact label="Điện thoại" value={selected.value.contactPhone} /><Fact label="Số khách" value={`${selected.value.partySize} người`} /><Fact label="Ngày giờ" value={new Date(selected.value.scheduledAt).toLocaleString('vi-VN')} /><Fact label="Trạng thái" value={reservationLabels[selected.value.status]} /><Fact label="Tiền cọc" value={`${vnd(selected.value.depositAmount)} · ${depositLabels[selected.value.depositStatus]}`} /><Fact label="Bàn" value={selected.value.table?.displayName || selected.value.table?.tableNumber ? `Bàn ${selected.value.table?.displayName || selected.value.table?.tableNumber}` : 'Chưa gán'} />
-          {Array.isArray(detail.transactions) && <View style={styles.history}><Text style={[styles.fieldLabel, { color: theme.textPrimary }]}>Lịch sử giao dịch cọc</Text>{detail.transactions.map((transaction: any) => <Text key={transaction.id} style={{ color: theme.textSecondary }}>{depositMovementLabels[transaction.type] || 'Giao dịch cọc'} · {depositMovementStatus[transaction.status] || 'Chưa rõ trạng thái'} · {vnd(transaction.amount)}{transaction.reason ? ` · ${transaction.reason}` : ''}</Text>)}</View>}
+          <Fact label="Khách" value={selected.value.contactName} /><Fact label="Điện thoại" value={selected.value.contactPhone} /><Fact label="Số khách" value={`${selected.value.partySize} người`} /><Fact label="Ngày giờ" value={new Date(selected.value.scheduledAt).toLocaleString('vi-VN')} /><Fact label="Trạng thái" value={reservationLabels[selected.value.status]} /><Fact label="Tiền cọc" value={`${vnd(selected.value.depositAmount)} · ${depositLabels[selected.value.depositStatus]}`} /><Fact label="Bàn" value={selected.value.table?.displayName || (selected.value.table ? `Bàn ${selected.value.table.tableNumber}` : 'Chưa gán')} />
+          {balance && <>
+            <Fact label="Đã nhận cọc" value={vnd(balance.received)} />
+            <Fact label="Đã áp vào hóa đơn (không thu thêm)" value={vnd(balance.applied)} />
+            <Fact label="Đã hoàn cọc" value={vnd(balance.refunded)} />
+            {!!balance.forfeited && <Fact label="Đã giữ lại theo chính sách" value={vnd(balance.forfeited)} />}
+            <Fact label="Cọc còn lại" value={balance.available < 0 ? 'Lệch số dư · cần đối soát' : vnd(balance.available)} />
+          </>}
+          <View style={styles.history}>
+            <Text style={[styles.fieldLabel, { color: theme.textPrimary }]}>Hóa đơn của lượt đặt này</Text>
+            {detail.orders?.length ? detail.orders.map(o => <View key={o.id} style={styles.history}>
+              <Text style={{ color: theme.textSecondary }}>{o.code} · Tổng {vnd(o.finalAmount)} · Cọc đã áp {vnd(o.applied)} · Thu thêm {vnd(o.received)} · {o.outstanding === null ? 'Cần đối soát số phải thu' : 'Còn phải thu ' + vnd(o.outstanding)}</Text>
+              <Button variant="quiet" label={`Xem hóa đơn ${o.code}`} onPress={() => openSource('invoice', o.id)} />
+            </View>) : <Text style={{ color: theme.textSecondary }}>Chưa có hóa đơn gắn với lượt đặt này.</Text>}
+          </View>
+          {Array.isArray(detail.transactions) && <View style={styles.history}><Text style={[styles.fieldLabel, { color: theme.textPrimary }]}>Lịch sử giao dịch cọc</Text>{detail.transactions.map(transaction => <View key={transaction.id} style={styles.history}>
+            <Text style={{ color: theme.textSecondary }}>{depositMovementLabels[transaction.type] || 'Giao dịch cọc'} · {depositMovementStatus[transaction.status] || 'Chưa rõ trạng thái'} · {vnd(transaction.amount)}{transaction.reason ? ` · ${transaction.reason}` : ''}</Text>
+            {transaction.voucher ? <Button variant="quiet" label={`Xem phiếu ${transaction.voucher.code}`} onPress={() => openSource('voucher', transaction.voucher!.id)} />
+            : transaction.status === 'SUCCESS' && ['DEPOSIT', 'REFUND', 'PARTIAL_REFUND'].includes(transaction.type) ? <Text style={{ color: theme.textSecondary }}>Chưa có liên kết phiếu sổ quỹ.</Text> : null}
+          </View>)}</View>}
         </View> : <ActivityIndicator color={theme.primary} />}
-        {selected.value.depositStatus === 'WAITING_CONFIRMATION' && <View style={styles.modalActions}><Button variant="danger" label="Từ chối cọc" onPress={() => startAction('reject-deposit')} /><Button variant="primary" label="Xác nhận cọc" onPress={() => startAction('confirm-deposit', selected.value.depositAmount)} /></View>}
-        {selected.value.depositStatus === 'PAID' && ['CONFIRMED', 'CHECKED_IN', 'CANCELLED', 'NO_SHOW'].includes(selected.value.status) && <Button variant="secondary" label="Ghi nhận hoàn cọc" onPress={() => startAction('refund', selected.value.depositAmount)} />}
-        {selected.value.status === 'CONFIRMED' && <View style={styles.actionGrid}>{canCheckin && <Button variant="primary" label="Check-in và gán bàn" onPress={() => startAction('check-in')} />}<Button variant="secondary" label="Đổi lịch" onPress={() => startAction('reschedule')} /><Button variant="quiet" label="Không đến" onPress={() => startAction('no-show')} /><Button variant="danger" label="Nhà hàng hủy" onPress={() => startAction('cancel')} /></View>}
-        {selected.value.status === 'PENDING_DEPOSIT' && <Button variant="danger" label="Nhà hàng hủy" onPress={() => startAction('cancel')} />}
+        {selected.value.depositStatus === 'WAITING_CONFIRMATION' && <View style={styles.modalActions}><Button variant="danger" label="Từ chối cọc" disabled={detailStale || refreshingDetail} onPress={() => startAction('reject-deposit')} /><Button variant="primary" label="Xác nhận cọc" disabled={detailStale || refreshingDetail} onPress={() => startAction('confirm-deposit', selected.value.depositAmount)} /></View>}
+        {refundEnabled && balance && <Button variant="secondary" label="Ghi nhận hoàn cọc" disabled={detailStale || refreshingDetail} onPress={() => startAction('refund', balance.available)} />}
+        {selected.value.status === 'CONFIRMED' && <View style={styles.actionGrid}>{canCheckin && <Button variant="primary" label="Check-in và gán bàn" disabled={detailStale || refreshingDetail} onPress={() => startAction('check-in')} />}<Button variant="secondary" label="Đổi lịch" disabled={detailStale || refreshingDetail} onPress={() => startAction('reschedule')} /><Button variant="quiet" label="Không đến" disabled={detailStale || refreshingDetail} onPress={() => startAction('no-show')} /><Button variant="danger" label="Nhà hàng hủy" disabled={detailStale || refreshingDetail} onPress={() => startAction('cancel')} /></View>}
+        {selected.value.status === 'PENDING_DEPOSIT' && <Button variant="danger" label="Nhà hàng hủy" disabled={detailStale || refreshingDetail} onPress={() => startAction('cancel')} />}
       </>}
+      {!!actionError && <InlineAlert message={actionError} />}
       {!!error && <InlineAlert message={error} />}
     </ScrollView></View>
   </Modal>;

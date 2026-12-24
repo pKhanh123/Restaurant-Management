@@ -96,10 +96,12 @@ export async function createCashTraceFixture(password: string) {
       trackStock: false
     }
   });
+  const table = await prismaTest.diningTable.create({ data: { tableNumber: 61, capacity: 4, qrCodeToken: 'QR-TRACE' } });
   const order = await prismaTest.order.create({
     data: {
       code: 'HD-TRACE-500',
       reservationId: reservation.id,
+      tableId: table.id,
       customerId: customer.id,
       createdByUserId: admin.id,
       orderType: 'DINE_IN',
@@ -134,7 +136,10 @@ export async function createCashTraceFixture(password: string) {
     financialAccountId: bank.id,
     externalReference: 'TRACE-CREDIT-200'
   }), 'confirm deposit');
+  checked(await post('/api/reservations/' + reservation.id + '/check-in', { tableId: table.id }), 'check in');
+  const expectedQuote = checked(await request(app).get('/api/orders/' + order.id + '/staff-payment-quote').set('Authorization', auth), 'quote');
   checked(await post('/api/orders/' + order.id + '/pay', {
+    expectedQuote,
     paymentMethod: 'CASH',
     financialAccountId: cash.id
   }), 'pay order');

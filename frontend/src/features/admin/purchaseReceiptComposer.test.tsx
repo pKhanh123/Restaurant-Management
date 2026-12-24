@@ -85,6 +85,8 @@ vi.mock('../../api/cashbook', () => ({ getDefaultCashbookAccountId: vi.fn(async 
 vi.mock('../cashbook/CashbookAccountChoice', () => ({ CashbookAccountChoice: () => null }));
 vi.mock('../cashbook/CashbookChoice', () => ({ Choice: () => null }));
 
+vi.mock('./ProcurementTracePanel', () => ({ ProcurementTracePanel: () => null }));
+
 import { savePurchaseReceiptDraftApi, postPurchaseReceiptApi } from '../../api/purchaseReceipts';
 import { PurchaseReceiptComposerScreen } from './PurchaseReceiptComposerScreen';
 import { fetchIngredientsApi } from '../../api/inventory';

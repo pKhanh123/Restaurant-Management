@@ -19,6 +19,8 @@ vi.mock('../../ui', () => ({
   InlineAlert: native('InlineAlert')
 }));
 
+vi.mock('./ProcurementTracePanel', () => ({ ProcurementTracePanel: () => null }));
+
 import { SupplierDetailModal } from './SupplierDetailModal';
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 

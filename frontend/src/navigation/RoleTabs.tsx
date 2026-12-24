@@ -140,7 +140,7 @@ export const RoleTabs: React.FC = () => {
   const [target, setTarget] = useState<CashTarget | null>(null);
   const selectTab = (tab: TabKey) => { setTarget(null); setActiveTab(tab); };
   const openCashDocument = (kind: CashDocumentKind, id: number) => {
-    const tab = kind === 'invoice' ? 'orders' : kind === 'reservation' ? 'reservations' : 'cashbook';
+    const tab = kind === 'invoice' || kind === 'return' ? 'orders' : kind === 'reservation' ? 'reservations' : kind === 'purchaseReceipt' || kind === 'purchaseReturn' || kind === 'supplier' ? 'inventory' : 'cashbook';
     if (!Number.isSafeInteger(id) || id < 1 || !tabs.some(item => item.key === tab)) return;
     setTarget(previous => ({ kind, id, serial: 1 + (previous?.serial || 0) }));
     setActiveTab(tab);

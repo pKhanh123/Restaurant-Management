@@ -284,7 +284,7 @@ export const KDSScreen: React.FC = () => {
           <Text style={[styles.stateText, { color: theme.textSecondary }]}>Đang đồng bộ ticket bếp...</Text>
         </View>
       ) : kdsError && kdsOrders.length === 0 ? null : (
-        <KdsBoard ordersByStatus={ordersByStatus} now={now} updatingOrderId={updatingOrderId}
+        <KdsBoard token={token} ordersByStatus={ordersByStatus} now={now} updatingOrderId={updatingOrderId}
           wide={wideBoard} onTransition={handleTransition} />
       )}
       <Modal visible={isSoldOutModalOpen} transparent animationType="slide" onRequestClose={() => setIsSoldOutModalOpen(false)}>

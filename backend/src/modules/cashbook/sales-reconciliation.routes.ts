@@ -9,7 +9,7 @@ salesReconciliationRouter.get('/vouchers/:id/source', async (req, res, next) => 
     const {
       prisma
     } = await import('../../config/prisma');
-    const data = await prisma.$transaction(tx => sourceForVoucher(tx, id), {
+    const data = await prisma.$transaction(tx => sourceForVoucher(tx, id, req.user?.role === 'ADMIN'), {
       isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead
     });
     res.json({

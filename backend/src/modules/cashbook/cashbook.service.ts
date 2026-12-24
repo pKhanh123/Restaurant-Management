@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client';
+import { visibleCashVouchers } from './cashbook-visibility';
 import { prisma } from '../../config/prisma';
 import { ApiError } from '../../lib/api-error';
 import { AuditService } from '../audit/audit.service';
@@ -30,7 +31,7 @@ function voucherWhere(query: CashbookListQuery, accountIds?: number[]): Prisma.C
 }
 
 export class CashbookService {
-  static async list(query: CashbookListQuery) {
+  static async list(query: CashbookListQuery, role='ADMIN') {
     const page = query.page;
     const pageSize = query.pageSize;
     const accountWhere: Prisma.FinancialAccountWhereInput = {
@@ -39,7 +40,7 @@ export class CashbookService {
     };
     const accounts = await prisma.financialAccount.findMany({ where: accountWhere, orderBy: [{ type: 'asc' }, { name: 'asc' }] });
     const accountIds = accounts.map(account => account.id);
-    const where = voucherWhere(query, accountIds);
+    const where = {AND:[voucherWhere(query, accountIds),visibleCashVouchers(role)]};
     const [rows, rowCount, grouped] = await Promise.all([
       prisma.cashVoucher.findMany({
         where,
@@ -84,9 +85,9 @@ export class CashbookService {
     };
   }
 
-  static async getVoucher(id: number) {
-    const voucher = await prisma.cashVoucher.findUnique({
-      where: { id },
+  static async getVoucher(id: number, role='ADMIN') {
+    const voucher = await prisma.cashVoucher.findFirst({
+      where: { id,...visibleCashVouchers(role) },
       include: {
         account: { select: { id: true, code: true, name: true, type: true } }, category: true,
         createdBy: { select: { id: true, name: true, username: true } },
@@ -144,14 +145,14 @@ export class CashbookService {
     return reversal;
   }
 
-  static async export(query: CashbookListQuery, format: 'csv' | 'xlsx') {
+  static async export(query: CashbookListQuery, format: 'csv' | 'xlsx', role='ADMIN') {
     const accountWhere: Prisma.FinancialAccountWhereInput = {
       ...(query.accountIds?.length ? { id: { in: query.accountIds } } : {}),
       ...(query.accountTypes?.length ? { type: { in: query.accountTypes } } : {})
     };
     const accounts = await prisma.financialAccount.findMany({ where: accountWhere, select: { id: true } });
     const rows = await prisma.cashVoucher.findMany({
-      where: voucherWhere(query, accounts.map(account => account.id)),
+      where: {AND:[voucherWhere(query, accounts.map(account => account.id)), visibleCashVouchers(role)]},
       include: { account: { select: { id: true, code: true, name: true, type: true } }, category: true },
       orderBy: [{ occurredAt: 'asc' }, { id: 'asc' }]
     });

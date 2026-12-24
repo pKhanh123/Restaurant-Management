@@ -1,3 +1,4 @@
+import { StaffOrderPricingSnapshot } from '../orders/OrderPricingSnapshotPanel';
 import React, { useEffect, useState } from 'react';
 import { OrderQuantityInput } from '../../ui/OrderQuantityInput';
 import { MAX_ORDER_LINE_QUANTITY } from '../../lib/orderQuantity';
@@ -45,6 +46,7 @@ import { AppIcon, Button, EmptyState, InlineAlert, ScreenHeader, Surface } from 
 import { MenuCategoryPills } from './MenuCategoryPills';
 import { MenuItemCard } from './MenuItemCard';
 import { ModifierModal } from './ModifierModal';
+import { StaffDepositQuote, useStaffDepositQuote } from './StaffDepositQuote';
 import { ReceiptModal } from './ReceiptModal';
 import { validateDeliveryDraft } from '../orders/deliveryPartnerViewModel';
 import { CommissionAssigneePicker } from './CommissionAssigneePicker';
@@ -233,6 +235,7 @@ const CartPanel: React.FC<CartPanelProps> = ({
           <Text style={[styles.totalLabel, { color: theme.textSecondary }]}>Cộng tiền món</Text>
           <Text style={[styles.totalValue, { color: theme.textPrimary }]}>{formatVND(cartSubtotal)}</Text>
         </View>
+        <Text style={{ color: theme.textSecondary, fontSize: 12 }}>Đã gồm tùy chọn món. Giá theo khách hàng và hiệu lực mã sẽ được kiểm tra khi tạo đơn.</Text>
         {appliedVoucher && (
           <View style={styles.totalRow}>
             <Text style={[styles.totalLabel, { color: theme.success }]}>
@@ -300,6 +303,7 @@ export const POSScreen: React.FC = () => {
   const [isConfirmModalOpen, setIsConfirmModalOpen] = useState(false);
   const [orderType, setOrderType] = useState<OrderType>('DINE_IN');
   const [selectedTableId, setSelectedTableId] = useState<number | null>(null);
+  const [selectedReservationId, setSelectedReservationId] = useState<number | null>(null);
   const { appliedVoucher, pending: voucherPending, error: voucherError, apply: applyVoucher, clear: clearVoucher } = useCartVoucher(cartSubtotal, cart.length > 0);
   const [deliveryPartners, setDeliveryPartners] = useState<DeliveryPartnerDto[]>([]);
   const [selectedDeliveryPartnerId, setSelectedDeliveryPartnerId] = useState<number | null>(null);
@@ -315,18 +319,24 @@ export const POSScreen: React.FC = () => {
   const [collectionMethod, setCollectionMethod] = useState<PaymentMethod>('CASH');
   const [collectionAccountId, setCollectionAccountId] = useState<number | null>(null);
   const [isCollecting, setIsCollecting] = useState(false);
+  const deposit = useStaffDepositQuote(token, createdOrder, isConfirmModalOpen && createdOrder?.paymentStatus === 'UNPAID');
+  const depositOnly = deposit.quote?.amountDue === 0;
 
   const collectCreatedOrder = async () => {
-    if (!createdOrder || createdOrder.paymentStatus !== 'UNPAID' || isCollecting) return;
+    if (!createdOrder || createdOrder.paymentStatus !== 'UNPAID' || isCollecting || (deposit.required && !deposit.quote)) return;
     setIsCollecting(true); setSubmitError(null);
     try {
-      const result = await payOrder(createdOrder.id, collectionMethod, collectionAccountId);
+      const result = await payOrder(createdOrder.id, depositOnly ? undefined : collectionMethod, depositOnly ? undefined : collectionAccountId, deposit.quote ?? undefined);
       if (!result.success || !result.order) {
+        if (deposit.required) deposit.invalidate();
         setSubmitError(result.error || 'Không thể ghi nhận thanh toán.');
         return;
       }
-      setCreatedOrder(result.order);
+      setCreatedOrder(deposit.quote ? { ...result.order, receiptPayment: {
+        depositApplied: deposit.quote.appliedDeposit, directReceived: deposit.quote.amountDue
+      } } : result.order);
     } catch (error) {
+      if (deposit.required) deposit.invalidate();
       setSubmitError(error instanceof Error ? error.message : 'Không thể ghi nhận thanh toán.');
     } finally { setIsCollecting(false); }
   };
@@ -360,7 +370,8 @@ export const POSScreen: React.FC = () => {
     }
   };
 
-  const selectableTables = tables.filter((table) => table.status !== 'NEED_CLEANING');
+  const selectableTables = tables.filter(table => table.status !== 'NEED_CLEANING' && table.status !== 'DIRTY');
+  const selectableVisits = selectableTables.find(table => table.id === selectedTableId)?.reservations ?? [];
   const deliveryFee = Number(deliveryFeeText || 0);
   const checkoutTotal = posCheckoutTotal(cartTotal, appliedVoucher, orderType, deliveryFee);
 
@@ -384,6 +395,7 @@ export const POSScreen: React.FC = () => {
     setSubmitError(null);
     setSuccessOrderCode(null);
     const firstAvailable = selectableTables.find((table) => table.status === 'AVAILABLE');
+    setSelectedReservationId(null);
     setSelectedTableId(firstAvailable ? firstAvailable.id : selectableTables[0]?.id ?? null);
     setIsConfirmModalOpen(true);
   };
@@ -397,6 +409,10 @@ export const POSScreen: React.FC = () => {
       setSubmitError('Vui lòng chọn bàn ăn cho đơn phục vụ tại chỗ.');
       return;
     }
+    if (orderType === 'DINE_IN' && selectedReservationId && !selectableVisits.some(visit => visit.id === selectedReservationId)) {
+      setSubmitError('Lượt đặt đã thay đổi. Chọn lại bàn và lượt đặt trước khi tạo đơn.');
+      return;
+    }
     if (orderType === 'DELIVERY') {
       const deliveryError = validateDeliveryDraft({ partnerId: selectedDeliveryPartnerId, address: deliveryAddress, fee: deliveryFee });
       if (deliveryError) { setSubmitError(deliveryError); return; }
@@ -407,6 +423,7 @@ export const POSScreen: React.FC = () => {
     const result = await createOrder({
       orderType,
       tableId: orderType === 'DINE_IN' ? selectedTableId : undefined,
+      reservationId: orderType === 'DINE_IN' ? selectedReservationId ?? undefined : undefined,
       customerId: selectedCustomer?.id,
       voucherCode: appliedVoucher?.code,
       deliveryPartnerId: orderType === 'DELIVERY' ? selectedDeliveryPartnerId ?? undefined : undefined,
@@ -569,15 +586,20 @@ export const POSScreen: React.FC = () => {
                 <Text style={[styles.successTitle, { color: theme.textPrimary }]}>Đã tạo đơn {successOrderCode}</Text>
                 {createdOrder && <Text testID="pos-created-order-status" style={[styles.successDescription, { color: theme.textSecondary }]}>{orderWorkflowLabel(createdOrder.status, createdOrder.paymentStatus, createdOrder.payLaterAuthorized, createdOrder.orderType !== 'DELIVERY')}</Text>}
                 {submitError && <Text accessibilityRole="alert" style={{ color: theme.danger }}>{submitError}</Text>}
-                {createdOrder?.paymentStatus === 'UNPAID' && createdOrder.orderType !== 'DELIVERY' && <View style={{ gap: 8 }}>
-                  <Text style={{ color: theme.textPrimary }}>Chỉ xác nhận khi đã nhận đủ tiền.</Text>
+                {createdOrder && <StaffOrderPricingSnapshot key={createdOrder.id} orderId={createdOrder.id} token={token} />}
+            {createdOrder?.paymentStatus === 'UNPAID' && createdOrder.orderType !== 'DELIVERY' && <View style={{ gap: 8 }}>
+                  <StaffDepositQuote state={deposit} busy={isCollecting} />
+                  {(!deposit.required || (deposit.quote && !depositOnly)) && <>
+                  <Text style={{ color: theme.textPrimary }}>Chỉ xác nhận khi đã nhận đủ số tiền cần thu.</Text>
                   <View accessibilityRole="radiogroup" style={styles.successActionsRow}>
                     {(['CASH', 'BANK_TRANSFER', 'E_WALLET'] as const).map(method => <Pressable key={method} accessibilityRole="radio" accessibilityState={{ checked: collectionMethod === method, disabled: isCollecting }} disabled={isCollecting} onPress={() => { setCollectionMethod(method); setCollectionAccountId(null); }}>
                       <Text style={{ color: collectionMethod === method ? theme.primary : theme.textSecondary }}>{method === 'CASH' ? 'Tiền mặt' : method === 'BANK_TRANSFER' ? 'Chuyển khoản' : 'Ví điện tử'}</Text>
                     </Pressable>)}
                   </View>
                   <CashbookAccountChoice token={token} paymentMethod={collectionMethod} value={collectionAccountId} onChange={setCollectionAccountId} />
-                  <Button testID="pos-collect-created-order" label="Xác nhận đã nhận tiền" loading={isCollecting} onPress={() => void collectCreatedOrder()} />
+                  </>}
+                  <Button testID="pos-collect-created-order" label={depositOnly ? 'Xác nhận áp cọc' : 'Xác nhận đã nhận tiền'} loading={isCollecting}
+                    disabled={deposit.required && !deposit.quote} onPress={() => void collectCreatedOrder()} />
                   <PayLaterApproval key={createdOrder.id} order={createdOrder} disabled={isCollecting} onApproved={() => setCreatedOrder(order => order ? { ...order, payLaterAuthorized: true } : order)} />
                 </View>}
                 <Text style={[styles.successDescription, { color: theme.textSecondary }]}>Bạn có thể xem hóa đơn hoặc hoàn tất để tạo đơn mới.</Text>
@@ -595,7 +617,7 @@ export const POSScreen: React.FC = () => {
                       testID="btn-dinein"
                       accessibilityRole="radio"
                       accessibilityState={{ selected: orderType === 'DINE_IN' }}
-                      onPress={() => { setOrderType('DINE_IN'); setSubmitError(null); }}
+                      onPress={() => { setSelectedReservationId(null); setOrderType('DINE_IN'); setSubmitError(null); }}
                       style={({ pressed }) => [
                         styles.typeButton,
                         { backgroundColor: pressed ? theme.surfaceSunken : theme.surfaceBase, borderColor: theme.borderSubtle },
@@ -609,7 +631,7 @@ export const POSScreen: React.FC = () => {
                       testID="btn-delivery"
                       accessibilityRole="radio"
                       accessibilityState={{ selected: orderType === 'DELIVERY' }}
-                      onPress={() => { setOrderType('DELIVERY'); setSubmitError(null); }}
+                      onPress={() => { setSelectedReservationId(null); setOrderType('DELIVERY'); setSubmitError(null); }}
                       style={({ pressed }) => [
                         styles.typeButton,
                         { backgroundColor: pressed ? theme.surfaceSunken : theme.surfaceBase, borderColor: theme.borderSubtle },
@@ -623,7 +645,7 @@ export const POSScreen: React.FC = () => {
                       testID="btn-takeaway"
                       accessibilityRole="radio"
                       accessibilityState={{ selected: orderType === 'TAKE_AWAY' }}
-                      onPress={() => { setOrderType('TAKE_AWAY'); setSubmitError(null); }}
+                      onPress={() => { setSelectedReservationId(null); setOrderType('TAKE_AWAY'); setSubmitError(null); }}
                       style={({ pressed }) => [
                         styles.typeButton,
                         { backgroundColor: pressed ? theme.surfaceSunken : theme.surfaceBase, borderColor: theme.borderSubtle },
@@ -639,9 +661,9 @@ export const POSScreen: React.FC = () => {
                 <View style={styles.checkoutSection}>
                   <Text style={[styles.sectionTitle, { color: theme.textPrimary }]}>Khách hàng (không bắt buộc)</Text>
                   {selectedCustomer ? <View style={[styles.selectedCustomer, { backgroundColor: theme.interactiveSecondary, borderColor: theme.primary }]}>
-                    <AppIcon icon={UserRound} color={theme.primary} size={17} /><View style={{ flex: 1 }}><Text style={{ color: theme.textPrimary, fontFamily: typography.families.bodySemibold }}>{selectedCustomer.name}</Text><Text style={{ color: theme.textSecondary }}>{selectedCustomer.code}{selectedCustomer.phone ? ` · ${selectedCustomer.phone}` : ''}</Text></View><Pressable accessibilityRole="button" accessibilityLabel="Bỏ chọn khách hàng" onPress={() => { setSelectedCustomer(null); setCustomerSearch(''); }}><AppIcon icon={X} color={theme.textSecondary} size={18} /></Pressable>
+                    <AppIcon icon={UserRound} color={theme.primary} size={17} /><View style={{ flex: 1 }}><Text style={{ color: theme.textPrimary, fontFamily: typography.families.bodySemibold }}>{selectedCustomer.name}</Text><Text style={{ color: theme.textSecondary }}>{selectedCustomer.code}{selectedCustomer.phone ? ` · ${selectedCustomer.phone}` : ''}</Text></View><Pressable accessibilityRole="button" accessibilityLabel="Bỏ chọn khách hàng" onPress={() => { setSelectedReservationId(null); setSelectedCustomer(null); setCustomerSearch(''); }}><AppIcon icon={X} color={theme.textSecondary} size={18} /></Pressable>
                   </View> : <TextInput accessibilityLabel="Tìm khách theo mã, tên, số điện thoại" value={customerSearch} onChangeText={setCustomerSearch} placeholder="Tìm theo mã, tên, số điện thoại" placeholderTextColor={theme.textSecondary} style={[styles.customerInput, { color: theme.textPrimary, borderColor: theme.borderSubtle }]} />}
-                  {!selectedCustomer && customerSuggestions.map(customer => <Pressable key={customer.id} accessibilityRole="button" onPress={() => { setSelectedCustomer(customer); setCustomerSuggestions([]); setSubmitError(null); }} style={[styles.customerSuggestion, { borderBottomColor: theme.borderSubtle }]}><View style={{ flex: 1 }}><Text style={{ color: theme.textPrimary, fontFamily: typography.families.bodySemibold }}>{customer.name}</Text><Text style={{ color: theme.textSecondary }}>{customer.code}{customer.phone ? ` · ${customer.phone}` : ''}{customer.group?.name ? ` · ${customer.group.name}` : ''}</Text></View><AppIcon icon={UserRound} color={theme.primary} size={17} /></Pressable>)}
+                  {!selectedCustomer && customerSuggestions.map(customer => <Pressable key={customer.id} accessibilityRole="button" onPress={() => { setSelectedReservationId(null); setSelectedCustomer(customer); setCustomerSuggestions([]); setSubmitError(null); }} style={[styles.customerSuggestion, { borderBottomColor: theme.borderSubtle }]}><View style={{ flex: 1 }}><Text style={{ color: theme.textPrimary, fontFamily: typography.families.bodySemibold }}>{customer.name}</Text><Text style={{ color: theme.textSecondary }}>{customer.code}{customer.phone ? ` · ${customer.phone}` : ''}{customer.group?.name ? ` · ${customer.group.name}` : ''}</Text></View><AppIcon icon={UserRound} color={theme.primary} size={17} /></Pressable>)}
                   {!!customerSearch.trim() && customerSearch.trim().length >= 2 && !customerSuggestions.length && <Text style={{ color: theme.textSecondary }}>Không tìm thấy khách hàng phù hợp.</Text>}
                 </View>
 
@@ -658,7 +680,7 @@ export const POSScreen: React.FC = () => {
                               key={table.id}
                               accessibilityRole="radio"
                               accessibilityState={{ selected: isSelected }}
-                              onPress={() => { setSelectedTableId(table.id); setSubmitError(null); }}
+                              onPress={() => { setSelectedReservationId(null); setSelectedTableId(table.id); setSubmitError(null); }}
                               style={({ pressed }) => [
                                 styles.tableButton,
                                 { backgroundColor: pressed ? theme.surfaceSunken : theme.surfaceBase, borderColor: theme.borderSubtle },
@@ -672,6 +694,18 @@ export const POSScreen: React.FC = () => {
                         })}
                       </View>
                     </ScrollView>
+                    {selectableVisits.length > 0 && <View accessibilityRole="radiogroup" style={{ gap: 8 }}>
+                      <Text style={{ color: theme.textSecondary }}>Chỉ chọn lượt đặt nếu đơn này thuộc đúng khách tại bàn.</Text>
+                      <Pressable testID="pos-booking-none" accessibilityRole="radio" aria-checked={selectedReservationId === null} accessibilityState={{ checked: selectedReservationId === null }}
+                        onPress={() => setSelectedReservationId(null)}><Text style={{ color: selectedReservationId === null ? theme.primary : theme.textSecondary }}>Không gắn lượt đặt</Text></Pressable>
+                      {selectableVisits.map(visit => <Pressable key={visit.id} testID={`pos-booking-option-${visit.id}`}
+                        accessibilityRole="radio" aria-checked={selectedReservationId === visit.id} accessibilityState={{ checked: selectedReservationId === visit.id }}
+                        onPress={() => { setSelectedReservationId(visit.id); setSubmitError(null); }}>
+                        <Text style={{ color: selectedReservationId === visit.id ? theme.primary : theme.textSecondary }}>
+                          Dùng lượt đặt {visit.code}{visit.contactName ? ' · ' + visit.contactName : ''}
+                        </Text>
+                      </Pressable>)}
+                    </View>}
                     {selectableTables.length === 0 && <InlineAlert message="Hiện không có bàn sẵn sàng nhận đơn." tone="warning" />}
                   </View>
                 )}

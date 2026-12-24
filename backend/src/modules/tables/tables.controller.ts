@@ -96,9 +96,9 @@ export class TablesController {
     }
   }
 
-  static async getTables(_req: Request, res: Response, next: NextFunction): Promise<void> {
+  static async getTables(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const data = await TablesService.getAllTables();
+      const data = await TablesService.getAllTables(req.user?.role === 'ADMIN' || req.user?.role === 'CASHIER');
       res.status(200).json({ data });
     } catch (error) {
       next(error);
@@ -108,7 +108,7 @@ export class TablesController {
   static async getTableById(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const id = parseInt(req.params.id, 10);
-      const data = await TablesService.getTableById(id);
+      const data = await TablesService.getTableById(id, req.user?.role === 'ADMIN' || req.user?.role === 'CASHIER');
       res.status(200).json({ data });
     } catch (error) {
       next(error);

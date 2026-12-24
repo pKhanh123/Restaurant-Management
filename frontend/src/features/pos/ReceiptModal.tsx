@@ -8,7 +8,7 @@ import { elevation, radii, spacing, typography } from '../../theme';
 import { AppIcon, BrandMark, Button, StatusBadge } from '../../ui';
 import type { StatusTone } from '../../ui';
 import { exportHtmlAsPdf } from '../../lib/pdfExport';
-import { createReceiptPdfHtml } from './receiptPdf';
+import { createReceiptPdfHtml, receiptMethodLabel } from './receiptPdf';
 
 interface Props {
   visible: boolean;
@@ -33,14 +33,7 @@ export const ReceiptModal: React.FC<Props> = ({ visible, order, onClose }) => {
     }
   };
 
-  const paymentMethodLabel = order.paymentMethod
-    ? {
-      CASH: 'Tiền mặt',
-      BANK_TRANSFER: 'Chuyển khoản',
-      CREDIT_CARD: 'Thẻ tín dụng',
-      E_WALLET: 'Ví điện tử'
-    }[order.paymentMethod]
-    : 'Chưa thanh toán';
+  const paymentMethodLabel = receiptMethodLabel(order);
 
   const paymentStatus: { label: string; tone: StatusTone } = {
     PAID: { label: 'Đã thanh toán', tone: 'success' as const },
@@ -160,6 +153,16 @@ export const ReceiptModal: React.FC<Props> = ({ visible, order, onClose }) => {
                   <Text style={[styles.finalLabel, { color: theme.textPrimary }]}>Tổng thanh toán</Text>
                   <Text style={[styles.finalValue, { color: theme.primary }]}>{order.finalAmount.toLocaleString('vi-VN')} đ</Text>
                 </View>
+                {order.receiptPayment && order.receiptPayment.depositApplied > 0 && <>
+                  <View style={styles.totalRow}>
+                    <Text style={[styles.totalLabel, { color: theme.textSecondary }]}>Cọc áp vào hóa đơn</Text>
+                    <Text style={[styles.totalValue, { color: theme.textPrimary }]}>{order.receiptPayment.depositApplied.toLocaleString('vi-VN')} đ</Text>
+                  </View>
+                  <View style={styles.totalRow}>
+                    <Text style={[styles.totalLabel, { color: theme.textSecondary }]}>Thu thêm</Text>
+                    <Text style={[styles.totalValue, { color: theme.textPrimary }]}>{order.receiptPayment.directReceived.toLocaleString('vi-VN')} đ</Text>
+                  </View>
+                </>}
                 <View style={styles.totalRow}>
                   <Text style={[styles.totalLabel, { color: theme.textSecondary }]}>Phương thức</Text>
                   <Text style={[styles.paymentMethod, { color: theme.textPrimary }]}>{paymentMethodLabel}</Text>

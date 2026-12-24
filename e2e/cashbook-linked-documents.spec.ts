@@ -16,7 +16,7 @@ const invoice = {id:9,code:'HD-KIEM-09',status:'COMPLETED',paymentStatus:'PAID',
 const shift = {id:22,accountId:2,openingFloat:50000,openedAt:stamp,openedBy:{id:42,name:'Thu ngân mẫu'},closedAt:null,closedBy:null,status:'OPEN',
   cashReceipts:300000,cashPayments:0,expectedCash:350000,countedCash:null,variance:null,varianceReason:null};
 
-async function mockedStaff(page:Page) {
+async function mockedStaff(page:Page, returnChain=false) {
   const writes:string[] = []; const reads:string[] = [];
   await page.addInitScript(() => {localStorage.setItem('@crispy_bite_custom_server_host','http://127.0.0.1:51793');});
   await page.routeWebSocket('**/socket.io/**',s=>s.close());await page.route('**/socket.io/**',r=>r.abort());
@@ -29,7 +29,11 @@ async function mockedStaff(page:Page) {
     if(path==='/api/menu')return send({categories:[]});if(path==='/api/tables')return send({tables:[]});
     if(path.endsWith('/assignees'))return send({assignees:[],safeDefaultEmployeeId:null});
     if(path==='/api/orders/invoices')return send({items:[invoice],summary:{totalFinal:500000,totalPaid:500000},pagination:{page:1,totalPages:1,totalRows:1}});
-    if(path==='/api/orders/invoices/9')return send({invoice});
+    if(path==='/api/orders/invoices/9')return send({invoice: returnChain ? {...invoice,reconciliation:{...invoice.reconciliation,entries:[{id:91, kind:'SALES_REFUND',amount:50000,occurredAt:stamp,paymentMethod:'CASH',status:'COMPLETED',voucher:{id:1005,code:'PC-HOAN-91'}}]}} : invoice});
+    if(path==='/api/orders/returns')return send({items:[],pagination:{page:1,totalPages:1,totalRows:0},summary:{totalRefunded:0,totalRefundDue:0}});
+    if(path==='/api/orders/returns/91')return send({id:91,returnCode:'THD-91',orderId:9,sourceOrderCode:invoice.code,refundedAmount:50000,returnedAt:stamp,lines:[{id:911,menuItemName:'Suất ăn mẫu',menuItemSku:'SET',quantity:1,lineAmount:50000}],trace:{voucher:{id:1005,code:'PC-HOAN-91'},stockMovementCount:1}});
+    if(path==='/api/cashbook/vouchers/1005')return send({...voucher,id:1005,code:'PC-HOAN-91',direction:'PAYMENT',sourceType:'SALES_RETURN_REFUND',amount:50000});
+    if(path==='/api/cashbook/vouchers/1005/source')return send({orders:[{id:9,code:invoice.code}],salesReturn:{id:91,code:'THD-91'},reservation:null,reason:null});
     if(path==='/api/cashbook')return send(list);
     if(path==='/api/cashbook/settings')return send({activatedAt:stamp,activatedByUserId:42,categories:[],accounts:[account,{...account,id:3,code:'BANK',type:'BANK',name:'Tài khoản ngân hàng'}]});
     if(path==='/api/cashbook/vouchers/1003')return send(voucher);
@@ -78,5 +82,18 @@ test('daily issues open original invoice; typed manual reference is never made c
   await expect(page.getByText('Chưa đủ dữ liệu',{exact:true})).toBeVisible();
   await page.getByRole('button',{name:'Xem hóa đơn #9',exact:true}).click();
   await expect(page.getByRole('button',{name:'Xem phiếu PT-TM-03',exact:true})).toBeVisible();
+  expect(writes).toEqual([]);
+});
+
+test('return trace opens exact return, refund voucher and invoice by distinct IDs without writing',async({page})=>{
+  const {reads,writes}=await mockedStaff(page,true);
+  await page.getByTestId('tab-orders').click();await page.getByText(invoice.code,{exact:true}).click();
+  await page.getByRole('button',{name:'Xem phiếu trả hàng #91',exact:true}).click();
+  await expect(page.getByText('Đã ghi nhận 1 bút toán hoàn nguyên liệu.',{exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Xem phiếu chi PC-HOAN-91',exact:true}).click();
+  await page.getByRole('button',{name:'Xem phiếu trả hàng THD-91',exact:true}).click();
+  await page.getByRole('button',{name:'Xem hóa đơn '+invoice.code,exact:true}).click();
+  await expect(page.getByRole('button',{name:'Xem phiếu trả hàng #91',exact:true})).toBeVisible();
+  expect(reads).toEqual(expect.arrayContaining(['/api/orders/returns/91','/api/cashbook/vouchers/1005/source','/api/orders/invoices/9']));
   expect(writes).toEqual([]);
 });

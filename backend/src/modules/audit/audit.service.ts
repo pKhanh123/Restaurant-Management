@@ -95,6 +95,7 @@ export class AuditService {
     }
     if (query.action) filters.push({ action: query.action });
     if (query.targetType) filters.push({ targetType: query.targetType });
+    if (query.targetId !== undefined) filters.push({ targetId: query.targetId });
     const where: Prisma.AuditLogWhereInput = filters.length ? { AND: filters } : {};
     const [total, logs] = await Promise.all([
       prisma.auditLog.count({ where }),

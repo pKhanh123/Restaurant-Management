@@ -1,3 +1,4 @@
+import { isProcurementType, procurementSource, type ProcurementSource } from '../inventory/procurement-links.service';
 import { Prisma, type CashVoucherSourceType } from '@prisma/client';
 import { ApiError } from '../../lib/api-error';
 import { sourceTransactionKey } from './cashbook.domain';
@@ -243,6 +244,7 @@ async function invoiceCohort(tx: Db, day: {
     summary.directReceived += c.directReceived;
     summary.depositApplied += c.depositApplied;
     summary.refunded += c.refunded;
+    if (c.refunded > paid) issues.push(refundEvidenceGap(o.id));
     const balance = invoiceOutstanding(o.finalAmount, o.paymentStatus, o.status, paid);
     if (balance === null) {
       summary.unverifiedCount++;
@@ -263,6 +265,9 @@ function coveredByCashbook(order: {
   // A missing legacy payment record makes the balance unknown, not an
   // exception to retroactively repair. Creation is a lower bound when paidAt is absent.
   return !!activatedAt && (order.paidAt ?? order.createdAt) >= activatedAt;
+}
+function refundEvidenceGap(orderId: number): Issue {
+  return {code:'REFUND_EXCEEDS_VERIFIED_CREDIT', message:'Tổng đã hoàn vượt số tiền có chứng từ thu và cọc đã áp. Kiểm tra chứng từ nguồn trước khi hoàn tiếp.', orderId, voucherId:null, sourceType:'ORDER', sourceTransactionId:orderId};
 }
 function paymentGap(orderId: number): Issue {
   return {
@@ -331,13 +336,19 @@ export async function reconcileInvoice(tx: Db, order: InvoiceHeader) {
   if (totals.outstanding === null && coveredByCashbook(order, settings?.activatedAt ?? null)) {
     issues.push(paymentGap(order.id));
   }
+  if (totals.refunded > totals.directReceived + totals.depositApplied) {
+    issues.push(refundEvidenceGap(order.id));
+  }
   return {
+    reservationId: order.reservationId,
     totals,
     entries,
     issues
   };
 }
 type SourceLink = {
+  procurement?: ProcurementSource;
+  salesReturn?: { id: number; code: string };
   orders: {
     id: number;
     code: string;
@@ -348,7 +359,7 @@ type SourceLink = {
   } | null;
   reason: string | null;
 };
-export async function sourceForVoucher(tx: Db, id: number): Promise<SourceLink> {
+export async function sourceForVoucher(tx: Db, id: number, canReadInventory = false): Promise<SourceLink> {
   const missing = (reason: string): SourceLink => ({
     orders: [],
     reservation: null,
@@ -367,6 +378,12 @@ export async function sourceForVoucher(tx: Db, id: number): Promise<SourceLink> 
   });
   if (!row) throw ApiError.notFound('Không tìm thấy phiếu sổ quỹ.');
   const v = row.sourceType === 'REVERSAL' ? row.reversalOf : row;
+  if (v && isProcurementType(v.sourceType)) {
+    if (!canReadInventory) return missing('Chứng từ nguồn thuộc phân quyền quản lý kho.');
+    if (row.sourceType === 'REVERSAL' && row.sourceKey !== 'REVERSAL:' + v.id) return missing('Không xác minh được phiếu gốc của bút toán đảo.');
+    const procurement = await procurementSource(tx,v);
+    return procurement ? {orders:[],reservation:null,procurement,reason:v.sourceType==='SUPPLIER_PAYMENT'?'Khoản trả công nợ chung, không phân bổ cho một phiếu nhập.':null} : missing('Không xác minh được chứng từ mua hàng nguồn.');
+  }
   if (!v || !isSalesType(v.sourceType)) return missing('Phiếu này không có liên kết xác thực với hóa đơn bán hàng.');
   const tid = voucherSourceId(v);
   if (tid === null) return missing('Không xác minh được khóa giao dịch nguồn.');
@@ -376,15 +393,12 @@ export async function sourceForVoucher(tx: Db, id: number): Promise<SourceLink> 
       code: true
     }
   } as const;
-  if (v.sourceType === 'ORDER_PAYMENT' || v.sourceType === 'SALES_RETURN_REFUND') {
-    const s = v.sourceType === 'ORDER_PAYMENT' ? await tx.orderPaymentTransaction.findUnique({
-      where: {
-        id: tid
-      },
-      select: {
-        order: ref
-      }
-    }) : await tx.orderReturn.findUnique({
+  if (v.sourceType === 'SALES_RETURN_REFUND') {
+    const row = await tx.orderReturn.findUnique({where:{ id: tid },select:{ id:true, returnCode:true, order:ref }});
+    return row ? { orders:[row.order], salesReturn:{ id:row.id, code:row.returnCode }, reservation:null, reason:null } : missing('Không tìm thấy phiếu trả hàng nguồn.');
+  }
+  if (v.sourceType === 'ORDER_PAYMENT') {
+    const s = await tx.orderPaymentTransaction.findUnique({
       where: {
         id: tid
       },
@@ -554,6 +568,14 @@ export async function reconcileSalesDay(tx: Db, date: string) {
   const inDay = new Set(base.filter(x => x.sourceType).map(x => sourceTransactionKey(x.sourceType!, x.id)));
   const visible = issues.filter(x => x.code !== 'MISSING_VOUCHER' || x.sourceTransactionId !== null && inDay.has(sourceTransactionKey(x.sourceType, x.sourceTransactionId)));
   const cohort = await invoiceCohort(tx, day, activatedAt);
+  // A refund can occur weeks after the sale. Surface it on the refund day too.
+  const alerted = new Set(cohort.issues.filter(i=>i.code==='REFUND_EXCEEDS_VERIFIED_CREDIT').map(i=>i.orderId));
+  const refundedOrderIds = [...new Set(r.filter(row=>row.status==='COMPLETED').map(row=>row.orderId))].filter(id=>!alerted.has(id));
+  if (refundedOrderIds.length) {
+    const heads = await tx.order.findMany({where:{id:{in:refundedOrderIds}},select:{id:true,reservationId:true}});
+    const credits = await collectInvoiceCredits(tx,heads,true);
+    for (const [id,c] of credits) if (c.refunded > c.depositApplied + c.directReceived) visible.push(refundEvidenceGap(id));
+  }
   return {
     date,
     activatedAt,

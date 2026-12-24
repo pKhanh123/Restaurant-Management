@@ -54,6 +54,7 @@ ordersRouter.post('/', optionalAuthenticate, OrdersController.createOrder);
 ordersRouter.patch('/:id/status', authenticate, authorize('KITCHEN', 'ADMIN'), OrdersController.updateOrderStatus);
 
 // POST /api/orders/:id/pay (Thanh toan don hang: Chi CASHIER va ADMIN duoc thu tien)
+ordersRouter.get('/:id/staff-payment-quote', authenticate, authorize('CASHIER', 'ADMIN'), OrdersController.staffPaymentQuote);
 ordersRouter.post('/:id/pay', authenticate, authorize('CASHIER', 'ADMIN'), OrdersController.payOrder);
 
 const partialCancellationParams = z.object({

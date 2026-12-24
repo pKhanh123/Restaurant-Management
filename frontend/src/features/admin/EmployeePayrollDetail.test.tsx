@@ -42,6 +42,12 @@ describe('EmployeePayrollDetail', () => {
     expect(text).not.toContain('Giờ kế hoạch = giờ thực tế');
   });
 
+  it('opens frozen shift attendance and shows adjustment/payment evidence without inventing legacy shift details',async()=>{
+    const f=detail('FINALIZED'),line=f.lines[0];line.sourceSnapshot={scheduledOccurrences:[{ruleId:7,workDate:'2026-09-08',shiftName:'Ca sớm',startMinute:420,endMinute:600}],attendanceSessions:[{id:71,scheduleRuleId:7,scheduleDate:'2026-09-08',checkInAt:'2026-09-08T00:00:00Z',checkOutAt:null},{id:72,scheduleRuleId:8,scheduleDate:'2026-09-08'}]};line.adjustments=[{id:93,type:'BONUS',amount:12000,reason:'Bổ sung đã duyệt',createdAt:'2026-09-30T10:00:00Z',createdBy:{id:1,name:'Người chốt A'},reversedAt:null,reverseReason:null}];line.payments=[{id:57,amount:10000,method:'CASH',status:'SUCCESS',paidAt:'2026-10-02T02:00:00Z',note:'Trả đợt một',externalReference:null,reversedAt:null,reverseReason:null,createdBy:{id:1,name:'Người trả B'}}];let screen:any;
+    await act(async()=>{screen=create(<EmployeePayrollDetail token="t" detail={f} onChanged={async()=>{}}/>)});
+    const tap=async(id:string)=>act(async()=>screen.root.findByProps({testID:id}).props.onPress());await tap('payroll-line-10');await tap('payroll-plan-7-2026-09-08');await tap('payroll-payment-evidence-57');await tap('payroll-adjustment-evidence-93');const texts=screen.root.findAllByType('Text').map((n:any)=>[n.props.children].flat(Infinity).join(''));expect(texts.some((s:string)=>s.startsWith('Phiên #71'))).toBe(true);expect(texts.some((s:string)=>s.startsWith('Phiên #72'))).toBe(false);expect(texts.join(' ')).toContain('Người chốt A');expect(texts.join(' ')).toContain('Trả đợt một');expect(texts.join(' ')).toContain('Chưa có phiếu chi liên kết.');
+  });
+
   it('shows lifecycle actions only in the appropriate batch state', async () => {
     let calculated: any; let finalized: any;
     await act(async () => { calculated = create(<EmployeePayrollDetail token="admin-token" detail={detail('CALCULATED')} onChanged={async () => {}} />); });
