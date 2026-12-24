@@ -1,0 +1,82 @@
+import { expect, test, type Page } from '@playwright/test';
+const stamp = '2026-12-23T18:30:00.000Z';
+const headers = { 'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'GET,POST,OPTIONS' };
+const cashier = {id:42,role:'CASHIER',username:'cashier',name:'Thu ngân mẫu'};
+const account = {id:2,name:'Két thu ngân',code:'CASH',type:'CASH',isActive:true,isDefault:true,openingBalance:0,openingAt:stamp};
+const voucher = {id:1003,code:'PT-TM-03',status:'POSTED',direction:'RECEIPT',sourceType:'ORDER_PAYMENT',sourceTransactionId:202,sourceCode:'MÃ KHÔNG DÙNG ĐỂ LIÊN KẾT',
+  amount:300000,occurredAt:stamp,updatedAt:stamp,accountId:account.id,account,categoryId:3,paymentMethod:'CASH',drawerShiftId:22,note:'Tiền mặt từ hóa đơn mẫu'};
+const manual = {...voucher,id:1004,code:'PT-TAY',drawerShiftId:null,sourceType:'MANUAL',sourceTransactionId:null,sourceInvoiceNumber:'HD-KIEM-09'};
+const list = {items:[voucher,manual],page:1,pageSize:25,balanceSummary:{openingBalance:50000,closingBalance:350000,accountCount:1,from:null,to:null},filteredSummary:{rowCount:2,totalReceipts:300000,totalPayments:0,netMovement:300000}};
+const totals = {invoiceAmount:500000,directReceived:300000,depositApplied:200000,refundDue:0,refunded:0,netReceived:500000,outstanding:0};
+const invoice = {id:9,code:'HD-KIEM-09',status:'COMPLETED',paymentStatus:'PAID',paymentMethod:'CASH',orderType:'DINE_IN',tableNumber:2,totalGoods:500000,finalAmount:500000,paidAmount:500000,totalAfterDiscount:500000,
+  vatAmount:0,discountAmount:0,deliveryFee:0,createdAt:stamp,itemCount:1,items:[{id:1,menuItemId:1,sku:'COMBO',menuItemName:'Suất ăn mẫu',quantity:1,unitPrice:500000,subtotal:500000,selectedModifiers:null}],
+  reconciliation:{totals,issues:[],entries:[{id:201,kind:'DEPOSIT_RECEIVED',amount:200000,occurredAt:stamp,paymentMethod:'BANK_TRANSFER',status:'CONFIRMED',reservationCode:'DB-02',voucher:{id:1002,code:'PT-CK-02'}},
+    {id:202,kind:'PAYMENT',amount:300000,occurredAt:stamp,paymentMethod:'CASH',status:'CONFIRMED',reservationCode:null,voucher:{id:voucher.id,code:voucher.code}},
+    {id:202,kind:'DEPOSIT_APPLIED',amount:200000,occurredAt:stamp,paymentMethod:null,status:'APPLIED',reservationCode:'DB-02',voucher:null}]}};
+const shift = {id:22,accountId:2,openingFloat:50000,openedAt:stamp,openedBy:{id:42,name:'Thu ngân mẫu'},closedAt:null,closedBy:null,status:'OPEN',
+  cashReceipts:300000,cashPayments:0,expectedCash:350000,countedCash:null,variance:null,varianceReason:null};
+
+async function mockedStaff(page:Page) {
+  const writes:string[] = []; const reads:string[] = [];
+  await page.addInitScript(() => {localStorage.setItem('@crispy_bite_custom_server_host','http://127.0.0.1:51793');});
+  await page.routeWebSocket('**/socket.io/**',s=>s.close());await page.route('**/socket.io/**',r=>r.abort());
+  await page.route('**/api/**',async r=>{
+    const req=r.request();const url=new URL(req.url());const path=url.pathname;const send=(data:unknown)=>r.fulfill({headers,json:{data}});
+    if(req.method()==='OPTIONS')return r.fulfill({status:204,headers});
+    if(path==='/api/auth/login')return send({token:'mock-staff-only',user:cashier});
+    if(req.method()!=='GET'){writes.push(path);return r.abort();}
+    reads.push(path);
+    if(path==='/api/menu')return send({categories:[]});if(path==='/api/tables')return send({tables:[]});
+    if(path.endsWith('/assignees'))return send({assignees:[],safeDefaultEmployeeId:null});
+    if(path==='/api/orders/invoices')return send({items:[invoice],summary:{totalFinal:500000,totalPaid:500000},pagination:{page:1,totalPages:1,totalRows:1}});
+    if(path==='/api/orders/invoices/9')return send({invoice});
+    if(path==='/api/cashbook')return send(list);
+    if(path==='/api/cashbook/settings')return send({activatedAt:stamp,activatedByUserId:42,categories:[],accounts:[account,{...account,id:3,code:'BANK',type:'BANK',name:'Tài khoản ngân hàng'}]});
+    if(path==='/api/cashbook/vouchers/1003')return send(voucher);
+    if(path==='/api/cashbook/vouchers/1003/source')return send({orders:[{id:9,code:invoice.code}],reservation:null,reason:null});
+    if(path==='/api/cashbook/vouchers/1004/source')return send({orders:[],reservation:null,reason:'Phiếu thủ công, không có liên kết xác thực với hóa đơn.'});
+    if(path==='/api/cashbook/drawer-shifts')return send({items:[shift],page:1,pageSize:20,total:1});
+    if(path==='/api/cashbook/drawer-shifts/22')return send({shift,vouchers:{items:[voucher],page:1,pageSize:25,total:1}});
+    if(path==='/api/cashbook/reconciliation')return send({date:url.searchParams.get('date'),activatedAt:stamp,
+      invoiceSummary:{...totals,invoiceCount:2,outstanding:null,unverifiedCount:1},issues:[{code:'MISSING_VOUCHER',message:'Thiếu phiếu cho một lần thu',orderId:9,voucherId:null,sourceTransactionId:207,sourceType:'ORDER_PAYMENT'}]});
+    return send([]);
+  });
+  await page.goto('/local-preview');await page.getByTestId('demo-btn-cashier').click();
+  await expect(page.getByTestId('workspace-active-screen')).toBeVisible();
+  return {reads,writes};
+}
+
+test('cashier follows immutable invoice to receipt, back, and cash drawer without bank deposit double count',async({page})=>{
+  const {reads,writes}=await mockedStaff(page);
+  await page.getByTestId('tab-orders').click();await page.getByText(invoice.code,{exact:true}).click();
+  await expect(page.getByText('Đối soát hóa đơn',{exact:true})).toBeVisible();
+  await expect(page.getByText('Khấu trừ tiền đã cọc, không phát sinh lần thu mới.',{exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Xem phiếu PT-TM-03',exact:true}).click();
+  await expect(page.getByRole('button',{name:'Xem hóa đơn '+invoice.code,exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Xem hóa đơn '+invoice.code,exact:true}).click();
+  await page.getByRole('button',{name:'Xem phiếu PT-TM-03',exact:true}).click();
+  await page.getByRole('button',{name:'Xem phiên két #22',exact:true}).click();
+  await expect(page.getByText('Phiên #22 · Đang mở',{exact:true})).toBeVisible();
+  await expect(page.getByText('350.000 ₫',{exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Tài khoản ngân hàng',exact:true})).toHaveCount(0);
+  await page.getByTestId('drawer-counted').fill('340000');
+  await expect(page.getByTestId('drawer-close')).toBeDisabled();
+  await page.getByTestId('drawer-variance-reason').fill('Chưa tìm được tiền lẻ');await expect(page.getByTestId('drawer-close')).toBeEnabled();
+  await page.getByRole('button',{name:'Xem phiếu PT-TM-03',exact:true}).click();
+  await expect(page.getByRole('button',{name:'Xem hóa đơn '+invoice.code,exact:true})).toBeVisible();
+  expect(reads).toContain('/api/orders/invoices/9');expect(reads).toContain('/api/cashbook/vouchers/1003');expect(reads).toContain('/api/cashbook/drawer-shifts/22');expect(writes).toEqual([]);
+});
+
+test('daily issues open original invoice; typed manual reference is never made clickable',async({page})=>{
+  const {writes}=await mockedStaff(page);await page.getByTestId('tab-cashbook').click();
+  await page.getByTestId('cashbook-voucher-1004').click();
+  await expect(page.getByText('Phiếu thủ công, không có liên kết xác thực với hóa đơn.',{exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Xem hóa đơn '+invoice.code,exact:true})).toHaveCount(0);
+  await page.getByRole('button',{name:'Đóng chi tiết phiếu',exact:true}).click();
+  await page.getByRole('button',{name:'Đối soát theo ngày',exact:true}).click();
+  await expect(page.getByText('Thiếu phiếu cho một lần thu',{exact:true})).toBeVisible();
+  await expect(page.getByText('Chưa đủ dữ liệu',{exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Xem hóa đơn #9',exact:true}).click();
+  await expect(page.getByRole('button',{name:'Xem phiếu PT-TM-03',exact:true})).toBeVisible();
+  expect(writes).toEqual([]);
+});

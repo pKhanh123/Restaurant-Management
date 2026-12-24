@@ -26,6 +26,14 @@ describe('audit journal presentation', () => {
     expect(auditReason({ ...entry, metadata: { reason: { token: 'secret' } } })).toBeUndefined();
   });
 
+  it('names drawer movements and explains an approved count variance', () => {
+    const closed = { ...entry, action:'CASHBOOK_DRAWER_CLOSED', targetType:'CashDrawerShift', metadata:{ reason:'Thiếu tiền lẻ' } };
+    expect(auditActionTitle('CASHBOOK_DRAWER_OPENED')).toBe('Mở phiên két tiền mặt');
+    expect(auditActionTitle(closed.action)).toBe('Chốt phiên két tiền mặt');
+    expect(auditTargetLabel(closed)).toBe('Phiên két tiền mặt #9');
+    expect(auditReason(closed)).toBe('Thiếu tiền lẻ');
+  });
+
   it('displays the absolute audit timestamp in Vietnamese restaurant time', () => {
     expect(auditTimestamp(entry.createdAt)).toContain('09:05:06');
     expect(auditTimestamp(entry.createdAt)).toContain('15/12/2026');

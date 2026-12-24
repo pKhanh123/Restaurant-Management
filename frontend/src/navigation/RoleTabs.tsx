@@ -1,3 +1,4 @@
+import { CashDocumentLinks, type CashDocumentKind, type CashTarget } from './CashDocumentLinks';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import {
@@ -136,6 +137,14 @@ export const RoleTabs: React.FC = () => {
   const isMobile = width < 768;
   const tabs = useMemo(() => getTabsForRole(user?.role || 'ADMIN'), [user?.role]);
   const [navigationVisible, setNavigationVisible] = useState(true);
+  const [target, setTarget] = useState<CashTarget | null>(null);
+  const selectTab = (tab: TabKey) => { setTarget(null); setActiveTab(tab); };
+  const openCashDocument = (kind: CashDocumentKind, id: number) => {
+    const tab = kind === 'invoice' ? 'orders' : kind === 'reservation' ? 'reservations' : 'cashbook';
+    if (!Number.isSafeInteger(id) || id < 1 || !tabs.some(item => item.key === tab)) return;
+    setTarget(previous => ({ kind, id, serial: 1 + (previous?.serial || 0) }));
+    setActiveTab(tab);
+  };
   const [activeTab, setActiveTab] = useState<TabKey>(() => tabsByRole[user?.role || 'ADMIN'][0]?.key || 'reports');
 
   useEffect(() => {
@@ -177,7 +186,7 @@ export const RoleTabs: React.FC = () => {
             </>
           )}
         </View>
-        {inlineCashierTabs && <NavigationItems tabs={tabs} activeTab={selected.key} onSelect={setActiveTab} command />}
+        {inlineCashierTabs && <NavigationItems tabs={tabs} activeTab={selected.key} onSelect={selectTab} command />}
         {!isMobile && inlineCashierTabs && <Text style={[styles.roleText, { color: operationBar.muted }]}>{roleLabel}</Text>}
         <View style={styles.actions}>
           {hasSeparateNavigation && (
@@ -217,23 +226,23 @@ export const RoleTabs: React.FC = () => {
       {!isMobile && hasSeparateNavigation && navigationVisible && (
         <View testID="workspace-navigation" style={[styles.tabletNav, { backgroundColor: theme.surfaceBase, borderBottomColor: theme.borderSubtle }]}>
           <ScrollView horizontal showsHorizontalScrollIndicator>
-            <NavigationItems tabs={tabs} activeTab={selected.key} onSelect={setActiveTab} scrollable />
+            <NavigationItems tabs={tabs} activeTab={selected.key} onSelect={selectTab} scrollable />
           </ScrollView>
         </View>
       )}
 
       <View testID="workspace-active-screen" style={styles.screenContainer}>
-        <ActiveComponent />
+        <CashDocumentLinks.Provider value={{ target, open: openCashDocument }}><ActiveComponent /></CashDocumentLinks.Provider>
       </View>
 
       {isMobile && hasSeparateNavigation && navigationVisible && (
         <View testID="workspace-navigation" style={[styles.bottomNav, { backgroundColor: theme.surfaceBase, borderTopColor: theme.borderSubtle }]}>
           {tabs.length > 5 ? (
             <ScrollView horizontal showsHorizontalScrollIndicator>
-              <NavigationItems tabs={tabs} activeTab={selected.key} onSelect={setActiveTab} scrollable />
+              <NavigationItems tabs={tabs} activeTab={selected.key} onSelect={selectTab} scrollable />
             </ScrollView>
           ) : (
-            <NavigationItems tabs={tabs} activeTab={selected.key} onSelect={setActiveTab} />
+            <NavigationItems tabs={tabs} activeTab={selected.key} onSelect={selectTab} />
           )}
         </View>
       )}

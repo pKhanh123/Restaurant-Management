@@ -13,6 +13,8 @@ function postingRaw(ledgerRows: unknown[] = []) {
     if (sql.includes('CashbookSetting')) return Promise.resolve([{ activatedAt }]);
     if (sql.includes('openingBalance, openingAt')) return Promise.resolve([{ openingBalance: 0, openingAt }]);
     if (sql.includes('SELECT id, type, isActive')) return Promise.resolve([{ id: 1, type: 'CASH', isActive: true }]);
+    if (sql.includes('FROM CashDrawerShift')) return Promise.resolve([]);
+    if (sql.includes('SELECT id, type FROM FinancialAccount')) return Promise.resolve([{ id: 1, type: 'CASH' }]);
     if (sql.includes('FROM CashVoucher')) return ledgerRead();
     return Promise.resolve([{ id: 1 }]);
   });
@@ -55,7 +57,9 @@ describe('cashbook chronological balance invariants', () => {
     }, { id: 7, role: 'ADMIN' });
 
     const sqlCalls = raw.mock.calls.map(([strings]) => strings.join(' '));
-    expect(sqlCalls).toHaveLength(4);
+    expect(sqlCalls).toHaveLength(5);
+    expect(sqlCalls.findIndex(sql => sql.includes('FinancialAccount'))).toBeLessThan(sqlCalls.findIndex(sql => sql.includes('FROM CashDrawerShift')));
+    expect(create.mock.calls[0][0].data.drawerShift).toBeUndefined();
     expect(sqlCalls.findIndex(sql => sql.includes('FinancialAccount'))).toBeLessThan(sqlCalls.findIndex(sql => sql.includes('FROM CashVoucher')));
     expect(ledgerRead).toHaveBeenCalledOnce();
     expect(create).toHaveBeenCalledOnce();

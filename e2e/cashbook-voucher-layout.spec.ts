@@ -42,7 +42,7 @@ for (const viewport of [{ width: 320, height: 560 }, { width: 393, height: 620 }
       if (route.request().method() !== 'GET') {
         writes.push(path);
         await route.fulfill({ status: 400, json: { error: { message: 'Unexpected write in layout test' } } });
-      } else await route.fulfill({ json: { data: path.endsWith('/settings') ? settings : path.endsWith('/cashbook') ? vouchers : [] } });
+      } else await route.fulfill({ json: { data: path.endsWith('/settings') ? settings : path.endsWith('/source') ? {orders:[],reservation:null,reason:'Phiếu thủ công, không có quan hệ với hóa đơn.'} : path.endsWith('/cashbook') ? vouchers : [] } });
     });
     await page.goto('/');
     const local = process.env.CASHBOOK_LAYOUT_ADMIN_PASSWORD;

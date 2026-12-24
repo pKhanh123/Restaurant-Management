@@ -47,6 +47,8 @@ describe('Order invoices read model API', () => {
       }
     });
     firstOrderId = first.id;
+    // PAID is an operational state, not monetary evidence by itself.
+    await prismaTest.orderPaymentTransaction.create({data:{orderId:first.id,status:'SUCCESS',amount:first.finalAmount,paymentMethod:'CASH',confirmedAt:first.paidAt}});
 
     await prismaTest.order.create({
       data: {

@@ -14,6 +14,7 @@ vi.mock('../../contexts/ThemeContext', () => ({ useTheme: () => ({ theme: { surf
 vi.mock('../../ui', () => ({ Button: ({ label, onPress, disabled, testID }: any) => React.createElement('Button', { label, onPress, disabled, testID }, label), EmptyState: ({ title, description }: any) => React.createElement('EmptyState', null, `${title} ${description}`), Field: ({ label, value, onChangeText }: any) => React.createElement('Field', { label, value, onChangeText }), InlineAlert: ({ message }: any) => React.createElement('InlineAlert', null, message), ScreenHeader: ({ title, actions }: any) => React.createElement('ScreenHeader', null, title, actions), Surface: ({ children }: any) => React.createElement('Surface', null, children) }));
 vi.mock('../../api/cashbook', () => ({
   activateCashbookApi: vi.fn(), cancelCashVoucherApi: vi.fn(), createCashbookAccountApi: vi.fn(), createCashFlowCategoryApi: vi.fn(), createCashVoucherApi: vi.fn(), downloadCashbookExportApi: vi.fn(),
+  fetchCashVoucherSourceApi: vi.fn(async () => ({orders:[],reservation:null,reason:null})),
   fetchCashbookApi: vi.fn(async () => response.current), fetchCashbookSettingsApi: vi.fn(async () => ({ activatedAt: '2026-10-01T00:00:00.000Z', activatedByUserId: 1, accounts: [], categories: [] }))
 }));
 import { CashbookScreen } from './CashbookScreen';

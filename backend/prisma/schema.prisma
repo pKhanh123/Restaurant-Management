@@ -329,6 +329,8 @@ enum ReservationDepositTransactionStatus {
 }
 
 model User {
+  drawerShiftsOpened CashDrawerShift[] @relation("DrawerShiftOpenedBy")
+  drawerShiftsClosed CashDrawerShift[] @relation("DrawerShiftClosedBy")
   id           Int      @id @default(autoincrement())
   username     String   @unique
   passwordHash String
@@ -1983,6 +1985,7 @@ model PurchaseReceiptLine {
 }
 
 model FinancialAccount {
+  drawerShifts CashDrawerShift[]
   id               Int                  @id @default(autoincrement())
   code             String               @unique @db.VarChar(40)
   name             String               @db.VarChar(120)
@@ -2081,6 +2084,8 @@ model CashbookSetting {
 }
 
 model CashVoucher {
+  drawerShiftId Int?
+  drawerShift CashDrawerShift? @relation(fields: [drawerShiftId], references: [id], onDelete: Restrict)
   id                      Int                   @id @default(autoincrement())
   code                    String                @unique @db.VarChar(40)
   direction               CashVoucherDirection
@@ -2122,6 +2127,7 @@ model CashVoucher {
   reversalOf            CashVoucher?     @relation("CashVoucherReversal", fields: [reversalOfId], references: [id], onDelete: Restrict)
   reversal              CashVoucher?     @relation("CashVoucherReversal")
 
+  @@index([drawerShiftId, occurredAt, id])
   @@unique([createdByUserId, clientRequestId])
   @@index([accountId, occurredAt, id])
   @@index([categoryId, occurredAt])
@@ -2215,4 +2221,39 @@ model PurchaseReturnLine {
   @@unique([purchaseReturnId, ingredientId])
   @@index([ingredientId])
   @@index([sourceReceiptLineId])
+}
+
+enum CashDrawerShiftStatus {
+  OPEN
+  CLOSED
+}
+
+// One physical drawer per CASH financial account. The nullable unique marker
+// enforces at most one OPEN record per account, without constraining history.
+model CashDrawerShift {
+  id              Int                  @id @default(autoincrement())
+  accountId       Int
+  openAccountId   Int?                 @unique
+  status          CashDrawerShiftStatus @default(OPEN)
+  openingFloat    BigInt
+  openedAt        DateTime             @db.DateTime(3)
+  openedById      Int
+  openRequestId   String               @db.VarChar(128)
+  closedAt        DateTime?            @db.DateTime(3)
+  closedById      Int?
+  closeRequestId  String?              @db.VarChar(128)
+  countedCash     BigInt?
+  closingReceipts BigInt?
+  closingPayments BigInt?
+  expectedAtClose BigInt?
+  varianceAtClose BigInt?
+  varianceReason  String?              @db.VarChar(500)
+
+  account  FinancialAccount @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  openedBy User             @relation("DrawerShiftOpenedBy", fields: [openedById], references: [id], onDelete: Restrict)
+  closedBy User?            @relation("DrawerShiftClosedBy", fields: [closedById], references: [id], onDelete: Restrict)
+  vouchers CashVoucher[]
+
+  @@unique([accountId, openedById, openRequestId])
+  @@index([accountId, openedAt, id])
 }

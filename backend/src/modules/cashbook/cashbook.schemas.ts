@@ -89,7 +89,7 @@ const activationSchema = z.object({
 }).strict();
 const partySchema = z.object({ name: z.string().trim().min(2).max(160), phone: z.string().trim().max(30).nullable().optional(), note: z.string().trim().max(500).nullable().optional() }).strict();
 const searchQuerySchema = z.object({ search: z.string().trim().max(160).default(''), page: z.coerce.number().int().positive().default(1), pageSize: z.coerce.number().int().min(1).max(100).default(25) }).strict();
-const routeIdSchema = z.coerce.number().int().positive();
+const routeIdSchema = z.coerce.number().int().positive().max(2_147_483_647);
 const keySchema = z.string().trim().min(8).max(128).regex(/^[A-Za-z0-9._:-]+$/);
 
 function parse<S extends z.ZodTypeAny>(schema: S, value: unknown, message: string): z.output<S> {

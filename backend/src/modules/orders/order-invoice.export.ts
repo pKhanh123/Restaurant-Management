@@ -2,7 +2,7 @@ import * as XLSX from 'xlsx';
 
 export const orderInvoiceExportHeaders = [
   'Mã hóa đơn', 'Thời gian', 'Loại đơn', 'Trạng thái', 'Thanh toán', 'Khách hàng',
-  'Tổng tiền hàng', 'Giảm giá', 'Sau giảm giá', 'VAT', 'Tổng thanh toán', 'Khách đã trả'
+  'Tổng tiền hàng', 'Giảm giá', 'Sau giảm giá', 'VAT', 'Tổng thanh toán', 'Thanh toán đã xác minh (gồm cọc áp dụng)'
 ];
 
 export type OrderInvoiceExportRow = {

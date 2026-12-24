@@ -63,6 +63,12 @@ export class CashbookSettingsService {
     const result = await prisma.$transaction(async tx => {
       const current = await tx.financialAccount.findUnique({ where: { id } });
       if (!current) throw ApiError.notFound('Không tìm thấy tài khoản quỹ.');
+      if (input.isActive === false && current.type === 'CASH') {
+        // Opening and posting have the same lock order: financial account, then active shift.
+        await tx.$queryRaw`SELECT id FROM FinancialAccount WHERE id = ${id} FOR UPDATE`;
+        const active = await tx.$queryRaw<Array<{ id: number }>>`SELECT id FROM CashDrawerShift WHERE openAccountId = ${id} FOR SHARE`;
+        if (active.length) throw ApiError.conflict('Hãy chốt phiên két đang mở trước khi ngừng tài khoản.');
+      }
       if (input.isActive === false && current.isDefault) {
         throw ApiError.conflict('Không thể ngừng tài khoản mặc định; hãy chuyển mặc định trước.');
       }

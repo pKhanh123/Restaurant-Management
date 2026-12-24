@@ -1,3 +1,4 @@
+import type { CashDrawerDetail, CashDrawerShift, CashPage, CashReconciliation, VoucherSource } from './cashTrace';
 import { getApiBaseUrl } from './config';
 import type { ApiErrorResponse } from './contracts';
 
@@ -45,6 +46,7 @@ export interface CashFlowCategoryCreateInput {
 }
 
 export interface CashVoucherDto {
+  drawerShiftId?: number | null;
   id: number; code: string; direction: CashbookDirection; status: CashbookStatus; occurredAt: string; amount: number;
   accountId: number; categoryId: number; paymentMethod: CashbookPaymentMethod | null; note: string | null;
   counterpartyName: string | null; updatedAt: string; sourceType: string; sourceTransactionId: number | null; sourceCode: string | null;
@@ -172,4 +174,23 @@ export async function downloadCashbookExportApi(token: string | null, filter: Ca
     throw new Error(payload?.error?.message || `Lỗi xuất sổ quỹ (${response.status})`);
   }
   return response.blob();
+}
+
+export async function fetchCashVoucherSourceApi(token: string | null, id: number): Promise<VoucherSource> {
+  return unwrap(await fetch(`${root()}/vouchers/${id}/source`, { headers: headers(token) }), 'Không tải được chứng từ nguồn');
+}
+export async function fetchCashReconciliationApi(token: string | null, date: string): Promise<CashReconciliation> {
+  return unwrap(await fetch(`${root()}/reconciliation?date=${encodeURIComponent(date)}`, { headers: headers(token) }), 'Không tải được kết quả đối soát');
+}
+export async function fetchCashShiftsApi(token: string | null, accountId: number, page = 1): Promise<CashPage<CashDrawerShift>> {
+  return unwrap(await fetch(`${root()}/drawer-shifts?accountId=${accountId}&page=${page}&pageSize=20`, { headers: headers(token) }), 'Không tải được danh sách phiên két');
+}
+export async function fetchCashShiftDetailApi(token: string | null, id: number, page = 1): Promise<CashDrawerDetail> {
+  return unwrap(await fetch(`${root()}/drawer-shifts/${id}?page=${page}&pageSize=25`, { headers: headers(token) }), 'Không tải được phiên két');
+}
+export async function openCashShiftApi(token: string | null, input: { accountId: number; openingFloat: number; requestId: string }): Promise<CashDrawerShift> {
+  return unwrap(await fetch(`${root()}/drawer-shifts`, { method: 'POST', headers: headers(token, true), body: JSON.stringify(input) }), 'Không thể mở phiên két');
+}
+export async function closeCashShiftApi(token: string | null, id: number, input: { countedCash: number; varianceReason?: string; requestId: string }): Promise<CashDrawerShift> {
+  return unwrap(await fetch(`${root()}/drawer-shifts/${id}/close`, { method: 'POST', headers: headers(token, true), body: JSON.stringify(input) }), 'Không thể chốt phiên két');
 }

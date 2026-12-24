@@ -475,6 +475,7 @@ export interface OrderInvoiceListItemDto {
 }
 
 export interface OrderInvoiceDetailDto extends OrderInvoiceListItemDto {
+  reconciliation?: import('./cashTrace').InvoiceReconciliation;
   deliveryFee: number;
   deliveryAddress: string | null;
   deliveryPartnerName: string | null;

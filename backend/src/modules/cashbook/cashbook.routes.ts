@@ -1,10 +1,14 @@
 import { Router } from 'express';
 import { authenticate } from '../../middlewares/authenticate';
 import { authorize } from '../../middlewares/authorize';
+import { cashDrawerRouter } from './cash-drawer.routes';
+import { salesReconciliationRouter } from './sales-reconciliation.routes';
 import { CashbookController } from './cashbook.controller';
 
 export const cashbookRouter = Router();
 cashbookRouter.use(authenticate, authorize('ADMIN', 'CASHIER'));
+cashbookRouter.use('/drawer-shifts', cashDrawerRouter);
+cashbookRouter.use(salesReconciliationRouter);
 cashbookRouter.get('/settings', CashbookController.settings);
 cashbookRouter.get('/counterparties', CashbookController.counterparties);
 cashbookRouter.get('/purchase-invoices', CashbookController.purchaseInvoices);

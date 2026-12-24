@@ -1,3 +1,7 @@
+import { DailyReconciliationPanel, VoucherSourcePanel } from './CashTracePanels';
+import { CashDrawerPanel } from './CashDrawerPanel';
+import { traceActions } from './CashTraceParts';
+import { useCashDocumentLinks } from '../../navigation/CashDocumentLinks';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { Download, Plus, RefreshCw, Settings2, X } from 'lucide-react-native';
@@ -8,7 +12,7 @@ import { radii, spacing, typography } from '../../theme';
 import { Button, EmptyState, Field, InlineAlert, ScreenHeader, Surface } from '../../ui';
 import {
   activateCashbookApi, cancelCashVoucherApi, createCashbookAccountApi, createCashFlowCategoryApi, createCashVoucherApi, downloadCashbookExportApi,
-  fetchCashbookApi, fetchCashbookCounterpartiesApi, fetchCashbookSettingsApi, type CashbookDirection, type CashbookFilter,
+  fetchCashVoucherDetailApi, fetchCashbookApi, fetchCashbookCounterpartiesApi, fetchCashbookSettingsApi, type CashbookDirection, type CashbookFilter,
   type CashbookListDto, type CashVoucherDto, type CashbookSettingsDto, type CashFlowCategoryCreateInput, type FinancialAccountCreateInput, type ManualCashVoucherInput
 } from '../../api/cashbook';
 import { getCashbookSummaryCards, getVoucherRelationshipLabel, getVoucherSourceTypeLabel, getVoucherStatusLabel, formatVnd } from './cashbookViewModel';
@@ -44,6 +48,18 @@ export const CashbookScreen: React.FC = () => {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [refreshIndex, setRefreshIndex] = useState(0);
+  const [section, setSection] = useState<'ledger'|'reconciliation'|'drawer'>('ledger');
+  const { target } = useCashDocumentLinks();
+  useEffect(() => {
+    if (!target) return;
+    setComposerOpen(false); setSettingsOpen(false); setSelected(null);
+    if (target.kind === 'shift') { setSection('drawer'); return; }
+    if (target.kind !== 'voucher') return;
+    let alive = true;
+    fetchCashVoucherDetailApi(token, target.id).then(v => { if (alive) setSelected(v); })
+      .catch(e => { if (alive) setError(e.message || 'Không mở được phiếu theo liên kết.'); });
+    return () => { alive = false; };
+  }, [target, token]);
 
   const reload = useCallback(async () => {
     setLoading(true);
@@ -115,8 +131,14 @@ export const CashbookScreen: React.FC = () => {
         <ScreenHeader title="Sổ quỹ" description="Theo dõi tiền thực thu, thực chi và số dư theo thời điểm."
           actions={compact ? undefined : headerActions} />
         {compact && headerActions}
+        <View style={traceActions}>
+          {([['ledger','Chứng từ'],['reconciliation','Đối soát theo ngày'],['drawer','Phiên két']] as const).map(([key,label]) =>
+            <Button key={key} label={label} variant={section === key ? 'primary' : 'secondary'} onPress={() => setSection(key)} />)}
+        </View>
 
         {error ? <InlineAlert message={error} /> : null}
+        {section === 'reconciliation' ? <DailyReconciliationPanel token={token} revision={cashbookRevision + refreshIndex} /> :
+          section === 'drawer' ? <CashDrawerPanel token={token} userId={user?.id} isAdmin={isAdmin} settings={settings} revision={cashbookRevision + refreshIndex} target={target} /> : <>
         {settings && !settings.activatedAt && <Surface level="base" style={styles.notice}>
           <Text style={[styles.noticeTitle, { color: theme.textPrimary }]}>Sổ quỹ chưa được kích hoạt</Text>
           <Text style={[styles.subtle, { color: theme.textSecondary }]}>Quản trị viên cần khai báo số dư đầu kỳ trước khi ghi nhận phiếu.</Text>
@@ -165,6 +187,7 @@ export const CashbookScreen: React.FC = () => {
             <Button label="Sau" variant="quiet" disabled={result.items.length < result.pageSize} onPress={() => setFilter(current => ({ ...current, page: (current.page ?? 1) + 1 }))} />
           </View>}
         </Surface>
+        </>}
       </ScrollView>
 
       <VoucherComposer visible={composerOpen} saving={saving} accounts={activeAccounts} categoriesFor={categoriesFor}
@@ -199,6 +222,7 @@ export const CashbookScreen: React.FC = () => {
             <DetailLine label="Danh mục" value={selected.category?.name ?? `Danh mục #${selected.categoryId}`} />
             <DetailLine label="Nghiệp vụ nguồn" value={getVoucherSourceTypeLabel(selected.sourceType)} />
             <DetailLine label="Chứng từ nguồn" value={selected.sourceCode ?? '—'} />
+            <VoucherSourcePanel key={selected.id} token={token} voucher={selected} />
             <DetailLine label="Số hóa đơn" value={selected.sourceInvoiceNumber ?? '—'} />
             {selected.sourceInvoiceDate ? <DetailLine label="Ngày hóa đơn" value={new Date(selected.sourceInvoiceDate).toLocaleDateString('vi-VN')} /> : null}
             <DetailLine label="Đối tượng" value={selected.counterpartyName ?? '—'} />

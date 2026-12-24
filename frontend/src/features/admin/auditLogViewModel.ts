@@ -15,6 +15,7 @@ const actionLabels: Readonly<Record<string, string>> = {
   CASHBOOK_ACTIVATED: 'Kích hoạt sổ quỹ', CASHBOOK_ACCOUNT_CREATED: 'Tạo tài khoản quỹ',
   CASHBOOK_CATEGORY_CREATED: 'Tạo nhóm thu chi', CASHBOOK_CATEGORY_UPDATED: 'Cập nhật nhóm thu chi',
   CASHBOOK_PARTY_CREATED: 'Tạo đối tượng thu chi', CASHBOOK_VOUCHER_CREATED: 'Lập phiếu thu chi',
+  CASHBOOK_DRAWER_OPENED: 'Mở phiên két tiền mặt', CASHBOOK_DRAWER_CLOSED: 'Chốt phiên két tiền mặt',
   CASHBOOK_VOUCHER_CANCELLED: 'Hủy phiếu thu chi',
   INVENTORY_CHECK_CREATED: 'Lập phiếu kiểm kho', INVENTORY_CHECK_UPDATED: 'Cập nhật phiếu kiểm kho',
   INVENTORY_CHECK_BALANCED: 'Cân bằng tồn kho', INVENTORY_CHECK_CANCELLED: 'Hủy phiếu kiểm kho',
@@ -73,7 +74,7 @@ const targetLabels: Readonly<Record<string, string>> = {
   Ingredient: 'Nguyên liệu', PurchaseReceipt: 'Phiếu nhập hàng', PurchaseReturn: 'Phiếu trả nhà cung cấp',
   InventoryCheck: 'Phiếu kiểm kho', InventoryWaste: 'Phiếu hủy nguyên liệu',
   Employee: 'Nhân viên', EmployeeAttendanceSession: 'Phiên chấm công', EmployeePayrollBatch: 'Bảng lương',
-  EmployeePayrollPayment: 'Khoản trả lương', FinancialAccount: 'Tài khoản quỹ', CashVoucher: 'Phiếu thu chi',
+  EmployeePayrollPayment: 'Khoản trả lương', FinancialAccount: 'Tài khoản quỹ', CashVoucher: 'Phiếu thu chi', CashDrawerShift: 'Phiên két tiền mặt',
   Supplier: 'Nhà cung cấp', Voucher: 'Mã ưu đãi', Customer: 'Khách hàng'
 };
 
@@ -121,7 +122,7 @@ const reasonActions = new Set([
   'ORDER_VOIDED', 'ORDER_PAY_LATER_AUTHORIZED', 'RESERVATION_ORDER_PAY_LATER_AUTHORIZED',
   'RESERVATION_ORDER_PREPAYMENT_REJECTED', 'RESERVATION_DEPOSIT_REJECTED',
   'RESERVATION_CANCELLED_BY_RESTAURANT', 'RESERVATION_CANCELLED_BY_CUSTOMER',
-  'INVENTORY_WASTE_CANCELLED', 'EMPLOYEE_ATTENDANCE_MANUAL_CREATED',
+  'CASHBOOK_DRAWER_CLOSED', 'INVENTORY_WASTE_CANCELLED', 'EMPLOYEE_ATTENDANCE_MANUAL_CREATED',
   'EMPLOYEE_ATTENDANCE_SESSION_UPDATED', 'EMPLOYEE_ATTENDANCE_ABSENCE_REVOKED'
 ]);
 

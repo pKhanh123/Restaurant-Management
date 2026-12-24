@@ -17,6 +17,7 @@ vi.mock('../cashbook/CashbookAccountChoice', () => ({ CashbookAccountChoice: () 
 vi.mock('./SalesReturnListScreen', () => ({ SalesReturnListScreen: () => null }));
 vi.mock('./DeliveryPartnersScreen', () => ({ DeliveryPartnersScreen: () => null }));
 vi.mock('../pos/receiptPdf', () => ({ createOrderInvoicePdfHtml: () => '' }));
+vi.mock('../../api/cashbook', () => ({}));
 vi.mock('../../lib/pdfExport', () => ({ exportHtmlAsPdf: vi.fn() }));
 
 const invoice = { id: 9, code: 'CRISPY-20261223-8680', createdAt: '2026-12-23T08:00:00.000Z', orderType: 'TAKE_AWAY',

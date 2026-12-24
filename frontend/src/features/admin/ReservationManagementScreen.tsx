@@ -1,3 +1,4 @@
+import { useCashDocumentLinks } from '../../navigation/CashDocumentLinks';
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { Check, RefreshCw, Search, X } from 'lucide-react-native';
@@ -22,6 +23,8 @@ type SelectedItem = { kind: 'reservation'; value: ReservationDto } | { kind: 'or
 type Action = 'confirm-deposit' | 'reject-deposit' | 'refund' | 'reschedule' | 'no-show' | 'check-in' | 'cancel' | 'confirm-order' | 'reject-order' | 'authorize-pay-later';
 const vnd = (value: number) => `${new Intl.NumberFormat('vi-VN').format(value)} đ`;
 const reservationLabels: Record<ReservationStatus, string> = { PENDING_DEPOSIT: 'Chờ cọc', CONFIRMED: 'Đã xác nhận', CHECKED_IN: 'Đã check-in', COMPLETED: 'Hoàn tất', CANCELLED: 'Đã hủy', NO_SHOW: 'Không đến' };
+const depositMovementLabels: Record<string,string> = {DEPOSIT:'Thu tiền cọc',REFUND:'Hoàn tiền cọc',PARTIAL_REFUND:'Hoàn một phần tiền cọc',FORFEIT:'Giữ lại tiền cọc',APPLY_TO_BILL:'Áp cọc vào hóa đơn (không thu thêm)'};
+const depositMovementStatus: Record<string,string> = {PENDING:'Chờ xác nhận',SUCCESS:'Thành công',REJECTED:'Đã từ chối'};
 const depositLabels: Record<DepositStatus, string> = { UNPAID: 'Chưa thanh toán', WAITING_CONFIRMATION: 'Chờ xác nhận cọc', PAID: 'Đã nhận cọc', REFUND_PENDING: 'Chờ hoàn', REFUNDED: 'Đã hoàn', FORFEITED: 'Đã khấu trừ', APPLIED_TO_BILL: 'Đã trừ hóa đơn' };
 
 export const ReservationManagementScreen: React.FC = () => {
@@ -63,6 +66,15 @@ export const ReservationManagementScreen: React.FC = () => {
     setAvailableTables(tables.filter(table => table.isActive !== false && table.status === 'AVAILABLE' && table.capacity >= selected.value.partySize));
   }, [action, selected, tables]);
 
+  const { target } = useCashDocumentLinks();
+  useEffect(() => {
+    if (target?.kind !== 'reservation') return;
+    let alive = true; setTab('reservations'); setSelected(null); setDetail(null); setAction(null); setActionError('');
+    fetchReservationDetailApi(token,target.id).then(value => {
+      if (alive) { setSelected({kind:'reservation',value}); setDetail(value); }
+    }).catch(e => { if (alive) setError(e.message || 'Không thể mở đặt bàn theo liên kết.'); });
+    return () => { alive = false; };
+  },[target,token]);
   const openReservation = async (reservation: ReservationDto) => {
     setSelected({ kind: 'reservation', value: reservation }); setDetail(null); setAction(null); setActionError('');
     try { setDetail(await fetchReservationDetailApi(token, reservation.id)); }
@@ -111,7 +123,7 @@ export const ReservationManagementScreen: React.FC = () => {
 
   const actionModal = <Modal transparent visible={!!action} animationType="fade" onRequestClose={() => !busy && setAction(null)}>
     <View style={styles.overlay}><ScrollView keyboardShouldPersistTaps="handled" style={[styles.actionModal, { backgroundColor: theme.surfaceRaised, borderColor: theme.borderSubtle }]} contentContainerStyle={styles.modalContent}>
-      <View style={styles.modalHeading}><Text style={[styles.modalTitle, { color: theme.textPrimary }]}>{action ? actionTitle[action] : ''}</Text><Pressable accessibilityLabel="Đóng" disabled={busy} onPress={() => setAction(null)}><AppIcon icon={X} color={theme.textSecondary} /></Pressable></View>
+      <View style={styles.modalHeading}><Text style={[styles.modalTitle, { color: theme.textPrimary }]}>{action ? actionTitle[action] : ''}</Text><Pressable accessibilityRole="button" accessibilityLabel="Đóng" disabled={busy} onPress={() => setAction(null)}><AppIcon icon={X} color={theme.textSecondary} /></Pressable></View>
       {!!actionError && <InlineAlert message={actionError} />}
       {needsReceipt && <><Field label="Số tiền (đ)" value={amount} keyboardType="numeric" onChangeText={setAmount} editable={!busy} /><Field label="Mã tham chiếu giao dịch" value={receipt} onChangeText={setReceipt} editable={!busy} placeholder="Mã ngân hàng / nội dung đối chiếu" /></>}
       {needsReceipt && <CashbookAccountChoice token={token} paymentMethod="BANK_TRANSFER" value={financialAccountId} onChange={setFinancialAccountId} />}
@@ -124,14 +136,14 @@ export const ReservationManagementScreen: React.FC = () => {
 
   const detailModal = <Modal transparent visible={!!selected && !action} animationType="fade" onRequestClose={() => { setSelected(null); setDetail(null); }}>
     <View style={styles.overlay}><ScrollView style={[styles.detailModal, { backgroundColor: theme.surfaceRaised, borderColor: theme.borderSubtle }]} contentContainerStyle={styles.modalContent}>
-      <View style={styles.modalHeading}><Text style={[styles.modalTitle, { color: theme.textPrimary }]}>{selected?.kind === 'order' ? selected.value.code : selected?.value.code || 'Chi tiết đặt bàn'}</Text><Pressable accessibilityLabel="Đóng" onPress={() => { setSelected(null); setDetail(null); }}><AppIcon icon={X} color={theme.textSecondary} /></Pressable></View>
+      <View style={styles.modalHeading}><Text style={[styles.modalTitle, { color: theme.textPrimary }]}>{selected?.kind === 'order' ? selected.value.code : selected?.value.code || 'Chi tiết đặt bàn'}</Text><Pressable accessibilityRole="button" accessibilityLabel="Đóng" onPress={() => { setSelected(null); setDetail(null); }}><AppIcon icon={X} color={theme.textSecondary} /></Pressable></View>
       {!selected ? null : selected.kind === 'order' ? <>
         <View style={[styles.factPanel, { backgroundColor: theme.surfaceSunken }]}><Fact label="Khách" value={selected.value.customer?.name || selected.value.reservation?.contactName || 'Khách đặt bàn'} /><Fact label="Điện thoại" value={selected.value.customer?.phone || selected.value.reservation?.contactPhone || '—'} /><Fact label="Bàn" value={selected.value.tableNumber ? `Bàn ${selected.value.tableNumber}` : 'Chưa gán'} /><Fact label="Cần xác nhận" value={vnd(selected.value.paymentDeclaration?.amount || 0)} /><Fact label="Mã order" value={selected.value.code} /></View>
         <View style={styles.modalActions}><Button variant="danger" label="Từ chối" onPress={() => startAction('reject-order')} />{selected.value.paymentStatus === 'WAITING_CONFIRMATION' && selected.value.paymentDeclaration && <Button variant="primary" icon={Check} label="Xác nhận tiền" onPress={() => startAction('confirm-order', selected.value.paymentDeclaration!.amount)} />}{user?.role === 'ADMIN' && <Button variant="secondary" label="Duyệt trả sau" onPress={() => startAction('authorize-pay-later')} />}</View>
       </> : <>
         {detail ? <View style={[styles.factPanel, { backgroundColor: theme.surfaceSunken }]}>
           <Fact label="Khách" value={selected.value.contactName} /><Fact label="Điện thoại" value={selected.value.contactPhone} /><Fact label="Số khách" value={`${selected.value.partySize} người`} /><Fact label="Ngày giờ" value={new Date(selected.value.scheduledAt).toLocaleString('vi-VN')} /><Fact label="Trạng thái" value={reservationLabels[selected.value.status]} /><Fact label="Tiền cọc" value={`${vnd(selected.value.depositAmount)} · ${depositLabels[selected.value.depositStatus]}`} /><Fact label="Bàn" value={selected.value.table?.displayName || selected.value.table?.tableNumber ? `Bàn ${selected.value.table?.displayName || selected.value.table?.tableNumber}` : 'Chưa gán'} />
-          {Array.isArray(detail.transactions) && <View style={styles.history}><Text style={[styles.fieldLabel, { color: theme.textPrimary }]}>Lịch sử giao dịch cọc</Text>{detail.transactions.map((transaction: any) => <Text key={transaction.id} style={{ color: theme.textSecondary }}>{transaction.type} · {transaction.status} · {vnd(transaction.amount)}{transaction.reason ? ` · ${transaction.reason}` : ''}</Text>)}</View>}
+          {Array.isArray(detail.transactions) && <View style={styles.history}><Text style={[styles.fieldLabel, { color: theme.textPrimary }]}>Lịch sử giao dịch cọc</Text>{detail.transactions.map((transaction: any) => <Text key={transaction.id} style={{ color: theme.textSecondary }}>{depositMovementLabels[transaction.type] || 'Giao dịch cọc'} · {depositMovementStatus[transaction.status] || 'Chưa rõ trạng thái'} · {vnd(transaction.amount)}{transaction.reason ? ` · ${transaction.reason}` : ''}</Text>)}</View>}
         </View> : <ActivityIndicator color={theme.primary} />}
         {selected.value.depositStatus === 'WAITING_CONFIRMATION' && <View style={styles.modalActions}><Button variant="danger" label="Từ chối cọc" onPress={() => startAction('reject-deposit')} /><Button variant="primary" label="Xác nhận cọc" onPress={() => startAction('confirm-deposit', selected.value.depositAmount)} /></View>}
         {selected.value.depositStatus === 'PAID' && ['CONFIRMED', 'CHECKED_IN', 'CANCELLED', 'NO_SHOW'].includes(selected.value.status) && <Button variant="secondary" label="Ghi nhận hoàn cọc" onPress={() => startAction('refund', selected.value.depositAmount)} />}

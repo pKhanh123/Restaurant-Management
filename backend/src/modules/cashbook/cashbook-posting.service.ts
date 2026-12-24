@@ -119,6 +119,16 @@ async function assertSameReplay(tx: Prisma.TransactionClient, existing: CashVouc
   return existing;
 }
 
+// The caller must already hold the account row lock. Use a current read even under
+// REPEATABLE READ: a long-running order may have an older snapshot than the drawer.
+// Backdated cash outside the open shift is left unassigned; no retroactive attribution.
+async function cashShiftForPosting(tx: Prisma.TransactionClient, accountId: number, type: FinancialAccountType, occurredAt: Date) {
+  if (type !== 'CASH') return undefined;
+  const [shift] = await tx.$queryRaw<Array<{ id: number }>>`
+    SELECT id FROM CashDrawerShift WHERE openAccountId = ${accountId} AND openedAt <= ${occurredAt} FOR SHARE`;
+  return shift ? { connect: { id: shift.id } } : undefined;
+}
+
 export class CashbookPostingService {
   static async post(tx: Prisma.TransactionClient, input: CashbookPostingInput, actor: CashbookPostingActor): Promise<CashVoucher | null> {
     const stableKey = runDomainValidation(() => sourceKey(input, actor));
@@ -186,6 +196,7 @@ export class CashbookPostingService {
       amount,
       occurredAt,
       account: { connect: { id: account.id } },
+      drawerShift: await cashShiftForPosting(tx, account.id, account.type, occurredAt),
       category: { connect: { id: category.id } },
       createdBy: { connect: { id: actor.id } },
       sourceType: input.sourceType,
@@ -251,7 +262,7 @@ export class CashbookPostingService {
     if (original.sourceType === CashVoucherSourceType.MANUAL && actor.role !== 'ADMIN') {
       throw ApiError.forbidden('Chỉ quản trị viên được hủy phiếu thủ công.');
     }
-    await tx.$queryRaw`SELECT id FROM FinancialAccount WHERE id = ${original.accountId} FOR UPDATE`;
+    const [account] = await tx.$queryRaw<Array<{ id: number; type: FinancialAccountType }>>`SELECT id, type FROM FinancialAccount WHERE id = ${original.accountId} FOR UPDATE`;
     const alreadyReversed = await tx.cashVoucher.findUnique({ where: { reversalOfId: original.id } });
     if (alreadyReversed) throw ApiError.conflict('Phiếu đã được đảo trước đó.', 'CASHBOOK_REVERSAL_ALREADY_EXISTS');
     const reversalKey = `REVERSAL:${original.id}`;
@@ -267,6 +278,7 @@ export class CashbookPostingService {
         amount: original.amount,
         occurredAt: now,
         account: { connect: { id: original.accountId } },
+        drawerShift: await cashShiftForPosting(tx, original.accountId, account.type, now),
         category: { connect: { code: original.direction === CashVoucherDirection.RECEIPT ? 'REVERSAL_PAYMENT' : 'REVERSAL_RECEIPT' } },
         createdBy: { connect: { id: actor.id } },
         sourceType: CashVoucherSourceType.REVERSAL,
