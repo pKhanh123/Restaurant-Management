@@ -1,3 +1,4 @@
+import { extendedTarget } from './fixtures/extended-target';
 import { expect, test, type Page } from '@playwright/test';
 
 async function login(page: Page, role: 'cashier' | 'kitchen') {
@@ -11,7 +12,7 @@ async function noHorizontalOverflow(page: Page) {
 }
 
 test('Layout A keeps cart access and KDS lanes reachable across viewport widths', async ({ browser, baseURL }, testInfo) => {
-  test.skip(process.env.PLAYWRIGHT_UI_A_TEST !== '1' || new URL(baseURL!).origin !== 'http://127.0.0.1:4017',
+  test.skip(!extendedTarget(baseURL) && (process.env.PLAYWRIGHT_UI_A_TEST !== '1' || new URL(baseURL!).origin !== 'http://127.0.0.1:4017'),
     'Requires the isolated Layout A browser sandbox');
   test.setTimeout(110_000);
   const compact = testInfo.project.name === 'Mobile Layout';

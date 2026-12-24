@@ -1,3 +1,4 @@
+import { extendedTarget } from './fixtures/extended-target';
 import { randomUUID } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
 import { expect, test, type Page } from '@playwright/test';
@@ -12,16 +13,17 @@ async function signIn(page: Page, role: 'cashier' | 'kitchen' | 'admin') {
 }
 
 function isIntegrationTitle() {
-  return process.env.PLAYWRIGHT_INTEGRATION_TEST === '1'
+  return process.env.PLAYWRIGHT_COVERAGE === 'extended' || process.env.PLAYWRIGHT_INTEGRATION_TEST === '1'
     ? 'C01/C02: cancel two portions, transfer cashier and kitchen shifts, settle and serve remaining three'
     : 'POS cancels only part of a line, updates the live KDS, and records the amount cancelled in the report';
 }
 test(isIntegrationTitle(), async ({ browser, request, baseURL }, testInfo) => {
-  const isIntegration = process.env.PLAYWRIGHT_INTEGRATION_TEST === '1';
+  const extended = extendedTarget(baseURL);
+  const isIntegration = Boolean(extended) || process.env.PLAYWRIGHT_INTEGRATION_TEST === '1';
   test.skip(!isIntegration && process.env.PLAYWRIGHT_PARTIAL_CANCEL_TEST !== '1', 'Requires a seeded isolated test server');
   test.setTimeout(60_000);
-  const dbUrl = new URL(process.env.DATABASE_URL!);
-  if (dbUrl.protocol !== 'mysql:' || dbUrl.hostname !== '127.0.0.1' || dbUrl.pathname !== (process.env.PLAYWRIGHT_UI_A_TEST === '1' ? '/crispy_bite_dot_ui_a_browser_test' : isIntegration ? '/crispy_bite_dot_integration_browser_test' : '/crispy_bite_dot_e2e_test')) {
+  const dbUrl = extended?.db ?? new URL(process.env.DATABASE_URL!);
+  if (!extended && (dbUrl.protocol !== 'mysql:' || dbUrl.hostname !== '127.0.0.1' || dbUrl.pathname !== (process.env.PLAYWRIGHT_UI_A_TEST === '1' ? '/crispy_bite_dot_ui_a_browser_test' : isIntegration ? '/crispy_bite_dot_integration_browser_test' : '/crispy_bite_dot_e2e_test'))) {
     throw new Error('Refusing to create fixtures outside the dedicated local E2E schema');
   }
   const db = new PrismaClient({ datasources: { db: { url: dbUrl.href } } });

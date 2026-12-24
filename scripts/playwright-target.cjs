@@ -71,4 +71,33 @@ function resolvePlaywrightTarget(env) {
   };
 }
 
-module.exports = { resolvePlaywrightTarget };
+const LEGACY_FIXTURE_FLAGS = [
+  'PLAYWRIGHT_ORDER_FSM_TEST', 'PLAYWRIGHT_PARTIAL_CANCEL_TEST', 'PLAYWRIGHT_INTEGRATION_TEST',
+  'PLAYWRIGHT_REPORTS_CLEAN_TEST', 'PLAYWRIGHT_UI_SYNC_TEST', 'PLAYWRIGHT_UI_A_TEST',
+  'PLAYWRIGHT_FORECAST_DEMO_TEST'
+];
+
+function resolvePlaywrightCoverage(env) {
+  const mode = env.PLAYWRIGHT_COVERAGE ??
+    (LEGACY_FIXTURE_FLAGS.some(flag => env[flag] === '1') ? 'legacy' : 'standard');
+  if (!['standard', 'extended', 'legacy'].includes(mode)) fail('unknown PLAYWRIGHT_COVERAGE.');
+  return mode;
+}
+
+function resolveExtendedPlaywrightTarget(env) {
+  if (resolvePlaywrightCoverage(env) !== 'extended') fail('the extended fixture must be selected explicitly.');
+  const target = resolvePlaywrightTarget(env);
+  const db = new URL(target.webServer.env.DATABASE_URL);
+  const forecast = parseURL(env.FORECAST_DEMO_DATABASE_URL, 'FORECAST_DEMO_DATABASE_URL');
+  if (db.pathname !== '/crispy_bite_browser_extended_test' ||
+      forecast.protocol !== 'mysql:' || forecast.hostname !== db.hostname || forecast.port !== db.port ||
+      !forecast.username || forecast.pathname !== '/crispy_bite_forecast_demo' || forecast.search || forecast.hash) {
+    fail('extended coverage requires its dedicated *_test database and separate synthetic forecast schema on the same isolated MySQL instance.');
+  }
+  return { ...target, db, forecast, webServer: {
+    ...target.webServer,
+    env: { ...target.webServer.env, FORECAST_DEMO_DATABASE_URL: forecast.href }
+  } };
+}
+
+module.exports = { resolvePlaywrightTarget, resolvePlaywrightCoverage, resolveExtendedPlaywrightTarget };

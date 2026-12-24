@@ -184,6 +184,27 @@ npm run build && \
   PLAYWRIGHT_BASE_URL=http://127.0.0.1:51964 DATABASE_URL="$TEST_DATABASE_URL" npm run test:e2e
 ```
 
+
+Playwright trong CI chia thành hai lượt trên **hai instance MySQL tạm độc lập**: `standard` chạy bộ thường, `extended` chạy sáu kịch bản trên cả hai kích thước (12 ca): trạng thái đơn, hủy một phần và giao ca, tải báo cáo/Nhật ký, đồng bộ bàn-bếp, Layout A và dự báo mô phỏng. Kịch bản báo cáo tự tạo chứng từ thử; kịch bản dự báo đọc schema mô phỏng riêng, không trộn vào dữ liệu đơn hàng. Các biến opt-in cũ dùng cho kiểm thử nội bộ vẫn được hỗ trợ.
+
+Muốn chạy lượt mở rộng local, chuẩn bị `crispy_bite_browser_extended_test` với migration và seed mẫu chuẩn; trên **cùng instance MySQL thử nghiệm**, chuẩn bị schema **riêng** `crispy_bite_forecast_demo` với migration và fixture `seed-forecast-demo.js` (seed vào schema trống, không dùng seed menu chuẩn ở schema này). Đặt `TEST_DATABASE_URL` trỏ schema mở rộng, `FORECAST_DEMO_DATABASE_URL` trỏ schema mô phỏng, rồi chạy:
+
+```bash
+PLAYWRIGHT_COVERAGE=extended PLAYWRIGHT_BASE_URL=http://127.0.0.1:51964 \
+  DATABASE_URL="$TEST_DATABASE_URL" npm run test:e2e
+```
+
+Từ PowerShell, với hai URL thử nghiệm đã cấu hình trong shell:
+
+```powershell
+$env:PLAYWRIGHT_COVERAGE = 'extended'
+$env:PLAYWRIGHT_BASE_URL = 'http://127.0.0.1:51964'
+$env:DATABASE_URL = $env:TEST_DATABASE_URL
+npm run test:e2e
+```
+
+Lượt mở rộng xác nhận đúng schema, cổng và dữ liệu fixture trước khi mở browser; thiếu hoặc trỏ nhầm sẽ báo lỗi, không lặng lẽ bỏ qua.
+
 `.github/workflows/ci.yml` chạy typecheck, lint, unit/integration và Playwright trên database CI riêng khi push hoặc mở PR. Playwright lưu screenshot/trace khi thất bại; workflow tải bằng chứng lỗi lên GitHub Actions. Mỗi PR dùng [.github/pull_request_template.md](.github/pull_request_template.md) để người duyệt xem mục tiêu, test, diff và rủi ro. Chỉ coi CI là đã xác nhận sau khi workflow trên GitHub chạy xanh; việc bắt buộc phê duyệt PR và chặn force push cần [cấu hình ruleset cho nhánh trên GitHub](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets).
 
 ## 11. Tái lập đánh giá dự báo trên dữ liệu ngoài

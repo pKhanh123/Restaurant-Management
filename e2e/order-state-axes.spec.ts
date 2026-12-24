@@ -1,3 +1,4 @@
+import { extendedTarget } from './fixtures/extended-target';
 import { randomUUID } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
 import { expect, test, type Page } from '@playwright/test';
@@ -11,10 +12,11 @@ async function login(page: Page, role: 'cashier' | 'kitchen' | 'admin') {
 }
 function auth(token: string) { return { Authorization: `Bearer ${token}` }; }
 test('default prepay and manager-approved pay later preserve separate payment and service states', async ({ browser, request, baseURL }, testInfo) => {
-  test.skip(process.env.PLAYWRIGHT_ORDER_FSM_TEST !== '1', 'Requires isolated order-state E2E DB');
+  const extended = extendedTarget(baseURL);
+  test.skip(!extended && process.env.PLAYWRIGHT_ORDER_FSM_TEST !== '1', 'Requires isolated order-state E2E DB');
   test.setTimeout(90_000);
-  const dbUrl = new URL(process.env.DATABASE_URL!);
-  if (dbUrl.protocol !== 'mysql:' || dbUrl.hostname !== '127.0.0.1' || dbUrl.pathname !== (process.env.PLAYWRIGHT_UI_A_TEST === '1' ? '/crispy_bite_dot_ui_a_browser_test' : process.env.PLAYWRIGHT_INTEGRATION_TEST === '1' ? '/crispy_bite_dot_integration_browser_test' : '/crispy_bite_dot_fsm_browser_test')) {
+  const dbUrl = extended?.db ?? new URL(process.env.DATABASE_URL!);
+  if (!extended && (dbUrl.protocol !== 'mysql:' || dbUrl.hostname !== '127.0.0.1' || dbUrl.pathname !== (process.env.PLAYWRIGHT_UI_A_TEST === '1' ? '/crispy_bite_dot_ui_a_browser_test' : process.env.PLAYWRIGHT_INTEGRATION_TEST === '1' ? '/crispy_bite_dot_integration_browser_test' : '/crispy_bite_dot_fsm_browser_test'))) {
     throw new Error('Refusing fixtures outside the dedicated FSM browser database');
   }
   const db = new PrismaClient({ datasources: { db: { url: dbUrl.href } } });

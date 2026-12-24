@@ -1,7 +1,8 @@
+import { extendedTarget } from './fixtures/extended-target';
 import { expect, test } from '@playwright/test';
 
 test('Admin sees all seven synthetic forecast days; employee roles cannot retrieve them', async ({ page, request, baseURL }) => {
-  test.skip(process.env.PLAYWRIGHT_FORECAST_DEMO_TEST !== '1', 'Requires isolated, explicitly seeded forecast demo data');
+  test.skip(!extendedTarget(baseURL) && process.env.PLAYWRIGHT_FORECAST_DEMO_TEST !== '1', 'Requires isolated, explicitly seeded forecast demo data');
   const origin = new URL(baseURL!).origin;
   await page.addInitScript(url => {
     if (window.location.origin === url) window.localStorage.setItem('@crispy_bite_custom_server_host', url);

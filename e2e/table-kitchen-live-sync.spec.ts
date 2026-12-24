@@ -1,3 +1,4 @@
+import { extendedTarget } from './fixtures/extended-target';
 import { randomUUID } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
 import { expect, test, type Page } from '@playwright/test';
@@ -12,11 +13,12 @@ async function signIn(page: Page, role: 'cashier' | 'kitchen') {
 }
 
 test('a cashier watching a table and the kitchen see the same dish and changes without manual refresh', async ({ browser, request, baseURL }, testInfo) => {
-  test.skip(process.env.PLAYWRIGHT_UI_SYNC_TEST !== '1' || new URL(baseURL!).origin !== 'http://127.0.0.1:4019',
+  const extended = extendedTarget(baseURL);
+  test.skip(!extended && (process.env.PLAYWRIGHT_UI_SYNC_TEST !== '1' || new URL(baseURL!).origin !== 'http://127.0.0.1:4019'),
     'Explicit isolated order sync Playwright server required');
   test.setTimeout(90000);
-  const url = new URL(process.env.DATABASE_URL!);
-  if (url.hostname !== '127.0.0.1' || url.protocol !== 'mysql:' || url.pathname !== '/crispy_bite_dot_ui_a_browser_test')
+  const url = extended?.db ?? new URL(process.env.DATABASE_URL!);
+  if (!extended && (url.hostname !== '127.0.0.1' || url.protocol !== 'mysql:' || url.pathname !== '/crispy_bite_dot_ui_a_browser_test'))
     throw Error('Wrong fixture database');
   const db = new PrismaClient({ datasources: { db: { url: url.href } } });
   const contexts = await Promise.all(Array.from({ length: 2 }, () =>

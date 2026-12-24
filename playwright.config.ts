@@ -1,10 +1,19 @@
 import { defineConfig, devices } from '@playwright/test';
-import { resolvePlaywrightTarget } from './scripts/playwright-target.cjs';
+import {
+  resolveExtendedPlaywrightTarget, resolvePlaywrightCoverage, resolvePlaywrightTarget
+} from './scripts/playwright-target.cjs';
 
-const { baseURL, storageState, webServer } = resolvePlaywrightTarget(process.env);
+const coverage = resolvePlaywrightCoverage(process.env);
+const extendedSpecs = /(?:^|[\\/])(?:order-state-axes|pos-partial-cancel|reports-audit-browser|table-kitchen-live-sync|ui-layout-a|weekly-forecast)\.spec\.ts$/;
+const { baseURL, storageState, webServer } = coverage === 'extended'
+  ? resolveExtendedPlaywrightTarget(process.env) : resolvePlaywrightTarget(process.env);
 
 export default defineConfig({
   testDir: './e2e',
+  ...(coverage === 'extended' ? {
+    testMatch: extendedSpecs,
+    globalSetup: './scripts/playwright-extended-preflight.cjs'
+  } : coverage === 'standard' ? { testIgnore: extendedSpecs } : {}),
   timeout: 30000,
   expect: {
     timeout: 8000

@@ -55,3 +55,33 @@ test('the GitHub Actions isolated service keeps its current localhost defaults',
   assert.equal(actual.webServer.reuseExistingServer, false);
   assert.equal(actual.webServer.env.DATABASE_URL, ciDb);
 });
+
+const { resolvePlaywrightCoverage, resolveExtendedPlaywrightTarget } = require('./playwright-target.cjs');
+
+test('the standard and extended profiles are explicit without removing legacy opt-ins', () => {
+  assert.equal(resolvePlaywrightCoverage({}), 'standard');
+  assert.equal(resolvePlaywrightCoverage({ PLAYWRIGHT_UI_A_TEST: '1' }), 'legacy');
+  assert.equal(resolvePlaywrightCoverage({ PLAYWRIGHT_COVERAGE: 'extended' }), 'extended');
+  assert.throws(() => resolvePlaywrightCoverage({ PLAYWRIGHT_COVERAGE: 'unknown' }), /unknown PLAYWRIGHT_COVERAGE/);
+});
+
+test('extended mode requires its exact independent browser and synthetic schemas', () => {
+  const env = {
+    ...local,
+    PLAYWRIGHT_COVERAGE: 'extended',
+    DATABASE_URL: 'mysql://fixture:fixture-only@127.0.0.1:51963/crispy_bite_browser_extended_test',
+    FORECAST_DEMO_DATABASE_URL: 'mysql://fixture:fixture-only@127.0.0.1:51963/crispy_bite_forecast_demo'
+  };
+  const { db, forecast, webServer } = resolveExtendedPlaywrightTarget(env);
+  assert.notEqual(db.pathname, forecast.pathname);
+  assert.equal(webServer.env.FORECAST_DEMO_DATABASE_URL, env.FORECAST_DEMO_DATABASE_URL);
+  for (const rejected of [
+    { ...env, DATABASE_URL: local.DATABASE_URL },
+    { ...env, FORECAST_DEMO_DATABASE_URL: '' },
+    { ...env, FORECAST_DEMO_DATABASE_URL: env.DATABASE_URL },
+    { ...env, FORECAST_DEMO_DATABASE_URL: env.FORECAST_DEMO_DATABASE_URL.replace('51963', '3307') },
+    { ...env, FORECAST_DEMO_DATABASE_URL: env.FORECAST_DEMO_DATABASE_URL + '?socket=/tmp/qa.sock' }
+  ]) {
+    assert.throws(() => resolveExtendedPlaywrightTarget(rejected), /FORECAST_DEMO_DATABASE_URL|extended coverage requires/);
+  }
+});

@@ -75,12 +75,16 @@ jobs:
   browser-e2e:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        coverage: [standard, extended]
     services:
       mysql:
         image: mysql:8.4
         env:
           MYSQL_ROOT_PASSWORD: ci_root_password
-          MYSQL_DATABASE: crispy_bite_test
+          MYSQL_DATABASE: ${{ matrix.coverage == 'extended' && 'crispy_bite_browser_extended_test' || 'crispy_bite_test' }}
           MYSQL_USER: crispy_bite
           MYSQL_PASSWORD: ci_test_password
         ports:
@@ -91,8 +95,10 @@ jobs:
           --health-timeout=5s
           --health-retries=20
     env:
-      DATABASE_URL: mysql://crispy_bite:ci_test_password@127.0.0.1:3306/crispy_bite_test
-      TEST_DATABASE_URL: mysql://crispy_bite:ci_test_password@127.0.0.1:3306/crispy_bite_test
+      DATABASE_URL: mysql://crispy_bite:ci_test_password@127.0.0.1:3306/${{ matrix.coverage == 'extended' && 'crispy_bite_browser_extended_test' || 'crispy_bite_test' }}
+      TEST_DATABASE_URL: mysql://crispy_bite:ci_test_password@127.0.0.1:3306/${{ matrix.coverage == 'extended' && 'crispy_bite_browser_extended_test' || 'crispy_bite_test' }}
+      PLAYWRIGHT_COVERAGE: ${{ matrix.coverage }}
+      FORECAST_DEMO_DATABASE_URL: ${{ matrix.coverage == 'extended' && 'mysql://forecast_reader:ci_forecast_reader@127.0.0.1:3306/crispy_bite_forecast_demo' || '' }}
       JWT_SECRET: ci-only-jwt-secret-at-least-thirty-two-characters
       ATTENDANCE_RATE_LIMIT_HMAC_SECRET: ci-only-attendance-hmac-secret-at-least-thirty-two-characters
       EXPO_PUBLIC_API_URL: http://localhost:4000
@@ -128,11 +134,29 @@ jobs:
           npm run build:backend
           node backend/dist/prisma/seed.js
 
+      - name: Prepare separate synthetic forecast fixture
+        if: matrix.coverage == 'extended'
+        env:
+          MYSQL_SERVICE_ID: ${{ job.services.mysql.id }}
+          FORECAST_WRITER_DATABASE_URL: mysql://forecast_writer:ci_forecast_writer@127.0.0.1:3306/crispy_bite_forecast_demo
+        run: |
+          docker exec --env MYSQL_PWD=ci_root_password "$MYSQL_SERVICE_ID" mysql --user=root --execute "
+            CREATE DATABASE crispy_bite_forecast_demo CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+            CREATE USER 'forecast_writer'@'%' IDENTIFIED BY 'ci_forecast_writer';
+            CREATE USER 'forecast_reader'@'%' IDENTIFIED BY 'ci_forecast_reader';
+            GRANT ALL ON crispy_bite_forecast_demo.* TO 'forecast_writer'@'%';
+            GRANT SELECT ON crispy_bite_forecast_demo.* TO 'forecast_reader'@'%';"
+          DATABASE_URL="$FORECAST_WRITER_DATABASE_URL" npx prisma migrate deploy --schema backend/prisma/schema.prisma
+          DATABASE_URL="$FORECAST_WRITER_DATABASE_URL" node backend/dist/src/scripts/seed-forecast-demo.js
+
       - name: Build web app
         run: npm run build:frontend
 
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
+
+      - name: Check Playwright target rules
+        run: node --test scripts/playwright-target.test.cjs
 
       - name: Run Playwright
         env:
@@ -143,7 +167,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-evidence
+          name: playwright-evidence-${{ matrix.coverage }}
           path: |
             test-results/
             playwright-report/
