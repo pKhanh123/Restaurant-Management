@@ -1,7 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
+import { resolvePlaywrightTarget } from './scripts/playwright-target.cjs';
 
-const baseURL = process.env.PLAYWRIGHT_BASE_URL ?? 'http://localhost:4000';
-const healthURL = new URL('/health', baseURL).href;
+const { baseURL, storageState, webServer } = resolvePlaywrightTarget(process.env);
 
 export default defineConfig({
   testDir: './e2e',
@@ -15,6 +15,7 @@ export default defineConfig({
   reporter: 'list',
   use: {
     baseURL,
+    storageState,
     channel: process.env.PLAYWRIGHT_CHANNEL === 'chrome' ? 'chrome' : undefined,
     screenshot: 'only-on-failure',
     trace: 'retain-on-failure'
@@ -34,10 +35,5 @@ export default defineConfig({
       }
     }
   ],
-  webServer: {
-    command: 'node backend/dist/src/server.js',
-    url: healthURL,
-    reuseExistingServer: !process.env.CI && !process.env.PLAYWRIGHT_BASE_URL,
-    timeout: 25000
-  }
+  webServer
 });

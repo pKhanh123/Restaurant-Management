@@ -94,7 +94,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1024, height: 768 
 
     // Use a separate staff session. Wait for an authenticated, successful KDS
     // refresh so a missing ticket cannot pass just because the board is loading.
-    const beforePayment = await browser.newPage({ baseURL, viewport });
+    const beforePayment = await browser.newPage({ baseURL, storageState: testInfo.project.use.storageState, viewport });
     try {
       const loaded = beforePayment.waitForResponse(response => {
         const url = new URL(response.url());

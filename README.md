@@ -131,7 +131,7 @@ npm run doctor
 npm run lint
 
 # 5. Chay kiem thu E2E Playwright tren ca Desktop va Mobile Viewport
-npm run test:e2e
+# Can server va database cach ly; xem vi du E2E o muc 10.
 
 # 6. Kiem tra chat luong tong hop truoc khi release
 npm run check:all
@@ -177,12 +177,11 @@ git diff --stat
 git status --short
 ```
 
-E2E thay đổi dữ liệu, chỉ chạy trên `crispy_bite_test` đã migrate. Ví dụ trong Dev Container (shell Bash):
+E2E thay đổi dữ liệu, chỉ chạy trên một instance MySQL **riêng**, bind loopback, với schema Crispy Bite kết thúc bằng `_test` đã migrate và có sẵn dữ liệu mẫu dùng một lần. Không dùng lại API ở cổng 4000, web ở cổng 8081, hoặc MySQL đang phục vụ ứng dụng ở cổng 3306/3307. Playwright tự bật API thử nghiệm và từ chối cổng đã có máy chủ. Ví dụ Bash sau khi đã cấu hình biến `TEST_DATABASE_URL` cho instance MySQL thử nghiệm cổng 51963:
 
 ```bash
-npm run build
-DATABASE_URL="$TEST_DATABASE_URL" node backend/dist/prisma/seed.js
-NODE_ENV=production DATABASE_URL="$TEST_DATABASE_URL" npm run test:e2e
+npm run build && \
+  PLAYWRIGHT_BASE_URL=http://127.0.0.1:51964 DATABASE_URL="$TEST_DATABASE_URL" npm run test:e2e
 ```
 
 `.github/workflows/ci.yml` chạy typecheck, lint, unit/integration và Playwright trên database CI riêng khi push hoặc mở PR. Playwright lưu screenshot/trace khi thất bại; workflow tải bằng chứng lỗi lên GitHub Actions. Mỗi PR dùng [.github/pull_request_template.md](.github/pull_request_template.md) để người duyệt xem mục tiêu, test, diff và rủi ro. Chỉ coi CI là đã xác nhận sau khi workflow trên GitHub chạy xanh; việc bắt buộc phê duyệt PR và chặn force push cần [cấu hình ruleset cho nhánh trên GitHub](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets).

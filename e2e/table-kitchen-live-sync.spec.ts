@@ -20,7 +20,7 @@ test('a cashier watching a table and the kitchen see the same dish and changes w
     throw Error('Wrong fixture database');
   const db = new PrismaClient({ datasources: { db: { url: url.href } } });
   const contexts = await Promise.all(Array.from({ length: 2 }, () =>
-    browser.newContext({ baseURL, viewport: testInfo.project.use.viewport })));
+    browser.newContext({ baseURL, storageState: testInfo.project.use.storageState, viewport: testInfo.project.use.viewport })));
   try {
     const [floor, kds] = await Promise.all(contexts.map(c => c.newPage()));
     const tag = randomUUID().slice(0, 8);

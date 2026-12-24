@@ -107,8 +107,27 @@ const CartPanel: React.FC<CartPanelProps> = ({
     setVoucherInput('');
   };
 
+  const checkoutButton = (
+    <Button testID="btn-open-checkout" variant="primary" label="Xác nhận đơn" disabled={cart.length === 0 || voucherPending} onPress={onCheckout} />
+  );
+  // On a short viewport only the action belongs in the fixed footer. Voucher
+  // details and totals must be able to scroll instead of displacing that action.
+  const renderCartBody = (content: React.ReactNode) => width ? (
+    <View style={styles.cartItems}>{content}</View>
+  ) : (
+    <ScrollView keyboardShouldPersistTaps="handled" style={styles.cartItems}>{content}</ScrollView>
+  );
+  const renderCartRows = (rows: React.ReactNode) => width ? (
+    <ScrollView keyboardShouldPersistTaps="handled" style={styles.cartItems} contentContainerStyle={styles.cartItemsContent}>
+      {rows}
+    </ScrollView>
+  ) : (
+    <View style={styles.cartItemsContent}>{rows}</View>
+  );
+
   return (
     <Surface level="base" style={[styles.cartPanel, width ? { width, borderLeftColor: theme.borderSubtle, backgroundColor: theme.surfaceCanvas } : styles.cartPanelMobile]}>
+      {renderCartBody(<>
       {backToCatalog && <View style={styles.cartBack}><Button testID="pos-return-to-menu" variant="quiet" label="Về thực đơn" onPress={backToCatalog} /></View>}
       <View testID="pos-cart-summary" style={[styles.cartHeader, { borderBottomColor: theme.borderSubtle }]}>
         <View style={styles.cartHeadingCopy}>
@@ -123,9 +142,7 @@ const CartPanel: React.FC<CartPanelProps> = ({
 
       {cart.length === 0 ? (
         <EmptyState title="Giỏ hàng trống" description="Chọn một món trong thực đơn để bắt đầu tạo đơn." />
-      ) : (
-        <ScrollView keyboardShouldPersistTaps="handled" style={styles.cartItems} contentContainerStyle={styles.cartItemsContent}>
-          {cart.map((item, index) => (
+      ) : renderCartRows(cart.map((item, index) => (
             <View key={`${item.menuItem.id}-${index}`} style={[styles.cartItem, { borderBottomColor: theme.borderSubtle }]}>
               <View style={styles.cartItemTop}>
                 <View style={styles.cartItemCopy}>
@@ -170,9 +187,7 @@ const CartPanel: React.FC<CartPanelProps> = ({
                 <Text style={[styles.cartItemPrice, { color: theme.textPrimary }]}>{formatVND(item.subtotal)}</Text>
               </View>
             </View>
-          ))}
-        </ScrollView>
-      )}
+      )))}
 
       <View style={[styles.cartTotals, { borderTopColor: theme.borderSubtle }]}>
         {/* Voucher Section */}
@@ -258,8 +273,14 @@ const CartPanel: React.FC<CartPanelProps> = ({
             {voucherPending ? 'Đang tính...' : formatVND(posCartTotal(cartTotal, appliedVoucher))}
           </Text>
         </View>
-        <Button testID="btn-open-checkout" variant="primary" label="Xác nhận đơn" disabled={cart.length === 0 || voucherPending} onPress={onCheckout} />
+        {width ? checkoutButton : null}
       </View>
+      </>)}
+      {!width && (
+        <View style={[styles.mobileCartFooter, { borderTopColor: theme.borderSubtle }]}>
+          {checkoutButton}
+        </View>
+      )}
     </Surface>
   );
 };
@@ -742,7 +763,7 @@ export const POSScreen: React.FC = () => {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  workspace: { flex: 1, flexDirection: 'row' },
+  workspace: { flex: 1, minHeight: 0, flexDirection: 'row' },
   catalogPane: { flex: 1, minWidth: 0 },
   catalogHeader: { paddingBottom: spacing.md, paddingHorizontal: spacing.lg, paddingTop: spacing.lg },
   centerContainer: { alignItems: 'center', flex: 1, gap: spacing.md, justifyContent: 'center', padding: spacing.xl },
@@ -752,14 +773,14 @@ const styles = StyleSheet.create({
   menuSearchInput: { flex: 1, fontFamily: typography.families.body, minHeight: 44, minWidth: 0, paddingRight: spacing.sm },
   menuRow: { gap: spacing.md },
   cartPanel: { borderLeftWidth: 1, borderRadius: 0, minWidth: 0 },
-  cartPanelMobile: { borderLeftWidth: 0, flex: 1 },
+  cartPanelMobile: { borderLeftWidth: 0, flex: 1, minHeight: 0 },
   cartBack: { alignItems: 'flex-start', paddingHorizontal: spacing.sm, paddingTop: spacing.xs },
   cartHeader: { alignItems: 'center', borderBottomWidth: 1, flexDirection: 'row', justifyContent: 'space-between', minHeight: 76, padding: spacing.lg },
   cartHeadingCopy: { gap: 2 },
   cartHeadingRow: { alignItems: 'center', flexDirection: 'row', gap: spacing.sm },
   cartTitle: { fontFamily: typography.families.operationalBold, fontSize: typography.sizes.xl },
   cartCount: { fontFamily: typography.families.body, fontSize: typography.sizes.xs },
-  cartItems: { flex: 1 },
+  cartItems: { flex: 1, minHeight: 0 },
   cartItemsContent: { paddingHorizontal: spacing.lg },
   cartItem: { borderBottomWidth: 1, gap: spacing.sm, paddingVertical: spacing.lg },
   cartItemTop: { alignItems: 'flex-start', flexDirection: 'row', gap: spacing.sm },
@@ -778,6 +799,7 @@ const styles = StyleSheet.create({
   grandTotalRow: { alignItems: 'baseline', flexDirection: 'row', justifyContent: 'space-between', marginBottom: spacing.xs },
   grandTotalLabel: { fontFamily: typography.families.bodySemibold, fontSize: typography.sizes.md },
   grandTotalValue: { fontFamily: typography.families.operationalBold, fontSize: typography.sizes.xxl, fontVariant: [...typography.numeric.fontVariant] },
+  mobileCartFooter: { borderTopWidth: 1, flexShrink: 0, padding: spacing.sm },
   mobileCartSummary: { alignItems: 'center', borderRadius: 0, borderTopWidth: 1, flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, padding: spacing.sm },
   mobileCartSummaryCopy: { flex: 1, paddingLeft: spacing.xs },
   mobileCartLabel: { fontFamily: typography.families.bodySemibold, fontSize: typography.sizes.sm },

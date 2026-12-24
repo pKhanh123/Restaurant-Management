@@ -17,8 +17,8 @@ test('Layout A keeps cart access and KDS lanes reachable across viewport widths'
   const compact = testInfo.project.name === 'Mobile Layout';
   const sizes = compact ? [320, 390] : [768, 1024, 1440];
   const contexts = await Promise.all([
-    browser.newContext({ baseURL, viewport: { width: sizes[0], height: 900 } }),
-    browser.newContext({ baseURL, viewport: { width: sizes[0], height: 900 } }),
+    browser.newContext({ baseURL, storageState: testInfo.project.use.storageState, viewport: { width: sizes[0], height: 900 } }),
+    browser.newContext({ baseURL, storageState: testInfo.project.use.storageState, viewport: { width: sizes[0], height: 900 } }),
   ]);
   try {
     const [pos, kds] = await Promise.all(contexts.map(c => c.newPage()));

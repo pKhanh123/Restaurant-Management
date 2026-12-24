@@ -74,7 +74,16 @@ for (const viewport of [{ width: 320, height: 440 }, { width: 393, height: 620 }
     await quantity.press('Tab');
     await expect(quantity).toHaveValue('15');
     await expect(page.getByText('15 món đã chọn', { exact: true })).toBeVisible();
-    await page.getByTestId('btn-open-checkout').click();
+    const checkout = page.getByTestId('btn-open-checkout');
+    await assertReachable(checkout);
+    if (viewport.width === 320) {
+      // A shorter visual viewport simulates part of the space occupied by a keyboard.
+      await page.setViewportSize({ width: viewport.width, height: 360 });
+      await assertReachable(page.getByTestId('pos-cart-total'));
+      await assertReachable(checkout);
+      await page.setViewportSize(viewport);
+    }
+    await checkout.click();
     await expect(page.getByText(/15 món · 793[.,]800/)).toBeVisible();
     const address = page.getByLabel('Địa chỉ giao hàng', { exact: true });
     await page.getByTestId('btn-delivery').click();
