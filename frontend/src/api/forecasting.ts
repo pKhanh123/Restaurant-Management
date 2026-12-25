@@ -50,3 +50,37 @@ export async function fetchProcurementPreview(token: string, signal?: AbortSigna
   if (data.readOnly !== true) throw new Error('Phản hồi không xác nhận đây là bản xem trước chỉ đọc.');
   return data;
 }
+
+export type SyntheticComparison = {
+  version: 'syn-shadow-v1'; source: 'synthetic'; readOnly: true; historyThrough: string; days: string[];
+  model: 'random_forest_global_v1'; defaultModel: 'four_week_mean';
+  holdout: { sampleCount: number; weekCount: number; baselineWape: number; randomForestWape: number;
+    rfWinWeeks: number; relativeGain: number; requiredGain: number };
+  dishes: { sku: string; name: string; baseline: number[]; randomForest: number[] }[];
+};
+
+export async function fetchSyntheticComparison(token: string, signal?: AbortSignal): Promise<SyntheticComparison> {
+  const r = await fetch(`${getApiBaseUrl()}/api/forecasting/synthetic-comparison`, {
+    headers: { Authorization: `Bearer ${token}` }, signal
+  });
+  if (!r.ok) throw new Error('Không thể tải kết quả so sánh mô phỏng.');
+  const { data } = await r.json() as { data: SyntheticComparison };
+  // Null numeric values are unknown, not zero (Intl.NumberFormat would coerce null to 0).
+  const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+  const portions = (v: unknown) => Array.isArray(v) && v.length === 7 && v.every(n => finite(n) && n >= 0);
+  const h = data?.holdout;
+  if (data?.version !== 'syn-shadow-v1' || data.source !== 'synthetic' || data.readOnly !== true ||
+      data.defaultModel !== 'four_week_mean' || data.model !== 'random_forest_global_v1' || data.historyThrough !== '2026-11-30' ||
+      !Array.isArray(data.days) || data.days.length !== 7 || !data.days.every((day, i) => day === '2026-12-0' + (i + 1)) ||
+      !Array.isArray(data.dishes) || data.dishes.length !== 7 || !data.dishes.every((d, i) =>
+        d?.sku === 'SYN-MENU-' + (i + 1) && typeof d.name === 'string' && d.name.trim().length > 0 &&
+        portions(d.baseline) && portions(d.randomForest)) ||
+      !h || h.weekCount !== 8 || h.sampleCount !== 392 || !Number.isInteger(h.rfWinWeeks) ||
+      h.rfWinWeeks < 0 || h.rfWinWeeks > h.weekCount || !finite(h.baselineWape) || h.baselineWape <= 0 ||
+      !finite(h.randomForestWape) || h.randomForestWape < 0 || !finite(h.relativeGain) ||
+      h.requiredGain !== .05 || h.relativeGain >= h.requiredGain ||
+      Math.abs(h.relativeGain - (1 - h.randomForestWape / h.baselineWape)) > 1e-8) {
+    throw new Error('Bản so sánh mô phỏng không hợp lệ.');
+  }
+  return data;
+}

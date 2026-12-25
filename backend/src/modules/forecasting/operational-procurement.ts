@@ -53,6 +53,22 @@ const reason = {
 };
 
 export function buildOperationalProcurementPreview(input: OperationalProcurementInputs, now = new Date()): PreviewState {
+  return calculatePreview(input, now, 'verified-operational');
+}
+
+// A separate, explicit entry point for fixtures. Do not mark synthetic supply as verified operational.
+type TeachingSupply = Omit<PreviewState, 'sources'> & {
+  sources: { forecast: 'synthetic' | 'not-connected'; inbound: 'synthetic'; leadTime: 'synthetic' };
+};
+export function buildTeachingProcurementPreview(input: OperationalProcurementInputs, now: Date): TeachingSupply {
+  const result = calculatePreview(input, now, 'synthetic');
+  return { ...result, sources: {
+    forecast: input.forecast?.source === 'synthetic' ? 'synthetic' : 'not-connected',
+    inbound: 'synthetic', leadTime: 'synthetic'
+  } };
+}
+
+function calculatePreview(input: OperationalProcurementInputs, now: Date, expected: ProcurementForecast['source']): PreviewState {
   const { forecast, incoming, leadDaysByIngredient, positions, recipes } = input;
   const state: PreviewState = {
     readOnly: true, asOf: now.toISOString(), status: 'blocked', blockers: [], items: [],
@@ -61,7 +77,10 @@ export function buildOperationalProcurementPreview(input: OperationalProcurement
   };
   const block = (code: BlockCode, detail: string) => { state.blockers.push({ code, detail }); return state; };
   if (forecast === null) block('NO_OPERATIONAL_FORECAST', reason.noForecast);
-  if (forecast && forecast.source !== 'verified-operational') block('SYNTHETIC_FORECAST', reason.synthetic);
+  if (forecast && forecast.source !== expected) {
+    if (expected === 'verified-operational') block('SYNTHETIC_FORECAST', reason.synthetic);
+    else block('INVALID_INPUT', 'Bài tập chỉ chấp nhận dữ liệu mô phỏng.');
+  }
   if (incoming === null) block('INBOUND_UNKNOWN', reason.inbound);
   if (leadDaysByIngredient === null) block('LEAD_TIME_UNKNOWN', reason.lead);
   if (!forecast || state.blockers.length || incoming === null || leadDaysByIngredient === null) return state;

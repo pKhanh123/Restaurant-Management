@@ -7,6 +7,8 @@ import { radii, spacing, typography } from '../../theme';
 import { Button } from '../../ui/Button';
 import { InlineAlert } from '../../ui/Feedback';
 import { ScreenHeader } from '../../ui/ScreenHeader';
+import { SyntheticWorkflowPanel } from "./SyntheticWorkflowPanel";
+import { SyntheticComparisonPanel } from './SyntheticComparisonPanel';
 import { ProcurementPreviewPanel } from './ProcurementPreviewPanel';
 
 const dateLabel = (day: string) => {
@@ -17,6 +19,8 @@ const dateLabel = (day: string) => {
 export function ForecastScreen() {
   const { theme } = useTheme();
   const { token, user } = useAuth();
+  const [showSyntheticWorkflow, setShowSyntheticWorkflow] = useState(false);
+  const [showComparison, setShowComparison] = useState(false);
   const [showProcurement, setShowProcurement] = useState(false);
   const [data, setData] = useState<WeeklyForecast | null>(null);
   const [loading, setLoading] = useState(true);
@@ -57,6 +61,17 @@ export function ForecastScreen() {
         {' · Giờ Việt Nam'}
       </Text>}
     </View>
+    {user?.role === 'ADMIN' && token && <>
+      <Button variant="secondary" testID="forecast-synthetic-workflow-toggle"
+        label={showSyntheticWorkflow ? 'Đóng bài tập mô phỏng' : 'Luồng bài tập mô phỏng'}
+        onPress={() => setShowSyntheticWorkflow(value => !value)} />
+      {showSyntheticWorkflow && <SyntheticWorkflowPanel key={token} token={token} />}
+    </>}
+    {user?.role === 'ADMIN' && <>
+      <Button variant="secondary" testID="forecast-shadow-toggle" label={showComparison ? 'Đóng so sánh mô hình' : 'So sánh mô hình (mô phỏng)'}
+        onPress={() => setShowComparison(value => !value)} />
+      {showComparison && token ? <SyntheticComparisonPanel key={token} token={token} /> : null}
+    </>}
     {user?.role === 'ADMIN' ? <Button variant="secondary" testID="forecast-procurement-toggle"
       label={showProcurement ? 'Đóng kế hoạch mua' : 'Xem kế hoạch mua'}
       onPress={() => setShowProcurement(value => !value)} /> : null}

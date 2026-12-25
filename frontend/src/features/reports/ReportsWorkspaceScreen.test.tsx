@@ -9,14 +9,15 @@ vi.mock('react-native', () => ({
 }));
 // Source document and journal APIs load native Expo configuration only outside this shell test.
 vi.mock('../../api/config', () => ({ getApiBaseUrl: () => 'https://report.test' }));
-vi.mock('../../contexts/AuthContext', () => ({ useAuth: () => ({ token: 'admin' }) }));
+const auth = vi.hoisted(() => ({ role: 'ADMIN' }));
+vi.mock('../../contexts/AuthContext', () => ({ useAuth: () => ({ token: 'admin', user: auth }) }));
 vi.mock('../../api/endOfDayReports', () => ({ buildEndOfDayReportQuery: () => '', fetchEndOfDayReportApi: vi.fn().mockRejectedValue(new Error('Offline')), downloadEndOfDayReportApi: vi.fn() }));
 vi.mock('../../contexts/ThemeContext', () => ({ useTheme: () => ({ theme: { surfaceCanvas: '#fff', surfaceBase: '#fff', borderSubtle: '#ccc', textPrimary: '#111', textSecondary: '#555', primary: '#078', interactiveSecondary: '#eef' } }) }));
 // The legacy Dashboard fetches daily data and subscribes to sockets; keep those outside shell tests.
 vi.mock('./DashboardScreen', () => ({ DashboardScreen: () => React.createElement('Text', null, 'Legacy sales dashboard') }));
-vi.mock('../../api/forecasting', () => ({ fetchWeeklyForecast: vi.fn() }));
+vi.mock('../../api/forecasting', () => ({ fetchWeeklyForecast: vi.fn(), fetchSyntheticComparison: vi.fn() }));
 import { fetchEndOfDayReportApi } from '../../api/endOfDayReports';
-import { fetchWeeklyForecast } from '../../api/forecasting';
+import { fetchWeeklyForecast, fetchSyntheticComparison } from '../../api/forecasting';
 import { DashboardScreen } from './DashboardScreen';
 import { ReportsWorkspaceScreen } from './ReportsWorkspaceScreen';
 
@@ -41,6 +42,31 @@ describe('Reports workspace', () => {
     await act(async () => screen.unmount());
   });
 
+  it('requests the comparison only on demand; reports failure without inventing forecasts', async () => {
+    vi.mocked(fetchWeeklyForecast).mockRejectedValueOnce(new Error('demo offline'));
+    vi.mocked(fetchSyntheticComparison).mockRejectedValueOnce(new Error('offline'));
+    let screen: any;
+    await act(async () => { screen = create(<ReportsWorkspaceScreen />); });
+    await act(async () => { screen.root.findByProps({ testID: 'reports-workspace-forecast' }).props.onPress(); });
+    expect(fetchSyntheticComparison).not.toHaveBeenCalled();
+    await act(async () => { screen.root.findByProps({ testID: 'forecast-shadow-toggle' }).props.onPress(); });
+    expect(fetchSyntheticComparison).toHaveBeenCalledWith('admin', expect.any(AbortSignal));
+    expect(JSON.stringify(screen.toJSON())).toContain('Không có kết quả hợp lệ');
+    expect(screen.root.findAllByProps({ testID: 'shadow-decision' })).toHaveLength(0);
+    await act(async () => screen.unmount());
+  });
+  it.each(['CASHIER', 'KITCHEN'])('does not expose the comparison toggle to %s', async role => {
+    auth.role = role;
+    try {
+      vi.mocked(fetchWeeklyForecast).mockRejectedValueOnce(new Error('not admin'));
+      let screen: any;
+      await act(async () => { screen = create(<ReportsWorkspaceScreen />); });
+      await act(async () => { screen.root.findByProps({ testID: 'reports-workspace-forecast' }).props.onPress(); });
+      expect(screen.root.findAllByProps({ testID: 'forecast-shadow-toggle' })).toHaveLength(0);
+      expect(screen.root.findAllByProps({ testID: 'forecast-synthetic-workflow-toggle' })).toHaveLength(0);
+      await act(async () => screen.unmount());
+    } finally { auth.role = 'ADMIN'; }
+  });
   it('shows an error and allows retry into the insufficient-data state', async () => {
     vi.mocked(fetchWeeklyForecast).mockRejectedValueOnce(new Error('Mất kết nối')).mockResolvedValueOnce({
       source: 'synthetic', model: 'same-weekday', status: 'insufficient-data', generatedAt: '2026-12-15T00:00:00Z',

@@ -40,3 +40,41 @@ describe('Admin procurement preview HTTP contract', () => {
     expect((await pending).status).toBe(status);
   });
 });
+
+describe('frozen synthetic comparison is an independent Admin-only GET', () => {
+  const path = '/api/forecasting/synthetic-comparison';
+  it('returns both forecasts without consulting the live demo or unlocking procurement', async () => {
+    const result = await request(app).get(path).set('x-fixture-role', 'ADMIN');
+    expect(result.status).toBe(200);
+    expect(result.headers['cache-control']).toBe('no-store');
+    expect(result.body.data).toMatchObject({ source: 'synthetic', readOnly: true,
+      defaultModel: 'four_week_mean', model: 'random_forest_global_v1', historyThrough: '2026-11-30',
+      holdout: { sampleCount: 392, weekCount: 8, rfWinWeeks: 6, requiredGain: .05 } });
+    expect(demo).not.toHaveBeenCalled();
+    expect((await request(app).get(url).set('x-fixture-role', 'ADMIN')).body.data.status).toBe('blocked');
+    expect((await request(app).post(path).set('x-fixture-role', 'ADMIN')).status).toBe(404);
+  });
+  it.each([['guest', 401], ['CASHIER', 403], ['KITCHEN', 403]] as const)('denies %s', async (role, status) => {
+    const req = request(app).get(path);
+    if (role !== 'guest') req.set('x-fixture-role', role);
+    expect((await req).status).toBe(status);
+  });
+});
+
+describe('teaching workflow HTTP boundary', () => {
+  const target = '/api/forecasting/synthetic-workflow';
+  it('does not query the demo DB or enable the operational purchasing route', async () => {
+    const read = await request(app).get(target).set('x-fixture-role', 'ADMIN');
+    expect(read.status).toBe(200);
+    expect(read.headers['cache-control']).toBe('no-store');
+    expect(read.body.data).toMatchObject({ readOnly: true, source: 'synthetic', decision: { selected: 'four_week_mean' } });
+    expect(demo).not.toHaveBeenCalled();
+    expect((await request(app).post(target).set('x-fixture-role', 'ADMIN')).status).toBe(404);
+    expect((await request(app).get(url).set('x-fixture-role', 'ADMIN')).body.data.status).toBe('blocked');
+  });
+  it.each([['guest', 401], ['CASHIER', 403], ['KITCHEN', 403]] as const)('denies %s', async (role, status) => {
+    const req = request(app).get(target);
+    if (role !== 'guest') req.set('x-fixture-role', role);
+    expect((await req).status).toBe(status);
+  });
+});
