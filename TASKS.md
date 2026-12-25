@@ -20,6 +20,12 @@ Cập nhật bảng này khi bắt đầu/kết thúc việc nhiều bước. Ch
 
 
 
+## Redesign giao diện
+
+| Nhiệm vụ | Trạng thái | Bằng chứng / bước tiếp theo |
+|---|---|---|
+| Redesign UI theo từng phase | implemented (web QA đạt, CI chờ xác minh) | B00–B10 trên nhánh `codex/portable-ui-redesign-phases`. Typecheck hai phía, build web, lint và 442 test frontend đạt. Playwright: 144 standard, 12 extended và 4 khóa tài khoản chạy riêng. Suite MySQL local ghi nhận timeout ở bước dựng fixture; các ca tương ứng chạy lại đạt. [Kế hoạch](.planning/2026-12-25-ui-ux-redesign-audit-plan/task_plan.md) · [Manifest](.planning/2026-12-25-ui-ux-redesign-audit-plan/audit-manifest.md) · [Tiến độ](.planning/2026-12-25-ui-ux-redesign-audit-plan/progress.md). |
+
 ## Ghi chú local từ bản snapshot trước khi chuyển nhánh
 
 Các kết quả dưới đây mô tả lần rà soát trên snapshot cũ, không phải trạng thái kiểm thử của bản portable.

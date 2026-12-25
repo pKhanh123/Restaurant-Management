@@ -651,7 +651,9 @@ const styles = StyleSheet.create({
   statCopy: { gap: 2 },
   statValue: {
     fontFamily: typography.families.operationalBold,
-    fontSize: typography.sizes.xl
+    fontSize: typography.sizes.xl,
+    lineHeight: typography.lineHeights.xl,
+    fontVariant: ['tabular-nums']
   },
   statLabel: {
     fontFamily: typography.families.body,

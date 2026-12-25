@@ -1078,7 +1078,7 @@ const styles = StyleSheet.create({
     padding: spacing.md
   },
   tableCardHeader: { alignItems: 'flex-start', flexDirection: 'row', gap: spacing.sm, justifyContent: 'space-between' },
-  tableLabel: { fontFamily: typography.families.bodyMedium, fontSize: typography.sizes.xs },
+  tableLabel: { fontFamily: typography.families.bodyMedium, fontSize: typography.sizes.sm, lineHeight: typography.lineHeights.sm },
   tableNumber: {
     fontFamily: typography.families.operationalBold,
     fontSize: typography.sizes.xxl,
@@ -1093,6 +1093,7 @@ const styles = StyleSheet.create({
   orderTotal: {
     fontFamily: typography.families.operationalBold,
     fontSize: typography.sizes.xl,
+    lineHeight: typography.lineHeights.xl,
     fontVariant: [...typography.numeric.fontVariant]
   },
   elapsedRow: { alignItems: 'center', flexDirection: 'row', gap: spacing.xs },

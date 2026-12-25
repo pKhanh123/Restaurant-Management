@@ -786,6 +786,7 @@ const styles = StyleSheet.create({
   },
   actorName: {
     fontSize: typography.sizes.xs,
+    lineHeight: typography.lineHeights.xs,
     fontFamily: typography.families.bodySemibold,
     flexShrink: 1
   },
@@ -796,7 +797,9 @@ const styles = StyleSheet.create({
   },
   timestampText: {
     fontSize: typography.sizes.xs,
-    fontFamily: typography.families.bodyMedium
+    lineHeight: typography.lineHeights.xs,
+    fontFamily: typography.families.bodyMedium,
+    fontVariant: ['tabular-nums']
   },
   cardBody: {
     marginTop: 2

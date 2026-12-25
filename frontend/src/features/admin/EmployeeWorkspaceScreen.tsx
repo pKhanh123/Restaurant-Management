@@ -103,8 +103,8 @@ export const EmployeeWorkspaceScreen: React.FC = () => {
 
 const styles = StyleSheet.create({
   container: { flex: 1, minHeight: 0 },
-  subnav: { alignItems: 'stretch', borderBottomWidth: 1, flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: spacing.lg },
-  tab: { alignItems: 'center', borderBottomColor: 'transparent', borderBottomWidth: 3, borderTopLeftRadius: radii.sm, borderTopRightRadius: radii.sm, flexDirection: 'row', gap: spacing.sm, justifyContent: 'center', minHeight: spacing.touchTargetMobile, paddingHorizontal: spacing.md },
-  tabText: { fontFamily: typography.families.bodySemibold, fontSize: typography.sizes.sm },
+  subnav: { alignItems: 'stretch', borderBottomWidth: 1, flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs, paddingHorizontal: spacing.md, paddingTop: spacing.xs },
+  tab: { alignItems: 'center', borderBottomColor: 'transparent', borderBottomWidth: 3, borderTopLeftRadius: radii.sm, borderTopRightRadius: radii.sm, flexDirection: 'row', gap: spacing.xs, justifyContent: 'center', minHeight: spacing.touchTargetMobile, paddingHorizontal: spacing.sm },
+  tabText: { fontFamily: typography.families.bodySemibold, fontSize: typography.sizes.sm, lineHeight: typography.lineHeights.sm },
   content: { flex: 1, minHeight: 0 }
 });

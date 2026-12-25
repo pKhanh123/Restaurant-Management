@@ -84,7 +84,7 @@ const styles = StyleSheet.create({
   compactContent: { alignItems: 'center', flexDirection: 'row', gap: spacing.sm, padding: spacing.md },
   compactCopy: { flex: 1, minWidth: 0 },
   compactFooter: { alignItems: 'flex-end', flexDirection: 'column', flexShrink: 0, gap: 2 },
-  compactPrice: { fontSize: typography.sizes.sm },
+  compactPrice: { fontSize: typography.sizes.md, lineHeight: typography.lineHeights.md },
   selection: { fontFamily: typography.families.bodySemibold, fontSize: typography.sizes.xs, fontVariant: [...typography.numeric.fontVariant] },
   disabled: { opacity: 0.55 },
   media: { alignItems: 'center', height: 88, justifyContent: 'center', overflow: 'hidden' },

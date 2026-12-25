@@ -45,9 +45,9 @@ export const ReportsWorkspaceScreen: React.FC = () => {
 const styles = StyleSheet.create({
   container: { flex: 1, minHeight: 0 },
   subnav: { flexGrow: 0, borderBottomWidth: 1 },
-  tabs: { paddingHorizontal: spacing.lg },
-  tablist: { flexDirection: 'row' },
-  tab: { justifyContent: 'center', minHeight: 52, paddingHorizontal: spacing.lg, borderBottomWidth: 3, borderBottomColor: 'transparent', borderTopLeftRadius: radii.sm, borderTopRightRadius: radii.sm },
+  tabs: { paddingHorizontal: spacing.lg, paddingTop: spacing.xs },
+  tablist: { flexDirection: 'row', gap: spacing.xs },
+  tab: { justifyContent: 'center', minHeight: 48, paddingHorizontal: spacing.md, borderBottomWidth: 3, borderBottomColor: 'transparent', borderTopLeftRadius: radii.sm, borderTopRightRadius: radii.sm },
   tabText: { fontFamily: typography.families.bodySemibold, fontSize: typography.sizes.sm },
   content: { flex: 1, minHeight: 0 },
 });

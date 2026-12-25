@@ -1039,8 +1039,7 @@ export const MenuManagementScreen: React.FC = () => {
           )}
 
           <View style={[styles.noticeBar, { backgroundColor: theme.interactiveQuiet }]}>
-            <Text style={[styles.noticeBadge, { backgroundColor: theme.interactivePrimary, color: theme.textInverse }]}>Tính năng mới</Text>
-            <Text style={[styles.noticeText, { color: theme.textPrimary }]} numberOfLines={2}>
+            <Text style={[styles.noticeText, { color: theme.textSecondary }]}>
               Quản lý nhóm tùy chọn, trạng thái bán và giá món trong một bảng thao tác nhanh.
             </Text>
           </View>
@@ -1641,9 +1640,8 @@ const styles = StyleSheet.create({
   categoryPills: { flexDirection: 'row', gap: spacing.sm },
   pill: { borderRadius: radii.pill, justifyContent: 'center', minHeight: spacing.touchTargetMobile, paddingHorizontal: spacing.md },
   pillText: { fontFamily: typography.families.bodySemibold, fontSize: typography.sizes.sm },
-  noticeBar: { alignItems: 'center', borderRadius: radii.md, flexDirection: 'row', gap: spacing.sm, minHeight: 52, paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
-  noticeBadge: { borderRadius: radii.pill, flexShrink: 0, fontFamily: typography.families.bodySemibold, fontSize: typography.sizes.xs, overflow: 'hidden', paddingHorizontal: spacing.sm, paddingVertical: 4 },
-  noticeText: { flex: 1, fontFamily: typography.families.bodySemibold, fontSize: typography.sizes.sm },
+  noticeBar: { borderRadius: radii.sm, paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
+  noticeText: { fontFamily: typography.families.body, fontSize: typography.sizes.sm, lineHeight: typography.lineHeights.sm },
   centerContainer: { alignItems: 'center', flex: 1, justifyContent: 'center', padding: spacing.xl },
   loadingText: { fontFamily: typography.families.body, fontSize: typography.sizes.sm, marginTop: spacing.md },
   menuTable: { flex: 1, overflow: 'hidden' },
@@ -1671,7 +1669,7 @@ const styles = StyleSheet.create({
   itemMeta: { fontFamily: typography.families.bodyMedium, fontSize: typography.sizes.xs, lineHeight: typography.lineHeights.xs },
   itemDescription: { fontFamily: typography.families.body, fontSize: typography.sizes.xs, lineHeight: typography.lineHeights.xs },
   tableText: { fontFamily: typography.families.body, fontSize: typography.sizes.sm },
-  itemPrice: { fontFamily: typography.families.operationalBold, fontSize: typography.sizes.sm, fontVariant: ['tabular-nums'] },
+  itemPrice: { fontFamily: typography.families.operationalBold, fontSize: typography.sizes.md, lineHeight: typography.lineHeights.md, fontVariant: ['tabular-nums'] },
   switchTarget: { justifyContent: 'center', minHeight: spacing.touchTargetMobile, minWidth: spacing.touchTargetMobile },
   checkbox: { alignItems: 'center', borderRadius: radii.xs, borderWidth: 1.5, height: 18, justifyContent: 'center', width: 18 },
   iconEditButton: { alignItems: 'center', borderRadius: radii.md, height: spacing.touchTargetMobile, justifyContent: 'center', width: spacing.touchTargetMobile },

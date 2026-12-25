@@ -66,18 +66,18 @@ export const EndOfDayReportView = ({ snapshot, compact, onPageChange, onOpenDocu
 };
 const styles = StyleSheet.create({
   sheet: { backgroundColor: lightTheme.surfaceBase, padding: spacing.lg, gap: spacing.md, width: '100%', maxWidth: 1200, alignSelf: 'center' },
-  title: { fontFamily: typography.families.operationalBold, fontSize: typography.sizes.xxl, color: lightTheme.textPrimary, textAlign: 'center' },
-  subtitle: { fontFamily: typography.families.bodySemibold, fontSize: typography.sizes.md, color: lightTheme.textPrimary, textAlign: 'center' },
+  title: { fontFamily: typography.families.operationalBold, fontSize: typography.sizes.xxl, lineHeight: typography.lineHeights.xxl, color: lightTheme.textPrimary, textAlign: 'center' },
+  subtitle: { fontFamily: typography.families.bodySemibold, fontSize: typography.sizes.md, lineHeight: typography.lineHeights.md, color: lightTheme.textSecondary, textAlign: 'center' },
   copy: { fontFamily: typography.families.body, fontSize: typography.sizes.sm, lineHeight: typography.lineHeights.sm, color: lightTheme.textPrimary },
   metadata: { gap: spacing.xs, borderBottomWidth: 1, borderBottomColor: lightTheme.borderSubtle, paddingBottom: spacing.md }, sections: { gap: spacing.md },
   sectionTitle: { fontFamily: typography.families.bodySemibold, fontSize: typography.sizes.md, color: lightTheme.textPrimary },
   metrics: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: spacing.sm },
   metric: { borderBottomWidth: 1, borderBottomColor: lightTheme.borderSubtle, paddingVertical: spacing.sm, gap: spacing.xs },
-  number: { fontFamily: typography.families.operationalBold, fontSize: typography.sizes.xl, color: lightTheme.textPrimary },
+  number: { fontFamily: typography.families.operationalBold, fontSize: typography.sizes.xl, lineHeight: typography.lineHeights.xl, fontVariant: ['tabular-nums'], color: lightTheme.textPrimary },
   breakdown: { borderBottomWidth: 1, borderBottomColor: lightTheme.borderSubtle, paddingVertical: spacing.sm, gap: spacing.xs },
   table: { minWidth: 1600 }, tableRow: { flexDirection: 'row', borderBottomWidth: 1, borderBottomColor: lightTheme.borderSubtle },
   cell: { width: 160, padding: spacing.sm, fontFamily: typography.families.body, fontSize: typography.sizes.sm, lineHeight: typography.lineHeights.sm, color: lightTheme.textPrimary },
-  columnTitle: { backgroundColor: lightTheme.surfaceCanvas, fontFamily: typography.families.bodySemibold }, operational: { fontFamily: typography.families.operationalBold, fontSize: typography.sizes.md },
+  columnTitle: { backgroundColor: lightTheme.surfaceSunken, fontFamily: typography.families.bodySemibold }, operational: { fontFamily: typography.families.operationalBold, fontSize: typography.sizes.md },
   pagination: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, alignItems: 'center', justifyContent: 'space-between' },
   empty: { paddingVertical: spacing.xl, gap: spacing.sm }, footer: { fontFamily: typography.families.body, fontSize: typography.sizes.sm, color: lightTheme.textSecondary, borderTopWidth: 1, borderTopColor: lightTheme.borderSubtle, paddingTop: spacing.md }
 });

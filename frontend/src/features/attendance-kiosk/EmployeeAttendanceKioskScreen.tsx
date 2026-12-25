@@ -207,9 +207,9 @@ export const EmployeeAttendanceKioskScreen: React.FC = () => {
 
 const styles = StyleSheet.create({
   screen: { alignItems: 'center', flexGrow: 1, justifyContent: 'center', padding: spacing.lg },
-  card: { borderRadius: radii.md, borderWidth: 1, gap: spacing.lg, maxWidth: 620, padding: spacing.xl, width: '100%' },
+  card: { borderRadius: radii.md, borderWidth: 1, gap: spacing.lg, maxWidth: 540, padding: spacing.lg, width: '100%' },
   brand: { alignItems: 'center', gap: spacing.sm },
-  title: { fontFamily: typography.families.bodySemibold, fontSize: typography.sizes.xl },
+  title: { fontFamily: typography.families.bodySemibold, fontSize: typography.sizes.xl, textAlign: 'center' },
   subtitle: { fontFamily: typography.families.body, fontSize: typography.sizes.sm, textAlign: 'center' },
   setup: { alignItems: 'stretch', gap: spacing.md },
   sectionTitle: { fontFamily: typography.families.bodySemibold, fontSize: typography.sizes.md, textAlign: 'center' },

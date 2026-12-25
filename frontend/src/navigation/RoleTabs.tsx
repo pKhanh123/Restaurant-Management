@@ -79,7 +79,7 @@ export const getTabsForRole = (role: Role): TabItem[] => tabsByRole[role];
 
 const operationBar = {
   surface: '#292521', divider: '#544A41', text: '#FFF9F1',
-  muted: '#E2D8CD', marker: '#FF937D', pressed: '#433A33'
+  muted: '#E2D8CD', marker: '#FF937D', pressed: '#433A33', selected: '#3B332D'
 } as const;
 
 const roleLabels = {
@@ -116,12 +116,12 @@ const NavigationItems: React.FC<NavigationItemsProps> = ({ tabs, activeTab, onSe
               command ? styles.commandTab : styles.tabItem,
               scrollable && styles.scrollableTabItem,
               command
-                ? { backgroundColor: pressed ? operationBar.pressed : 'transparent', borderColor: active ? operationBar.marker : 'transparent' }
+                ? { backgroundColor: pressed ? operationBar.pressed : active ? operationBar.selected : 'transparent', borderColor: active ? operationBar.marker : 'transparent' }
                 : { backgroundColor: active ? theme.interactiveSecondary : pressed ? theme.interactiveQuiet : 'transparent', borderColor: active ? theme.primary : 'transparent' }
             ]}
           >
             {!command && <AppIcon icon={tab.icon} color={active ? theme.primary : theme.textSecondary} size={20} />}
-            <Text style={[styles.navLabel, { color: command ? (active ? operationBar.text : operationBar.muted) : active ? theme.textPrimary : theme.textSecondary }]} numberOfLines={1}>{tab.label}</Text>
+            <Text style={[styles.navLabel, command && styles.commandNavLabel, { color: command ? (active ? operationBar.text : operationBar.muted) : active ? theme.textPrimary : theme.textSecondary }]} numberOfLines={1}>{tab.label}</Text>
           </Pressable>
         );
       })}
@@ -258,7 +258,7 @@ const styles = StyleSheet.create({
   operationLogoPlate: { alignItems: 'center', justifyContent: 'center', backgroundColor: '#FFFFFF', borderRadius: radii.sm, padding: spacing.xs },
   roleText: { fontFamily: typography.families.bodyMedium, fontSize: typography.sizes.sm },
   commandNav: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  commandTab: { minHeight: 52, paddingHorizontal: spacing.sm, alignItems: 'center', justifyContent: 'center', borderBottomWidth: 2 },
+  commandTab: { minHeight: 48, paddingHorizontal: spacing.md, alignItems: 'center', justifyContent: 'center', borderBottomWidth: 2, borderTopLeftRadius: radii.sm, borderTopRightRadius: radii.sm },
   identity: { alignItems: 'center', flex: 1, flexDirection: 'row', gap: spacing.sm, minWidth: 0, flexShrink: 1 },
   separator: { height: 32, width: 1 },
   userCopy: { alignItems: 'center', flexDirection: 'row', gap: spacing.sm, minWidth: 0 },
@@ -270,8 +270,9 @@ const styles = StyleSheet.create({
   screenContainer: { flex: 1, minWidth: 0, minHeight: 0 },
   tabletNav: { flexShrink: 0, borderBottomWidth: 1, paddingHorizontal: spacing.md },
   horizontalNav: { flexDirection: 'row', gap: spacing.xs },
-  tabItem: { alignItems: 'center', borderBottomWidth: 3, borderRadius: radii.sm, flex: 1, gap: 2, justifyContent: 'center', minHeight: 54, paddingHorizontal: spacing.xs, paddingVertical: spacing.xs },
+  tabItem: { alignItems: 'center', borderBottomWidth: 3, borderRadius: radii.sm, flex: 1, gap: spacing.xs, justifyContent: 'center', minHeight: 54, paddingHorizontal: spacing.xs, paddingVertical: spacing.xs },
   scrollableTabItem: { flexGrow: 0, flexBasis: 'auto', minWidth: 76, paddingHorizontal: spacing.sm },
   navLabel: { fontFamily: typography.families.bodySemibold, fontSize: typography.sizes.xs },
+  commandNavLabel: { fontSize: typography.sizes.sm },
   bottomNav: { flexShrink: 0, borderTopWidth: 1, paddingHorizontal: spacing.xs },
 });

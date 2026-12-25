@@ -79,19 +79,19 @@ export const LoginScreen: React.FC = () => {
               style={[
                 styles.brandPanel,
                 isDesktop && styles.brandPanelDesktop,
-                { backgroundColor: isDark ? theme.surfaceSunken : theme.interactivePrimary }
+                { backgroundColor: theme.surfaceSunken, borderColor: theme.borderSubtle }
               ]}
             >
-              <View style={[styles.brandPlate, { backgroundColor: theme.surfaceBase }]}>
+              <View style={styles.brandPlate}>
                 <BrandMark size="large" />
               </View>
               {isDesktop && <View style={styles.brandMessage}>
-                <Text style={[styles.brandHeading, { color: isDark ? theme.textPrimary : theme.textInverse }]}>Quầy, bếp và quản trị</Text>
-                <Text style={[styles.brandBody, { color: isDark ? theme.textSecondary : theme.textInverse }]}>Bán hàng, nhận món và theo dõi hoạt động của nhà hàng Crispy Bite.</Text>
+                <Text style={[styles.brandHeading, { color: theme.textPrimary }]}>Quầy, bếp và quản trị</Text>
+                <Text style={[styles.brandBody, { color: theme.textSecondary }]}>Bán hàng, nhận món và theo dõi hoạt động của nhà hàng Crispy Bite.</Text>
               </View>}
-              {isDesktop && <View style={[styles.shiftStatus, { borderColor: isDark ? theme.borderStrong : theme.textInverse }]}>
-                <View style={[styles.statusDot, { backgroundColor: isDark ? theme.success : theme.textInverse }]} />
-                <Text style={[styles.shiftText, { color: isDark ? theme.textPrimary : theme.textInverse }]}>Hệ thống sẵn sàng nhận ca</Text>
+              {isDesktop && <View style={[styles.shiftStatus, { borderColor: theme.borderSubtle }]}>
+                <View style={[styles.statusDot, { backgroundColor: theme.success }]} />
+                <Text style={[styles.shiftText, { color: theme.textSecondary }]}>Hệ thống sẵn sàng nhận ca</Text>
               </View>}
             </View>
 
@@ -123,6 +123,8 @@ export const LoginScreen: React.FC = () => {
 
               {/* Server Connection Indicator Banner */}
               <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Cấu hình Wi-Fi máy chủ, ${currentServerUrl}`}
                 onPress={() => setIsServerModalOpen(true)}
                 style={({ pressed }) => [
                   styles.serverBanner,
@@ -233,19 +235,19 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   scrollContent: { flexGrow: 1, justifyContent: 'center', padding: spacing.md },
   scrollContentDesktop: { padding: spacing.xxl },
-  composition: { alignSelf: 'center', gap: spacing.md, maxWidth: 540, width: '100%' },
-  compositionDesktop: { alignItems: 'stretch', flexDirection: 'row', gap: spacing.lg, maxWidth: 1080 },
-  brandPanel: { borderRadius: radii.lg, gap: spacing.xl, padding: spacing.lg },
-  brandPanelDesktop: { flex: 2, justifyContent: 'space-between', minWidth: 0, padding: spacing.xxl },
-  brandPlate: { alignSelf: 'flex-start', borderRadius: radii.md, padding: spacing.sm },
+  composition: { alignSelf: 'center', gap: spacing.sm, maxWidth: 500, width: '100%' },
+  compositionDesktop: { alignItems: 'stretch', flexDirection: 'row', gap: spacing.md, maxWidth: 960 },
+  brandPanel: { borderRadius: radii.lg, borderWidth: 1, gap: spacing.xxl, padding: spacing.md },
+  brandPanelDesktop: { flex: 4, minWidth: 0, padding: spacing.xxl },
+  brandPlate: { alignSelf: 'flex-start', backgroundColor: '#FFFFFF', borderRadius: radii.md, padding: spacing.xs },
   brandMessage: { gap: spacing.sm, maxWidth: 360 },
   brandHeading: { fontFamily: typography.families.operationalBold, fontSize: typography.sizes.xxl, lineHeight: typography.lineHeights.xxl },
   brandBody: { fontFamily: typography.families.body, fontSize: typography.sizes.md, lineHeight: typography.lineHeights.md },
-  shiftStatus: { alignItems: 'center', alignSelf: 'flex-start', borderRadius: radii.sm, borderWidth: 1, flexDirection: 'row', gap: spacing.sm, minHeight: 44, paddingHorizontal: spacing.md },
-  statusDot: { borderRadius: radii.pill, height: 8, width: 8 },
+  shiftStatus: { alignItems: 'center', borderTopWidth: 1, flexDirection: 'row', gap: spacing.sm, marginTop: 'auto', paddingTop: spacing.lg },
+  statusDot: { borderRadius: radii.pill, height: 6, width: 6 },
   shiftText: { fontFamily: typography.families.bodyMedium, fontSize: typography.sizes.sm },
-  formPanel: { borderRadius: radii.lg, gap: spacing.lg, padding: spacing.lg },
-  formPanelDesktop: { flex: 3, justifyContent: 'center', minWidth: 0, padding: spacing.xxl },
+  formPanel: { borderRadius: radii.lg, gap: spacing.md, padding: spacing.lg },
+  formPanelDesktop: { flex: 6, gap: spacing.lg, justifyContent: 'center', minWidth: 0, padding: spacing.xxl },
   formHeader: { alignItems: 'flex-start', flexDirection: 'row', gap: spacing.md, justifyContent: 'space-between' },
   headerActions: { flexDirection: 'row', gap: spacing.xs },
   titleGroup: { flex: 1, gap: spacing.xs },
@@ -254,8 +256,12 @@ const styles = StyleSheet.create({
   themeButton: { alignItems: 'center', borderRadius: radii.md, borderWidth: 1, height: 44, justifyContent: 'center', width: 44 },
   serverBanner: {
     flexDirection: 'row',
+    alignContent: 'center',
     alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: spacing.xs,
     justifyContent: 'space-between',
+    minHeight: 44,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.xs,
     borderRadius: radii.sm,
@@ -265,11 +271,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.xs,
-    flex: 1
+    flexBasis: 140,
+    flexGrow: 1,
+    minWidth: 0
   },
   serverBannerText: {
     fontSize: typography.sizes.xs,
-    fontFamily: typography.families.body
+    fontFamily: typography.families.body,
+    flex: 1,
+    minWidth: 0
   },
   serverBannerChange: {
     fontSize: typography.sizes.xs,
@@ -282,7 +292,7 @@ const styles = StyleSheet.create({
   divider: { flex: 1, height: 1 },
   demoTitle: { fontFamily: typography.families.bodyMedium, fontSize: typography.sizes.xs },
   demoList: { borderRadius: radii.md, borderWidth: 1, overflow: 'hidden' },
-  demoRow: { alignItems: 'center', flexDirection: 'row', gap: spacing.md, minHeight: 58, paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
+  demoRow: { alignItems: 'center', flexDirection: 'row', gap: spacing.sm, minHeight: 56, paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
   demoIcon: { alignItems: 'center', borderRadius: radii.sm, height: 36, justifyContent: 'center', width: 36 },
   demoCopy: { flex: 1 },
   demoLabel: { fontFamily: typography.families.bodySemibold, fontSize: typography.sizes.sm },

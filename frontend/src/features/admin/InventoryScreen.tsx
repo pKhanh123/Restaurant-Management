@@ -1368,9 +1368,9 @@ export const InventoryScreen: React.FC = () => {
 const shellStyles = StyleSheet.create({
   container: { flex: 1 },
   sectionRail: { flexGrow: 0, flexShrink: 0, borderBottomWidth: 1 },
-  sectionNav: { flexDirection: 'row', gap: spacing.xs, paddingHorizontal: spacing.lg, paddingVertical: spacing.sm },
-  sectionButton: { borderColor: 'transparent', borderRadius: radii.md, borderWidth: 1, minHeight: 44, justifyContent: 'center', paddingHorizontal: spacing.md },
-  sectionButtonText: { fontFamily: typography.families.bodySemibold, fontSize: typography.sizes.sm }
+  sectionNav: { flexDirection: 'row', gap: spacing.xs, paddingHorizontal: spacing.lg, paddingTop: spacing.xs },
+  sectionButton: { borderColor: 'transparent', borderBottomWidth: 3, borderTopLeftRadius: radii.sm, borderTopRightRadius: radii.sm, minHeight: 48, justifyContent: 'center', paddingHorizontal: spacing.md },
+  sectionButtonText: { fontFamily: typography.families.bodySemibold, fontSize: typography.sizes.sm, lineHeight: typography.lineHeights.sm }
 });
 
 const styles = StyleSheet.create({

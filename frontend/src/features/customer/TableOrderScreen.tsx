@@ -1195,8 +1195,8 @@ const styles = StyleSheet.create({
   menuHeading: { paddingHorizontal: spacing.lg, paddingTop: spacing.lg },
   screenTitle: {
     fontFamily: typography.families.operationalBold,
-    fontSize: typography.sizes.xl,
-    lineHeight: typography.lineHeights.xl
+    fontSize: typography.sizes.xxl,
+    lineHeight: typography.lineHeights.xxl
   },
   menuDescription: {
     fontFamily: typography.families.body,
@@ -1234,6 +1234,7 @@ const styles = StyleSheet.create({
   cartPrice: {
     fontFamily: typography.families.operationalBold,
     fontSize: typography.sizes.lg,
+    lineHeight: typography.lineHeights.lg,
     fontVariant: [...typography.numeric.fontVariant]
   },
   cartAction: { minWidth: 128 },
@@ -1352,7 +1353,8 @@ const styles = StyleSheet.create({
   paymentLabel: { fontFamily: typography.families.body, fontSize: typography.sizes.xs },
   qrAmount: {
     fontFamily: typography.families.operationalBold,
-    fontSize: typography.sizes.xl,
+    fontSize: typography.sizes.xxl,
+    lineHeight: typography.lineHeights.xxl,
     fontVariant: [...typography.numeric.fontVariant],
     marginTop: spacing.xs
   },
