@@ -615,11 +615,11 @@ export const AuditLogScreen: React.FC = () => {
                   {/* Card content */}
                   <Surface level="raised" style={styles.logCard}>
                     <View style={styles.cardHeader}>
-                      <View style={styles.badgeAndTitle}>
+                      <View style={[styles.badgeAndTitle, isMobile && styles.badgeAndTitleMobile]}>
                         <StatusBadge tone={cfg.tone} label={cfg.title} />
                         <View style={styles.actorBadge}>
                           <AppIcon icon={UserCheck} size={13} color={theme.textSecondary} />
-                          <Text style={[styles.actorName, { color: theme.textPrimary }]}>
+                          <Text testID={`audit-actor-${log.id}`} style={[styles.actorName, { color: theme.textPrimary }]}>
                             Người thực hiện: {auditActorLabel(log)}
                           </Text>
                         </View>
@@ -769,16 +769,25 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
-    flexWrap: 'wrap'
+    flexWrap: 'wrap',
+    maxWidth: '100%'
+  },
+  badgeAndTitleMobile: {
+    alignItems: 'flex-start',
+    flexDirection: 'column',
+    width: '100%'
   },
   actorBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4
+    gap: 4,
+    maxWidth: '100%',
+    minWidth: 0
   },
   actorName: {
     fontSize: typography.sizes.xs,
-    fontFamily: typography.families.bodySemibold
+    fontFamily: typography.families.bodySemibold,
+    flexShrink: 1
   },
   timestampContainer: {
     flexDirection: 'row',
