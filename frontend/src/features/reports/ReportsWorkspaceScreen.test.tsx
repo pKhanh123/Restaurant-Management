@@ -27,7 +27,7 @@ describe('Reports workspace', () => {
   const days = ['2026-10-01', '2026-10-02'];
   it('renders the demo source and differentiates zero portions from missing values', async () => {
     vi.mocked(fetchWeeklyForecast).mockResolvedValueOnce({
-      source: 'synthetic', model: 'same-weekday', status: 'ready', generatedAt: '2026-12-15T00:00:00Z',
+      source: 'synthetic', model: 'same-weekday', modelVersion: 'synthetic-same-weekday-v1', status: 'ready', generatedAt: '2026-12-15T00:00:00Z',
       historyThrough: '2026-09-30', historyDayStatus: ['observed-open', 'closed'], days, items: [{ menuItemId: 7, name: 'Gà rán', values: [0, null] }]
     });
     let screen: any;
@@ -36,9 +36,26 @@ describe('Reports workspace', () => {
     expect(fetchWeeklyForecast).toHaveBeenLastCalledWith('admin', expect.any(AbortSignal));
     expect(screen.root.findByProps({ testID: 'forecast-source' }).props.children).toContain('Dữ liệu mô phỏng');
     expect(JSON.stringify(screen.root.findByProps({ testID: 'forecast-anchor' }).props.children)).toContain('30/09/2026');
+    expect(JSON.stringify(screen.root.findByProps({ testID: 'forecast-provenance' }).props.children)).toContain('synthetic-same-weekday-v1');
     expect(screen.root.findByProps({ testID: 'forecast-cell-7-2026-10-01' }).props.children).toBe(0);
     expect(screen.root.findByProps({ testID: 'forecast-cell-7-2026-10-02' }).props.children).toBe('—');
     expect(screen.root.findByProps({ testID: 'forecast-history-status-2026-10-02' }).props.children).toContain('đóng cửa');
+    await act(async () => screen.unmount());
+  });
+
+  it('keeps verified cells visible when another day is missing', async () => {
+    vi.mocked(fetchWeeklyForecast).mockResolvedValueOnce({
+      source: 'synthetic', model: 'same-weekday', status: 'insufficient-data', generatedAt: '2026-12-15T00:00:00Z',
+      historyDayStatus: ['observed-open', 'missing'], days,
+      items: [{ menuItemId: 7, name: 'Gà rán', values: [0, null] }],
+      message: 'Ngày đối chiếu còn thiếu dữ liệu.'
+    });
+    let screen: any;
+    await act(async () => { screen = create(<ReportsWorkspaceScreen />); });
+    await act(async () => { screen.root.findByProps({ testID: 'reports-workspace-forecast' }).props.onPress(); });
+    expect(JSON.stringify(screen.toJSON())).toContain('Ngày đối chiếu còn thiếu dữ liệu.');
+    expect(screen.root.findByProps({ testID: 'forecast-cell-7-2026-10-01' }).props.children).toBe(0);
+    expect(screen.root.findByProps({ testID: 'forecast-cell-7-2026-10-02' }).props.children).toBe('—');
     await act(async () => screen.unmount());
   });
 

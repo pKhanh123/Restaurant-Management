@@ -15,6 +15,9 @@ const dateLabel = (day: string) => {
   const [year, month, date] = day.split('-');
   return year && month && date ? `${date}/${month}/${year}` : day;
 };
+const timeLabel = (value: string) => new Intl.DateTimeFormat('vi-VN', {
+  dateStyle: 'short', timeStyle: 'short', timeZone: 'Asia/Ho_Chi_Minh'
+}).format(new Date(value));
 
 export function ForecastScreen() {
   const { theme } = useTheme();
@@ -48,13 +51,16 @@ export function ForecastScreen() {
   }, [token, revision]);
 
   const anchor = data?.historyThrough ?? data?.anchorDate;
-  const ready = data?.status === 'ready' && data.days.length > 0 && data.items.length > 0;
+  const hasRows = Boolean(data?.days.length && data.items.length);
   return <ScrollView testID="forecast-screen" style={{ backgroundColor: theme.surfaceCanvas }} contentContainerStyle={styles.content}>
     <ScreenHeader title="Dự báo nhu cầu 7 ngày" description="Số phần theo món và ngày. Chỉ xem, không tạo đơn nhập hoặc thay đổi tồn kho."
       actions={<Button variant="secondary" label="Tải lại" testID="forecast-retry" disabled={loading} onPress={() => setRevision(value => value + 1)} />} />
     <View style={[styles.card, { backgroundColor: theme.surfaceSunken, borderColor: theme.borderSubtle }]}>
       <Text testID="forecast-source" style={[styles.title, { color: theme.textPrimary }]}>Dữ liệu mô phỏng · Không phải doanh số thật</Text>
       <Text style={{ color: theme.textSecondary }}>Mô hình đơn giản: lấy số phần của cùng thứ tuần trước.</Text>
+      {data && <Text testID="forecast-provenance" style={{ color: theme.textSecondary }}>
+        Mã mô hình: {data.modelVersion ?? data.model} · Tính lúc: {timeLabel(data.generatedAt)} (giờ Việt Nam)
+      </Text>}
       {data && <Text testID="forecast-anchor" style={{ color: theme.textSecondary }}>
         {anchor ? `Mốc dữ liệu demo: ${dateLabel(anchor)}`
           : data.days[0] ? `Kỳ dự báo demo bắt đầu: ${dateLabel(data.days[0])}` : 'Chưa xác định kỳ dự báo demo.'}
@@ -80,12 +86,15 @@ export function ForecastScreen() {
       <ActivityIndicator color={theme.primary} /><Text style={{ color: theme.textSecondary }}>Đang tải dự báo…</Text>
     </View>}
     {error ? <View testID="forecast-status" accessibilityLiveRegion="polite"><InlineAlert title="Không tải được dự báo" message={error} /></View> : null}
-    {!loading && !error && !ready && <View testID="forecast-status" accessibilityLiveRegion="polite" style={[styles.card, { borderColor: theme.borderSubtle, backgroundColor: theme.surfaceBase }]}>
+    {!loading && !error && data?.status !== 'ready' && <View testID="forecast-status" accessibilityLiveRegion="polite" style={[styles.card, { borderColor: theme.borderSubtle, backgroundColor: theme.surfaceBase }]}>
       <Text style={[styles.title, { color: theme.textPrimary }]}>Chưa đủ dữ liệu dự báo</Text>
       <Text style={{ color: theme.textSecondary }}>{data?.message || 'Không có số phần dự báo để hiển thị.'}</Text>
     </View>}
-    {ready && data && <>
-      <Text testID="forecast-status" style={{ color: theme.textSecondary }}>Đơn vị: phần · 0 = dự báo không bán · — = không đủ dữ liệu</Text>
+    {!loading && !error && data?.status === 'ready' && !hasRows && <View testID="forecast-status" accessibilityLiveRegion="polite" style={[styles.card, { borderColor: theme.borderSubtle, backgroundColor: theme.surfaceBase }]}>
+      <Text style={{ color: theme.textSecondary }}>Không có số phần dự báo để hiển thị.</Text>
+    </View>}
+    {!loading && !error && hasRows && data && <>
+      <Text style={{ color: theme.textSecondary }}>Đơn vị: phần · 0 = dự báo không bán · — = không đủ dữ liệu</Text>
       <View style={styles.days}>{data.days.map((day, index) => (
         <View key={day} testID={`forecast-day-${day}`} style={[styles.card, styles.day, { borderColor: theme.borderSubtle, backgroundColor: theme.surfaceBase }]}>
           <Text accessibilityRole="header" style={[styles.title, { color: theme.textPrimary }]}>{dateLabel(day)}</Text>

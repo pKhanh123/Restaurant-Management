@@ -90,4 +90,15 @@ describe('procurement from trustworthy operations data only', () => {
     data.recipes = [];
     expect(buildOperationalProcurementPreview(data, now).blockers[0].code).toBe('MISSING_RECIPE_OR_STOCK');
   });
+
+  it('blocks contradictory stock and confirmed purchase quantities', () => {
+    const data = input();
+    data.positions.push({ ...data.positions[0], currentStock: 100 });
+    expect(buildOperationalProcurementPreview(data, now)).toMatchObject({ status: 'blocked', items: [],
+      blockers: [{ code: 'INVALID_INPUT' }] });
+    data.positions.pop();
+    data.incoming![0].alreadyReceived = data.incoming![0].expected + 1;
+    expect(buildOperationalProcurementPreview(data, now)).toMatchObject({ status: 'blocked', items: [],
+      blockers: [{ code: 'INVALID_INPUT' }] });
+  });
 });

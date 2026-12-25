@@ -104,6 +104,9 @@ function calculatePreview(input: OperationalProcurementInputs, now: Date, expect
     if (day.status === 'open' && seen.size !== menu.size) return block('INCOMPLETE_FORECAST', reason.missingDay);
   }
   const ingredientById = new Map(positions.map(position => [position.id, position]));
+  if (ingredientById.size !== positions.length || positions.some(position => !integerId(position.id))) {
+    return block('INVALID_INPUT', reason.invalid);
+  }
   const recipeByMenu = new Map<number, RecipeLine[]>();
   const recipeKeys = new Set<string>();
   for (const recipe of recipes) {
@@ -142,7 +145,9 @@ function calculatePreview(input: OperationalProcurementInputs, now: Date, expect
     }
   }
   if (new Set(incoming.map(row => row.id)).size !== incoming.length
-    || incoming.some(row => !integerId(row.ingredientId) || !nonNegative(row.expected) || !nonNegative(row.alreadyReceived)
+    || incoming.some(row => !row.id || !integerId(row.ingredientId) || !nonNegative(row.expected) || !nonNegative(row.alreadyReceived)
+      || row.alreadyReceived > row.expected
+      || !['in-transit', 'draft', 'unconfirmed', 'received', 'cancelled'].includes(row.state)
       || (row.eta !== null && !Number.isFinite(dayKey(row.eta))))) return block('INVALID_INPUT', reason.invalid);
 
   const items: PreviewState['items'] = [];

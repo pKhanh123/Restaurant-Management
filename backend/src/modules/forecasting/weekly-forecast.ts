@@ -16,7 +16,7 @@ type Dish = { id: number; sku: string; name: string };
 type Order = Omit<CompletedSale, 'completedAt'> & { code: string; completedAt: Date | null };
 
 export type WeeklyForecast = {
-  source: 'synthetic'; model: 'same-weekday'; generatedAt: string; historyThrough: string;
+  source: 'synthetic'; model: 'same-weekday'; modelVersion: 'synthetic-same-weekday-v1'; generatedAt: string; historyThrough: string;
   status: 'ready' | 'insufficient-data'; days: string[]; historyDayStatus: HistoryDayStatus[];
   items: Array<{ menuItemId: number; name: string; values: Array<number | null> }>;
   message?: string;
@@ -33,7 +33,7 @@ export function isSyntheticForecastDatabase(rawUrl: string | undefined): rawUrl 
 }
 
 function emptyForecast(now: Date, message: string): WeeklyForecast {
-  return { source: 'synthetic', model: 'same-weekday', generatedAt: now.toISOString(),
+  return { source: 'synthetic', model: 'same-weekday', modelVersion: 'synthetic-same-weekday-v1', generatedAt: now.toISOString(),
     historyThrough: HISTORY_THROUGH, status: 'insufficient-data', days: [...days], historyDayStatus: days.map(() => 'missing'), items: [], message };
 }
 

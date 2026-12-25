@@ -4,6 +4,7 @@ import type { ApiErrorResponse } from './contracts';
 export type WeeklyForecast = {
   source: 'synthetic';
   model: 'same-weekday';
+  modelVersion?: string;
   generatedAt: string;
   status: 'ready' | 'insufficient-data';
   days: string[];

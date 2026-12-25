@@ -41,7 +41,7 @@ describe('weekly synthetic forecast', () => {
   it('anchors fixed demo dates, treats observed net zero as zero, and missing days as unknown', () => {
     const orders = fixtureOrders();
     const ready = buildWeeklyDemoForecast(dishes, orders, now);
-    expect(ready).toMatchObject({ status: 'ready', source: 'synthetic', model: 'same-weekday',
+    expect(ready).toMatchObject({ status: 'ready', source: 'synthetic', model: 'same-weekday', modelVersion: 'synthetic-same-weekday-v1',
       generatedAt: now.toISOString(), historyThrough: '2026-11-30',
       days: ['2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05', '2026-12-06', '2026-12-07'] });
     expect(ready.items[0].values).toEqual([0, 0, 0, 0, 0, 0, 0]);

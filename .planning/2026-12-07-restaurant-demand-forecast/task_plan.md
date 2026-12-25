@@ -122,3 +122,10 @@ Phase 3: Pipeline dữ liệu và baseline (đánh giá phương pháp trên d�
 - Hủy cả đơn vẫn loại theo trạng thái; không trừ ORDER_VOID lần nữa. Đơn hoàn tất không có ITEM_CANCEL tính quantity trừ trả hoàn tất đến mốc as-of như trước. Nếu có ITEM_CANCEL thì không cộng/trừ đoán, kể cả khi event ghi sau as-of vì quantity lưu hiện tại có thể đã đổi. Bộ trích xuất báo lỗi có ngày/món; demo giữ null cho đúng món/ngày bị ảnh hưởng và giữ nguyên các ô còn lại.
 - Hợp đồng đề xuất cho writer riêng: trước khi hoàn tất/thanh toán, giảm quantity còn bán và ghi ITEM_CANCEL có khóa chống ghi trùng trong cùng giao dịch; không chỉnh tiền/kho ngoài nghiệp vụ POS. Chỉ đánh dấu lịch sử là đã đối soát khi writer có bằng chứng nhất quán với báo cáo và tồn kho. Hàng đã thanh toán xử lý qua nghiệp vụ trả hàng hiện có. Chưa bật nhập dữ liệu thật hay thay đổi tồn kho.
 - Nghiệm thu: 23/23 test dự báo, backend typecheck và lint file đổi đạt. Ca MySQL riêng đối chiếu báo cáo Hàng hóa vẫn đọc 5 phần đã lưu, báo cáo Hủy món ghi 2 phần từ ITEM_CANCEL giả, và forecast từ chối ở cả hai phía mốc hủy thay vì đoán 5 hay 3; không thay đổi số giao dịch kho/phiếu nhập. Fixture tự rollback.
+
+## Rà soát hồi quy phiên hiện tại
+
+- Mục tiêu: hiển thị từng ô dự báo demo có bằng chứng ngay cả khi trạng thái toàn kỳ chưa đủ; chặn đầu vào tồn kho và hàng đang về mâu thuẫn trong phép xem trước chỉ đọc.
+- Tiêu chí nghiệm thu: ca test giữ `null` tách khỏi `0`, từ chối vị thế tồn trùng và lượng đã nhận vượt lượng đặt; typecheck, lint và test liên quan đạt.
+- Kết quả local: backend forecast 57/57, frontend màn báo cáo 8/8, typecheck hai phía và lint file đổi đạt. Không có `TEST_DATABASE_URL` nên chưa chạy suite MySQL hoặc Playwright. API dự báo vẫn chỉ đọc nguồn SYN; API mua hàng vẫn chặn vì thiếu feed đơn mua xác nhận, ETA và lead time.
+- Trạng thái: hoàn tất các sửa lỗi đã xác định trong code hiện có; các phase dữ liệu vận hành, đánh giá ML thực và theo dõi sau triển khai còn chờ bản xuất đã ẩn thông tin nhạy cảm do người dùng cung cấp.
