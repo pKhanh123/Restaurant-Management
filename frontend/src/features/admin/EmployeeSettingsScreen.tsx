@@ -20,10 +20,13 @@ const sections = [
   { key: 'calendar' as const, label: 'Ngày làm & Nghỉ', icon: CalendarDays }
 ];
 
-export const EmployeeSettingsScreen: React.FC<{ onNavigate: (destination: EmployeeSettingsDestination) => void }> = ({ onNavigate }) => {
+export const EmployeeSettingsScreen: React.FC<{
+  initialSection?: Section;
+  onNavigate: (destination: EmployeeSettingsDestination) => void;
+}> = ({ initialSection = 'initialization', onNavigate }) => {
   const { token } = useAuth(); const { theme } = useTheme(); const { width } = useWindowDimensions(); const compact = width < 820;
   const { employeeSettingsRevision } = useRestaurant();
-  const [section, setSection] = useState<Section>('initialization'); const [workspace, setWorkspace] = useState<EmployeeSettingsWorkspaceDto | null>(null);
+  const [section, setSection] = useState<Section>(initialSection); const [workspace, setWorkspace] = useState<EmployeeSettingsWorkspaceDto | null>(null);
   const workspaceRef = useRef<EmployeeSettingsWorkspaceDto | null>(null);
   const [loading, setLoading] = useState(true); const [error, setError] = useState(''); const [refreshNotice, setRefreshNotice] = useState('');
   const styles = useMemo(() => createStyles(), []);

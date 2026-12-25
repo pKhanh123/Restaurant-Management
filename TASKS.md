@@ -24,6 +24,7 @@ Cập nhật bảng này khi bắt đầu/kết thúc việc nhiều bước. Ch
 
 | Nhiệm vụ | Trạng thái | Bằng chứng / bước tiếp theo |
 |---|---|---|
+| Lịch làm việc khi thiếu chính sách ngày làm | implemented (QA local đạt) | API tuần trả HTTP 409 với mã `SCHEDULE_WORKWEEK_POLICY_MISSING`. Admin thấy hướng dẫn vào Ngày làm việc hoặc khôi phục thiết lập nền. 83 ca backend liên quan trên MySQL test và 444 ca frontend đạt. Playwright Chrome xác nhận luồng cấu hình ở 390/1440 px và tuần có hiệu lực trả đủ 7 ngày. |
 | Redesign UI theo từng phase | implemented (web QA đạt, CI chờ xác minh) | B00–B10 trên nhánh `codex/portable-ui-redesign-phases`. Typecheck hai phía, build web, lint và 442 test frontend đạt. Playwright: 144 standard, 12 extended và 4 khóa tài khoản chạy riêng. Suite MySQL local ghi nhận timeout ở bước dựng fixture; các ca tương ứng chạy lại đạt. [Kế hoạch](.planning/2026-12-25-ui-ux-redesign-audit-plan/task_plan.md) · [Manifest](.planning/2026-12-25-ui-ux-redesign-audit-plan/audit-manifest.md) · [Tiến độ](.planning/2026-12-25-ui-ux-redesign-audit-plan/progress.md). |
 
 ## Ghi chú local từ bản snapshot trước khi chuyển nhánh

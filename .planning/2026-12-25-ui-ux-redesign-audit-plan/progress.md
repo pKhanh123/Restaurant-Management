@@ -58,3 +58,11 @@
 | `npm` không có trong PATH | Chạy local Node binary cho typecheck/lint/Vitest, ghi khác biệt môi trường. |
 | Lệnh lint đầu từ `frontend/` dùng sai đường dẫn `node_modules` | Chạy lại đúng `..\node_modules\eslint\bin\eslint.js`, exit 0. |
 | Patch đầu delete/add plan cùng đường dẫn bị từ chối | Dùng patch update, validator lần đầu đạt. |
+
+## 2026-12-25 — Phase 10: Lịch làm việc thiếu chính sách
+
+- Tái hiện HTTP 500 khi thiếu thiết lập nền, thiếu chính sách Ngày làm việc hoặc chính sách bắt đầu sau thứ Hai của tuần đã chọn.
+- API tuần trả HTTP 409 với mã `SCHEDULE_WORKWEEK_POLICY_MISSING` và cho biết chi nhánh đã có thiết lập nền hay chưa. Màn hình mở thẳng mục Ngày làm & Nghỉ khi có thiết lập nền, hoặc hướng dẫn liên hệ quản trị hệ thống để khôi phục thiết lập nền.
+- Ba ca hồi quy API mới đều lỗi ở baseline và đạt sau bản sửa. 83 ca lịch và thiết lập nhân viên qua 10 file test backend đạt trên MySQL test riêng. Toàn bộ 444 ca frontend qua 113 file đạt. Typecheck hai workspace, lint các file đổi và build web đạt.
+- Playwright Chrome trên DB E2E riêng xác nhận cảnh báo và điều hướng ở 390 và 1440 px. Tạo chính sách trong UI trả 201. Tuần có hiệu lực trả 200 và đủ 7 ngày. Ảnh kiểm thử lưu local ngoài patch.
+- Rollback bằng commit revert riêng của bản sửa nếu cần. Bản sửa không kèm migration. Các ghi dữ liệu kiểm thử giới hạn trong DB test.

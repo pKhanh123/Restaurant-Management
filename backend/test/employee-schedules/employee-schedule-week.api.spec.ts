@@ -93,6 +93,35 @@ describe('employee schedule week API', () => {
     expect(oversizedPage.status).toBe(400);
   });
 
+  it.each([
+    { mode: 'no settings baseline', settingsInitialized: false, laterPolicy: false },
+    { mode: 'no workweek policy', settingsInitialized: true, laterPolicy: false },
+    { mode: 'a policy starting after Monday', settingsInitialized: true, laterPolicy: true }
+  ])('returns an actionable conflict for $mode', async ({ settingsInitialized, laterPolicy }) => {
+    const main = await prismaTest.branch.findUniqueOrThrow({ where: { code: 'MAIN' } });
+    if (laterPolicy) {
+      await prismaTest.branchWorkweekPolicyVersion.updateMany({
+        where: { branchId: main.id },
+        data: { effectiveFrom: day('2026-09-29') }
+      });
+    } else {
+      await prismaTest.branchWorkweekPolicyVersion.deleteMany({ where: { branchId: main.id } });
+    }
+    if (settingsInitialized) {
+      await prismaTest.branchEmployeeSettingsRevision.create({ data: { branchId: main.id } });
+    }
+
+    const response = await request(app).get('/api/employee-schedules/week?weekStart=2026-09-28').set(auth());
+
+    expect(response.status).toBe(409);
+    expect(response.body.error).toMatchObject({
+      code: 'SCHEDULE_WORKWEEK_POLICY_MISSING',
+      message: expect.stringContaining('Ngày làm việc'),
+      details: { branchId: main.id, weekStart: '2026-09-28', settingsInitialized }
+    });
+    expect(response.body).not.toHaveProperty('data');
+  });
+
   it('keeps the existing schedule endpoint scoped to the default MAIN branch', async () => {
     const otherBranch = await prismaTest.branch.create({ data: { code: 'OTHER', name: 'Chi nhánh khác' } });
     const otherShift = await prismaTest.workShift.create({ data: { code: 'OTHER-MORNING', name: 'Ca sáng chi nhánh khác', startMinute: 480, endMinute: 720 } });

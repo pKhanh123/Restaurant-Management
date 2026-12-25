@@ -1,5 +1,5 @@
 export type ScheduleRecurrenceType = 'ONCE' | 'WEEKLY';
-export type ScheduleDomainErrorCode = 'SCHEDULE_DATE_INVALID' | 'SCHEDULE_TIME_INVALID' | 'SCHEDULE_RECURRENCE_INVALID';
+export type ScheduleDomainErrorCode = 'SCHEDULE_DATE_INVALID' | 'SCHEDULE_TIME_INVALID' | 'SCHEDULE_RECURRENCE_INVALID' | 'SCHEDULE_WORKWEEK_POLICY_MISSING';
 export type ScheduleConflictCode = 'SCHEDULE_DUPLICATE' | 'SCHEDULE_OVERLAP';
 export type SchedulePayBasis = 'MONTHLY' | 'HOURLY' | 'PER_SHIFT';
 
@@ -196,7 +196,9 @@ function effectiveWorkweek(versions: WorkweekPolicyProjection[], workDate: strin
   const effective = versions
     .filter(version => version.effectiveFrom <= workDate)
     .sort((left, right) => right.effectiveFrom.localeCompare(left.effectiveFrom) || right.revision - left.revision)[0];
-  if (!effective) throw new ScheduleDomainError('SCHEDULE_DATE_INVALID', 'Không có chính sách ngày làm việc hiệu lực');
+  if (!effective) {
+    throw new ScheduleDomainError('SCHEDULE_WORKWEEK_POLICY_MISSING', 'Cần cấu hình chính sách Ngày làm việc có hiệu lực cho tuần đã chọn.');
+  }
   return effective;
 }
 

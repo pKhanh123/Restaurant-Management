@@ -94,6 +94,45 @@ describe('employee schedule screen', () => {
   });
   afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
+  it('explains the missing policy, opens calendar settings and recovers on a configured week', async () => {
+    const openSettings = vi.fn();
+    api.fetchEmployeeScheduleWeekApi.mockRejectedValueOnce(
+      new api.ScheduleApiError('Cần cấu hình chính sách', 'SCHEDULE_WORKWEEK_POLICY_MISSING', 409, { settingsInitialized: true })
+    );
+    let screen: ReturnType<typeof create> & { unmount: () => void };
+    await act(async () => {
+      screen = create(<EmployeeScheduleScreen initialWeekStart="2026-09-28" onOpenCalendarSettings={openSettings} />) as typeof screen;
+    });
+
+    expect(screen!.root.findByProps({ testID: 'schedule-workweek-policy-warning' }).props.message)
+      .toContain('Ngày làm & Nghỉ');
+    expect(() => screen!.root.findByProps({ testID: 'schedule-days-scroll' })).toThrow();
+    expect(() => screen!.root.findByProps({ testID: 'schedule-empty' })).toThrow();
+
+    await act(async () => screen!.root.findByProps({ testID: 'schedule-open-calendar-settings' }).props.onPress());
+    expect(openSettings).toHaveBeenCalledOnce();
+
+    await act(async () => screen!.root.findByProps({ testID: 'schedule-week-next' }).props.onPress());
+    expect(() => screen!.root.findByProps({ testID: 'schedule-workweek-policy-warning' })).toThrow();
+    expect(screen!.root.findByProps({ testID: 'schedule-days-scroll' })).toBeDefined();
+    await act(async () => screen!.unmount());
+  });
+
+  it('explains when the settings baseline must be restored and omits the settings action', async () => {
+    api.fetchEmployeeScheduleWeekApi.mockRejectedValueOnce(
+      new api.ScheduleApiError('Cần cấu hình chính sách', 'SCHEDULE_WORKWEEK_POLICY_MISSING', 409, { settingsInitialized: false })
+    );
+    let screen: ReturnType<typeof create> & { unmount: () => void };
+    await act(async () => {
+      screen = create(<EmployeeScheduleScreen onOpenCalendarSettings={vi.fn()} />) as typeof screen;
+    });
+
+    expect(screen!.root.findByProps({ testID: 'schedule-workweek-policy-warning' }).props.message)
+      .toContain('khôi phục thiết lập nền');
+    expect(() => screen!.root.findByProps({ testID: 'schedule-open-calendar-settings' })).toThrow();
+    await act(async () => screen!.unmount());
+  });
+
   it('reveals + Thêm lịch in a selected blank cell and prefills employee and exact date', async () => {
     let screen: any;
     await act(async () => { screen = create(<EmployeeScheduleScreen initialWeekStart="2026-09-28" />); await Promise.resolve(); });

@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, AppState, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { CalendarDays, ChevronLeft, ChevronRight, Download, FileSpreadsheet, Search, Upload } from 'lucide-react-native';
 import {
-  downloadEmployeeScheduleExportApi, downloadEmployeeScheduleTemplateApi,
+  ScheduleApiError, downloadEmployeeScheduleExportApi, downloadEmployeeScheduleTemplateApi,
   fetchEmployeeScheduleShiftsApi, fetchEmployeeScheduleWeekApi,
   type ScheduleOccurrenceDto, type ScheduleShiftDto, type ScheduleExportFormat, type EmployeeScheduleWeekDto, type ScheduleWeekEmployeeDto
 } from '../../api/employeeScheduleManagement';
@@ -41,7 +41,10 @@ function shiftTone(shift: ScheduleOccurrenceDto, mode: 'light' | 'dark') {
     : { backgroundColor: '#F4F3F0', color: '#514C47', borderColor: '#D8D4CE' };
 }
 
-interface EmployeeScheduleScreenProps { initialWeekStart?: string }
+interface EmployeeScheduleScreenProps {
+  initialWeekStart?: string;
+  onOpenCalendarSettings?: () => void;
+}
 interface ScheduleCellSelection { employeeId: number; workDate: string }
 
 function getScheduleEmployeeRowHeight(
@@ -61,7 +64,7 @@ function getScheduleEmployeeRowHeight(
   return Math.max(...heights);
 }
 
-export const EmployeeScheduleScreen: React.FC<EmployeeScheduleScreenProps> = ({ initialWeekStart }) => {
+export const EmployeeScheduleScreen: React.FC<EmployeeScheduleScreenProps> = ({ initialWeekStart, onOpenCalendarSettings }) => {
   const { theme } = useTheme();
   const { token } = useAuth();
   const { employeeSchedulesRevision, employeeSettingsRevision } = useRestaurant();
@@ -76,6 +79,7 @@ export const EmployeeScheduleScreen: React.FC<EmployeeScheduleScreenProps> = ({ 
   const [shifts, setShifts] = useState<ScheduleShiftDto[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [workweekIssue, setWorkweekIssue] = useState<{ settingsInitialized: boolean } | null>(null);
   const [selection, setSelection] = useState<ScheduleCellSelection | null>(null);
   const [scheduleModalOpen, setScheduleModalOpen] = useState(false);
   const [editingOccurrence, setEditingOccurrence] = useState<ScheduleOccurrenceDto | undefined>();
@@ -88,10 +92,18 @@ export const EmployeeScheduleScreen: React.FC<EmployeeScheduleScreenProps> = ({ 
     try {
       const result = await fetchEmployeeScheduleWeekApi(token, { weekStart, search: search || undefined, page, pageSize: PAGE_SIZE });
       if (currentRequest !== requestId.current) return;
+      setWorkweekIssue(null);
       setData(result);
       if (result.pagination.totalPages > 0 && page > result.pagination.totalPages) setPage(result.pagination.totalPages);
     } catch (failure) {
-      if (currentRequest === requestId.current) setError(failure instanceof Error ? failure.message : 'Không thể tải lịch làm việc');
+      if (currentRequest !== requestId.current) return;
+      if (failure instanceof ScheduleApiError && failure.code === 'SCHEDULE_WORKWEEK_POLICY_MISSING') {
+        setData(null);
+        setWorkweekIssue({ settingsInitialized: failure.details?.settingsInitialized === true });
+      } else {
+        setWorkweekIssue(null);
+        setError(failure instanceof Error ? failure.message : 'Không thể tải lịch làm việc');
+      }
     } finally { if (currentRequest === requestId.current) setLoading(false); }
   }, [page, search, token, weekStart]);
 
@@ -262,22 +274,37 @@ export const EmployeeScheduleScreen: React.FC<EmployeeScheduleScreenProps> = ({ 
       </View>
     </View>
 
-    {error && <View style={styles.alertWrap}><InlineAlert title="Không thể tải lịch" message={error} testID="schedule-screen-error" /></View>}
+    {workweekIssue && <View style={styles.alertWrap}>
+      <InlineAlert
+        tone="warning"
+        title="Tuần đã chọn chưa có chính sách ngày làm việc"
+        message={workweekIssue.settingsInitialized
+          ? 'Vào Nhân viên → Thiết lập → Ngày làm & Nghỉ → Ngày làm việc để tạo phiên bản và chọn các ngày làm. Sau khi lưu, mở tuần có thứ Hai từ ngày chính sách bắt đầu có hiệu lực trở đi.'
+          : 'Chi nhánh chính chưa có thiết lập nền. Liên hệ quản trị hệ thống để khôi phục thiết lập nền, sau đó tạo chính sách Ngày làm việc trong Nhân viên → Thiết lập → Ngày làm & Nghỉ.'}
+        testID="schedule-workweek-policy-warning"
+      />
+      {workweekIssue.settingsInitialized && onOpenCalendarSettings && (
+        <Button testID="schedule-open-calendar-settings" variant="secondary" label="Mở thiết lập ngày làm việc" onPress={onOpenCalendarSettings} />
+      )}
+    </View>}
+    {error && !workweekIssue && <View style={styles.alertWrap}><InlineAlert title="Không thể tải lịch" message={error} testID="schedule-screen-error" /></View>}
     {loading && <View style={styles.loadingRow}><ActivityIndicator color={theme.primary} /><Text style={{ color: theme.textSecondary }}>Đang tải lịch…</Text></View>}
-    {!loading && scheduleState.kind === 'empty' && <EmptyState title="Chưa có nhân viên" description="Thêm hồ sơ nhân viên để bắt đầu xếp lịch." testID="schedule-empty" />}
+    {!loading && !workweekIssue && scheduleState.kind === 'empty' && <EmptyState title="Chưa có nhân viên" description="Thêm hồ sơ nhân viên để bắt đầu xếp lịch." testID="schedule-empty" />}
 
-    <View style={[styles.gridFrame, scrollLayout && styles.gridFrameInFlow, { backgroundColor: theme.surfaceBase }]}>
-      {scrollLayout ? grid : <ScrollView style={styles.gridVertical} showsVerticalScrollIndicator>{grid}</ScrollView>}
-    </View>
-
-    <View style={[styles.pager, { borderTopColor: theme.borderSubtle }]}>
-      <Text style={[styles.pagerText, { color: theme.textSecondary }]}>{data?.pagination.totalRows ?? 0} nhân viên</Text>
-      <View style={styles.pagerActions}>
-        <Pressable testID="schedule-page-previous" accessibilityRole="button" accessibilityLabel="Trang trước" disabled={page <= 1} onPress={() => setPage(value => Math.max(1, value - 1))} style={[styles.pageButton, { borderColor: theme.borderSubtle, opacity: page <= 1 ? 0.5 : 1 }]}><AppIcon icon={ChevronLeft} color={theme.textPrimary} size={16} /></Pressable>
-        <Text style={[styles.pagerText, { color: theme.textPrimary }]}>{data?.pagination.totalPages ? page : 0}/{data?.pagination.totalPages ?? 0}</Text>
-        <Pressable testID="schedule-page-next" accessibilityRole="button" accessibilityLabel="Trang sau" disabled={page >= (data?.pagination.totalPages ?? 0)} onPress={() => setPage(value => value + 1)} style={[styles.pageButton, { borderColor: theme.borderSubtle, opacity: page >= (data?.pagination.totalPages ?? 0) ? 0.5 : 1 }]}><AppIcon icon={ChevronRight} color={theme.textPrimary} size={16} /></Pressable>
+    {!workweekIssue && <>
+      <View style={[styles.gridFrame, scrollLayout && styles.gridFrameInFlow, { backgroundColor: theme.surfaceBase }]}>
+        {scrollLayout ? grid : <ScrollView style={styles.gridVertical} showsVerticalScrollIndicator>{grid}</ScrollView>}
       </View>
-    </View>
+
+      <View style={[styles.pager, { borderTopColor: theme.borderSubtle }]}>
+        <Text style={[styles.pagerText, { color: theme.textSecondary }]}>{data?.pagination.totalRows ?? 0} nhân viên</Text>
+        <View style={styles.pagerActions}>
+          <Pressable testID="schedule-page-previous" accessibilityRole="button" accessibilityLabel="Trang trước" disabled={page <= 1} onPress={() => setPage(value => Math.max(1, value - 1))} style={[styles.pageButton, { borderColor: theme.borderSubtle, opacity: page <= 1 ? 0.5 : 1 }]}><AppIcon icon={ChevronLeft} color={theme.textPrimary} size={16} /></Pressable>
+          <Text style={[styles.pagerText, { color: theme.textPrimary }]}>{data?.pagination.totalPages ? page : 0}/{data?.pagination.totalPages ?? 0}</Text>
+          <Pressable testID="schedule-page-next" accessibilityRole="button" accessibilityLabel="Trang sau" disabled={page >= (data?.pagination.totalPages ?? 0)} onPress={() => setPage(value => value + 1)} style={[styles.pageButton, { borderColor: theme.borderSubtle, opacity: page >= (data?.pagination.totalPages ?? 0) ? 0.5 : 1 }]}><AppIcon icon={ChevronRight} color={theme.textPrimary} size={16} /></Pressable>
+        </View>
+      </View>
+    </>}
 
   </>;
 
@@ -314,7 +341,7 @@ const styles = StyleSheet.create({
   weekLabel: { fontFamily: typography.families.bodySemibold, fontSize: typography.sizes.sm },
   viewMode: { alignItems: 'center', borderRadius: radii.md, borderWidth: 1, flexDirection: 'row', gap: spacing.sm, minHeight: 44, paddingHorizontal: spacing.md },
   viewModeText: { fontFamily: typography.families.bodyMedium, fontSize: typography.sizes.sm },
-  alertWrap: { paddingHorizontal: spacing.lg },
+  alertWrap: { gap: spacing.sm, paddingHorizontal: spacing.lg },
   loadingRow: { alignItems: 'center', flexDirection: 'row', gap: spacing.sm, paddingHorizontal: spacing.lg, paddingVertical: spacing.sm },
   gridFrame: { flex: 1, marginHorizontal: spacing.lg, minHeight: 240, overflow: 'hidden' },
   gridFrameInFlow: { flexGrow: 0, flexShrink: 0, flexBasis: 'auto' },

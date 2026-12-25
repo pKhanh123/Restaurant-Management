@@ -21,10 +21,10 @@ Lập baseline, danh mục bất biến và change manifest theo file/block đ�
 - [x] Kiểm diff của chính tài liệu audit, cập nhật `TASKS.md`, bàn giao kết quả và phần chưa kiểm chứng.
 
 ## Next Step
-Theo dõi CI của commit trên nhánh triển khai. Chỉ ghi xác minh từ xa khi run CI của đúng SHA đạt.
+Đối chiếu kết quả CI của commit sửa Lịch làm việc trên GitHub theo đúng SHA.
 
 ## Current Phase
-Phase 9
+Phase 10
 
 ## Phases
 
@@ -82,6 +82,15 @@ Phase 9
 **Status:** complete
 
 CI từ xa là bước xác minh sau push. Kết quả suite MySQL local và các lần chạy lại được ghi riêng, không suy ra từ kiểm thử web.
+
+### Phase 10: Xử lý lịch làm việc thiếu chính sách
+- [x] Trả lỗi 409 có mã riêng cho tuần thiếu chính sách hiệu lực. Giữ hành vi tuần có cấu hình và quyền truy cập hiện tại.
+- [x] Hướng dẫn quản trị cấu hình Ngày làm việc, mở đúng tab thiết lập khi có dữ liệu nền.
+- [x] Kiểm API trên MySQL test, giao diện trên Chrome và chạy các kiểm tra liên quan.
+- [x] Rà diff và ghi kết quả local trong [tiến độ](progress.md).
+**Status:** complete
+
+Phase 10 là bản sửa API và giao diện được duyệt riêng. Commit và push trên nhánh triển khai. Đối chiếu kết quả từ xa trên GitHub Actions theo SHA của bản sửa.
 
 ## Kế hoạch thực thi sau khi có scope PILOT/IMPLEMENT
 1. Chốt một role/flow/màn hình, viewport và mode; xác nhận chủ sở hữu, breakpoint, trạng thái quan trọng. Tạo manifest allowlist **file và block** cho batch đó; mặc định phần còn lại khóa.

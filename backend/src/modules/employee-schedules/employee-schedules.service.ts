@@ -464,14 +464,30 @@ export class EmployeeSchedulesService {
       occurrencesByEmployee.set(occurrence.employeeId, current);
     }
 
-    return {
-      weekStart: query.weekStart,
-      weekEnd,
-      calendarDays: buildScheduleCalendarMetadata({
+    let calendarDays;
+    try {
+      calendarDays = buildScheduleCalendarMetadata({
         weekStart: query.weekStart,
         workweekVersions: workweekRows.map(workweekProjection),
         holidays: holidayRows.map(holidayProjection)
-      }),
+      });
+    } catch (error) {
+      if (!(error instanceof ScheduleDomainError) || error.code !== 'SCHEDULE_WORKWEEK_POLICY_MISSING') throw error;
+      const settings = await prisma.branchEmployeeSettingsRevision.findUnique({
+        where: { branchId },
+        select: { branchId: true }
+      });
+      throw ApiError.conflict(error.message, error.code, {
+        branchId,
+        weekStart: query.weekStart,
+        settingsInitialized: settings !== null
+      });
+    }
+
+    return {
+      weekStart: query.weekStart,
+      weekEnd,
+      calendarDays,
       employees: employees.map(employee => ({
         id: employee.id,
         code: employee.code,

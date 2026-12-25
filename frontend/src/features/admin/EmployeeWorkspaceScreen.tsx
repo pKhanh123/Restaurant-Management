@@ -16,6 +16,11 @@ export type EmployeeWorkspaceSection = 'directory' | 'schedule' | 'attendance' |
 export const EmployeeWorkspaceScreen: React.FC = () => {
   const { theme } = useTheme();
   const [section, setSection] = useState<EmployeeWorkspaceSection>('directory');
+  const [openCalendarSettings, setOpenCalendarSettings] = useState(false);
+  const openSettings = (calendar: boolean) => {
+    setOpenCalendarSettings(calendar);
+    setSection('settings');
+  };
   const navigateFromSettings = (destination: string) => {
     const targets: Record<string, EmployeeWorkspaceSection> = {
       'employee-directory': 'directory', 'employee-schedule': 'schedule', 'employee-attendance': 'attendance', 'employee-payroll': 'payroll'
@@ -78,7 +83,7 @@ export const EmployeeWorkspaceScreen: React.FC = () => {
         testID="employee-workspace-settings"
         accessibilityRole="tab"
         accessibilityState={{ selected: section === 'settings' }}
-        onPress={() => setSection('settings')}
+        onPress={() => openSettings(false)}
         style={[styles.tab, section === 'settings' && { backgroundColor: theme.interactiveSecondary, borderBottomColor: theme.primary }]}
       >
         <AppIcon icon={Settings} color={section === 'settings' ? theme.primary : theme.textSecondary} size={18} />
@@ -89,14 +94,17 @@ export const EmployeeWorkspaceScreen: React.FC = () => {
       {section === 'directory'
         ? <EmployeeManagementScreen />
         : section === 'schedule'
-          ? <EmployeeScheduleScreen />
+          ? <EmployeeScheduleScreen onOpenCalendarSettings={() => openSettings(true)} />
           : section === 'attendance'
             ? <EmployeeAttendanceScreen />
             : section === 'payroll'
               ? <EmployeePayrollScreen />
               : section === 'commission'
                 ? <EmployeeCommissionScreen />
-                : <EmployeeSettingsScreen onNavigate={navigateFromSettings} />}
+                : <EmployeeSettingsScreen
+                  initialSection={openCalendarSettings ? 'calendar' : 'initialization'}
+                  onNavigate={navigateFromSettings}
+                />}
     </View>
   </View>;
 };
