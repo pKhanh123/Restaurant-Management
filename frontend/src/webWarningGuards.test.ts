@@ -8,8 +8,8 @@ const readSource = (relativePath: string) =>
 const readWorkspaceFile = (relativePath: string) =>
   readFileSync(resolve(__dirname, '..', '..', relativePath), 'utf8');
 
-const seededPasswordFallback = (source: string, role: 'ADMIN' | 'CASHIER' | 'KITCHEN') =>
-  source.match(new RegExp(`process\\.env\\.SEED_${role}_PASSWORD \\|\\| '([^']+)'`))?.[1];
+const testSeedPassword = (source: string, role: 'ADMIN' | 'CASHIER' | 'KITCHEN') =>
+  source.match(new RegExp(`process\\.env\\.SEED_${role}_PASSWORD\\s*\\|\\|\\s*\\(isTestEnv\\s*\\?\\s*'([^']+)'\\s*:\\s*''\\)`))?.[1];
 
 describe('web warning guards', () => {
   it('does not pass pointerEvents as a View prop in ToastContext', () => {
@@ -36,12 +36,14 @@ describe('web warning guards', () => {
     expect(source).not.toContain('accessible={Boolean(accessibilityLabel)}');
   });
 
-  it('keeps frontend demo login passwords aligned with seeded demo users', () => {
+  it('keeps frontend demo login aligned with test-only seed accounts', () => {
     const seedSource = readWorkspaceFile('backend/prisma/seed.ts');
     const authSource = readSource('contexts/AuthContext.tsx');
 
-    expect(authSource).toContain(`p: '${seededPasswordFallback(seedSource, 'CASHIER')}'`);
-    expect(authSource).toContain(`p: '${seededPasswordFallback(seedSource, 'KITCHEN')}'`);
-    expect(authSource).toContain(`p: '${seededPasswordFallback(seedSource, 'ADMIN')}'`);
+    for (const role of ['CASHIER', 'KITCHEN', 'ADMIN'] as const) {
+      const password = testSeedPassword(seedSource, role);
+      expect(password, `${role} must have a test-only seed password`).toBeDefined();
+      expect(authSource).toContain(`${role}: { u: '${role.toLowerCase()}', p: '${password}' }`);
+    }
   });
 });
