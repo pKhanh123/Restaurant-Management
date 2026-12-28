@@ -717,40 +717,33 @@ export class InventoryService {
     actor: { id: number; name?: string | null },
     db: PrismaClient = defaultPrisma
   ) {
-    return await db.$transaction(async (tx) => {
+    const { directIngredient, ...result } = await db.$transaction(async (tx) => {
       let totalCostAmount = 0;
+      let directIngredient: Awaited<ReturnType<typeof tx.ingredient.update>> | undefined;
       const deductedIngredients: Array<{ ingredientId: number; name: string; quantityDeducted: number; costAmount: number }> = [];
 
       if (dto.type === 'INGREDIENT') {
-        const ingredient = await tx.ingredient.findUnique({
-          where: { id: dto.ingredientId }
-        });
+        const ingredientId = dto.ingredientId!;
+        const ingredient = (await lockCurrentIngredients(tx, [ingredientId])).get(ingredientId);
 
         if (!ingredient) {
           throw ApiError.notFound(`Nguyên liệu ID ${dto.ingredientId} không tồn tại`);
+        }
+        if (!ingredient.isActive) throw ApiError.conflict('Nguyên liệu đã ngừng sử dụng');
+        const tolerance = 8 * Number.EPSILON * Math.max(Math.abs(ingredient.currentStock), dto.quantity);
+        if (ingredient.currentStock <= 0 || dto.quantity - ingredient.currentStock > tolerance) {
+          throw ApiError.conflict('Số lượng hao hụt vượt tồn hiện tại');
         }
 
         const costAmount = Math.round(dto.quantity * ingredient.costPerUnit);
         totalCostAmount += costAmount;
 
-        const updatedIng = await tx.ingredient.update({
+        directIngredient = await tx.ingredient.update({
           where: { id: ingredient.id },
           data: {
-            currentStock: { decrement: dto.quantity }
+            currentStock: Math.max(0, ingredient.currentStock - dto.quantity)
           }
         });
-
-        if (updatedIng.minThreshold > 0 && updatedIng.currentStock <= updatedIng.minThreshold) {
-          emitToRoom('restaurant:kds', 'inventory:lowStockAlert', {
-            id: updatedIng.id,
-            sku: updatedIng.sku,
-            name: updatedIng.name,
-            unit: updatedIng.unit,
-            currentStock: updatedIng.currentStock,
-            minThreshold: updatedIng.minThreshold,
-            isDepleted: updatedIng.currentStock <= 0
-          });
-        }
 
         await tx.inventoryTransaction.create({
           data: {
@@ -770,7 +763,7 @@ export class InventoryService {
           costAmount
         });
 
-        await AuditService.log({
+        await AuditService.logInTransaction(tx, {
           action: 'KITCHEN_WASTE_RECORDED',
           targetType: 'Ingredient',
           targetId: ingredient.id,
@@ -866,14 +859,28 @@ export class InventoryService {
 
       return {
         totalCostAmount,
-        deductedIngredients
+        deductedIngredients,
+        directIngredient
       };
+    });
+    if (directIngredient && directIngredient.minThreshold > 0 && directIngredient.currentStock <= directIngredient.minThreshold) {
+      const { id, sku, name, unit, currentStock, minThreshold } = directIngredient;
+      emitToRoom('restaurant:kds', 'inventory:lowStockAlert', {
+        id, sku, name, unit, currentStock, minThreshold, isDepleted: currentStock <= 0
+      });
+    }
+    return result;
+  }
+
+  static getKitchenWasteIngredients(db: PrismaClient = defaultPrisma) {
+    return db.ingredient.findMany({
+      where: { isActive: true },
+      orderBy: [{ name: 'asc' }, { id: 'asc' }],
+      select: { id: true, sku: true, name: true, unit: true, currentStock: true }
     });
   }
 
-  /**
-   * Lấy danh sách cảnh báo tồn kho thấp (currentStock <= minThreshold)
-   */
+  /** Lấy danh sách cảnh báo tồn kho thấp (currentStock <= minThreshold). */
   static async getLowStockAlerts(db: PrismaClient = defaultPrisma) {
     const ingredients = await db.ingredient.findMany({
       where: {

@@ -222,6 +222,19 @@ export async function recordKitchenWasteApi(
   return json.data;
 }
 
+export type KitchenWasteIngredient = Pick<LowStockAlertDto, 'id' | 'sku' | 'name' | 'unit' | 'currentStock'>;
+
+export async function fetchKitchenWasteIngredientsApi(token: string): Promise<KitchenWasteIngredient[]> {
+  const res = await fetch(`${getApiBaseUrl()}/api/inventory/kitchen-waste/ingredients`, {
+    headers: getAuthHeaders(token)
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error?.message || `Lỗi tải danh sách nguyên liệu (${res.status})`);
+  }
+  return (await res.json()).data;
+}
+
 export async function fetchLowStockAlertsApi(
   token: string | null
 ): Promise<LowStockAlertDto[]> {

@@ -226,6 +226,14 @@ export class InventoryController {
     }
   }
 
+  static async getKitchenWasteIngredients(_req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      res.json({ data: await InventoryService.getKitchenWasteIngredients() });
+    } catch (error) {
+      next(error);
+    }
+  }
+
   static async getLowStockAlerts(_req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const data = await InventoryService.getLowStockAlerts();

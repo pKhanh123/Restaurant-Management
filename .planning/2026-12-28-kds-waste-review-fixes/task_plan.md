@@ -6,7 +6,7 @@ Xử lý các phát hiện từ Ponytail về nhập số lượng, tồn kho, n
 
 ## Next Step
 
-Chụp baseline của đúng các file hao hụt đã được rà soát vào worktree riêng.
+Sửa quy tắc nhập số lượng và bỏ kiểm tồn cũ trong form, kèm test hồi quy.
 
 ## Current Phase
 
@@ -27,7 +27,7 @@ Giai đoạn 3, triển khai theo từng commit.
 **Status:** complete
 
 ### Phase 3: Triển khai các nhóm sửa
-- [ ] Commit baseline tính năng hao hụt đang có trong bản làm việc gốc.
+- [x] Commit baseline tính năng hao hụt đang có trong bản làm việc gốc.
 - [ ] `1.500` gửi 1500, `1,5` gửi 1.5. Từ chối dấu phân nhóm sai và giữ quy tắc nhất quán với số tồn hiển thị.
 - [ ] Quyết theo tồn mới nhất ở backend. Có test nhập kho từ 5 lên 10 khi form đang mở rồi ghi hao hụt 8.
 - [ ] Tồn còn lại trong ngưỡng sai số về 0 và cảnh báo báo hết. Sai số vượt ngưỡng vẫn bị từ chối.
@@ -51,7 +51,7 @@ Giai đoạn 3, triển khai theo từng commit.
 
 ## Decisions Made
 
-- Nhánh riêng mang baseline tính năng từ đúng bảy file mã/test đang làm dở. TASKS.md và kế hoạch khác trong thư mục gốc vẫn để tại chỗ.
+- Nhánh riêng mang baseline tính năng từ đúng tám file mã/test đang làm dở. TASKS.md và kế hoạch khác trong thư mục gốc vẫn để tại chỗ.
 - Số lượng dùng quy ước Việt Nam. Dấu chấm chỉ phân nhóm nghìn theo nhóm ba chữ số, dấu phẩy phân cách phần lẻ. Ví dụ `1.500,25`.
 - Tồn hiển thị trong form là giá trị tham khảo. API quyết định trong giao dịch sau khi khóa dòng nguyên liệu.
 - Kiểm thử chỉ tạo dữ liệu mẫu trên database test độc lập bind loopback.
