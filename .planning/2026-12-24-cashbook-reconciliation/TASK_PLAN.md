@@ -45,3 +45,9 @@
 - [x] Kiểm tra phiên két qua API/MySQL từ giao diện với tồn đầu 100.000 ₫, thực đếm 95.000 ₫. Lý do là bắt buộc khi lệch, và −5.000 ₫ cùng lý do vẫn đọc được khi mở lại phiên đã chốt.
 - [x] Suite backend đạt 1.337/1.337 ca trong 170 tệp trên MySQL 8.4, sau 41 migration. Frontend đạt 442/442 ca trong 113 tệp. Typecheck hai workspace và build backend/web đạt. Lint không có lỗi, còn 12 cảnh báo frontend và 2 cảnh báo backend ở các file ngoài phạm vi sửa.
 - Dùng hai schema `_test` riêng cho Vitest và Playwright. Lần chạy đầu gặp mật khẩu mẫu không khớp, đã đồng bộ tài khoản fixture trong schema Playwright trước khi chạy lại. Ảnh và trace lưu local trong `.local-tools/cashier-resume-qa/`. Chưa chạy CI GitHub hoặc kiểm tra ứng dụng native.
+
+## Tối giản thanh điều hướng Thu ngân
+
+- [x] Giữ một mục “Ca thu ngân” trên điều hướng, bỏ nhãn vai trò “Thu ngân” lặp ở đầu trang và giữ nhãn “Bếp”.
+- [x] Kiểm tra điều hướng ở 393, 1024 và 1280 px. Playwright đạt 16/16 ca Sổ quỹ và điều hướng trên Chrome, gồm đối soát theo ngày và mở/chốt két qua API/MySQL test riêng trên desktop và mobile.
+- [x] Frontend đạt 462/462 test. Typecheck, lint file thay đổi và build web đạt.

@@ -175,7 +175,7 @@ export const RoleTabs: React.FC = () => {
               <View style={styles.operationLogoPlate}>
                 <BrandMark compact={isMobile} size={isMobile ? 'small' : 'medium'} />
               </View>
-              {!inlineCashierTabs && !isMobile &&
+              {user?.role === 'KITCHEN' && !isMobile &&
                 <Text style={[styles.roleText, { color: operationBar.muted }]} numberOfLines={1}>{roleLabel}</Text>}
             </View>
           ) : (
@@ -190,7 +190,6 @@ export const RoleTabs: React.FC = () => {
           )}
         </View>
         {inlineCashierTabs && <NavigationItems tabs={tabs} activeTab={selected.key} onSelect={selectTab} command />}
-        {!isMobile && inlineCashierTabs && <Text style={[styles.roleText, { color: operationBar.muted }]}>{roleLabel}</Text>}
         <View style={styles.actions}>
           {hasSeparateNavigation && (
             <Pressable

@@ -91,7 +91,19 @@ test('daily issues open original invoice; typed manual reference is never made c
 test('cashier checks the open drawer and selects a Vietnam reconciliation date from the calendar', async ({ page }) => {
   await page.clock.setFixedTime(new Date('2026-03-01T19:00:00.000Z'));
   const { reads, writes } = await mockedStaff(page);
-  await page.getByTestId('tab-cashier').click();
+  const commandBar = page.getByTestId('operation-command-bar');
+  const cashierTab = page.getByRole('tab', { name: 'Ca thu ngân', exact: true });
+  await expect(commandBar.getByText('Thu ngân', { exact: true })).toHaveCount(0);
+  await expect(cashierTab).toHaveCount(1);
+  const viewport = page.viewportSize()!;
+  if (viewport.width >= 1200) {
+    await page.setViewportSize({ ...viewport, width: 1024 });
+    await expect(commandBar.getByText('Thu ngân', { exact: true })).toHaveCount(0);
+    await expect(cashierTab).toHaveCount(1);
+    await page.setViewportSize(viewport);
+  }
+  await cashierTab.click();
+  await expect(cashierTab).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByRole('heading', { name: 'Ca thu ngân' })).toBeVisible();
   await expect(page.getByText('Két đang mở', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Phiên #22 · Đang mở', exact: true }).click();
