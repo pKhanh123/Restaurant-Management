@@ -731,7 +731,8 @@ export class InventoryService {
         }
         if (!ingredient.isActive) throw ApiError.conflict('Nguyên liệu đã ngừng sử dụng');
         const tolerance = 8 * Number.EPSILON * Math.max(Math.abs(ingredient.currentStock), dto.quantity);
-        if (ingredient.currentStock <= 0 || dto.quantity - ingredient.currentStock > tolerance) {
+        const remainingStock = ingredient.currentStock - dto.quantity;
+        if (ingredient.currentStock <= 0 || remainingStock < -tolerance) {
           throw ApiError.conflict('Số lượng hao hụt vượt tồn hiện tại');
         }
 
@@ -741,7 +742,7 @@ export class InventoryService {
         directIngredient = await tx.ingredient.update({
           where: { id: ingredient.id },
           data: {
-            currentStock: Math.max(0, ingredient.currentStock - dto.quantity)
+            currentStock: remainingStock <= tolerance ? 0 : remainingStock
           }
         });
 

@@ -6,7 +6,7 @@ Xử lý các phát hiện từ Ponytail về nhập số lượng, tồn kho, n
 
 ## Next Step
 
-Sửa quy tắc nhập số lượng và bỏ kiểm tồn cũ trong form, kèm test hồi quy.
+Hoàn tất kiểm tra bốn dòng BOM, tìm kiếm dùng chung và chạy Playwright.
 
 ## Current Phase
 
@@ -28,10 +28,10 @@ Giai đoạn 3, triển khai theo từng commit.
 
 ### Phase 3: Triển khai các nhóm sửa
 - [x] Commit baseline tính năng hao hụt đang có trong bản làm việc gốc.
-- [ ] `1.500` gửi 1500, `1,5` gửi 1.5. Từ chối dấu phân nhóm sai và giữ quy tắc nhất quán với số tồn hiển thị.
+- [x] `1.500` gửi 1500, `1,5` gửi 1.5. Từ chối dấu phân nhóm sai và giữ quy tắc nhất quán với số tồn hiển thị.
 - [ ] Quyết theo tồn mới nhất ở backend. Có test nhập kho từ 5 lên 10 khi form đang mở rồi ghi hao hụt 8.
-- [ ] Tồn còn lại trong ngưỡng sai số về 0 và cảnh báo báo hết. Sai số vượt ngưỡng vẫn bị từ chối.
-- [ ] Ép lỗi ghi audit, xác minh tồn và giao dịch được hoàn tác và không phát cảnh báo.
+- [x] Tồn còn lại trong ngưỡng sai số về 0 và cảnh báo báo hết. Sai số vượt ngưỡng vẫn bị từ chối.
+- [x] Ép lỗi ghi audit, xác minh tồn và giao dịch được hoàn tác và không phát cảnh báo.
 - [ ] Playwright đối chiếu đủ bốn dòng BOM. KDS dùng cùng hàm chuẩn hóa tìm kiếm với POS.
 
 **Status:** in_progress

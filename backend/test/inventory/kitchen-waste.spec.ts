@@ -1,6 +1,8 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
 import request from 'supertest';
 import { app } from '../../src/app';
+import * as socket from '../../src/lib/socket';
+import { AuditService } from '../../src/modules/audit/audit.service';
 import { prismaTest, validateTestEnvironment, truncateAllTables, seededUserIds } from '../helpers/database';
 import { seedDatabase } from '../../prisma/seed';
 import jwt from 'jsonwebtoken';
@@ -42,6 +44,14 @@ describe('Kitchen Waste & Low Stock Alerts API (Phase 10 - Slice 10.1)', () => {
     await prismaTest.$disconnect();
   });
 
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  function recordIngredientWaste(ingredientId: number, quantity: number) {
+    return request(app).post('/api/inventory/kitchen-waste')
+      .set('Authorization', `Bearer ${kitchenToken}`)
+      .send({ type: 'INGREDIENT', ingredientId, quantity, reason: 'Rơi vỡ khay' });
+  }
+
   describe('Permissions', () => {
     it('rejects unauthenticated request with 401 UNAUTHENTICATED', async () => {
       const res = await request(app)
@@ -70,16 +80,48 @@ describe('Kitchen Waste & Low Stock Alerts API (Phase 10 - Slice 10.1)', () => {
       });
       const active = await create('QA-WASTE-STOCK', true);
       const inactive = await create('QA-WASTE-INACTIVE', false);
-      const waste = (id: number, quantity: number) => request(app).post('/api/inventory/kitchen-waste')
-        .set('Authorization', `Bearer ${kitchenToken}`)
-        .send({ type: 'INGREDIENT', ingredientId: id, quantity, reason: 'Rơi vỡ khay' });
-
-      expect((await waste(inactive.id, 1)).status).toBe(409);
-      const results = await Promise.all([waste(active.id, 3.5), waste(active.id, 3.5)]);
+      expect((await recordIngredientWaste(inactive.id, 1)).status).toBe(409);
+      const results = await Promise.all([recordIngredientWaste(active.id, 3.5), recordIngredientWaste(active.id, 3.5)]);
       expect(results.map(result => result.status).sort()).toEqual([201, 409]);
       expect((await prismaTest.ingredient.findUniqueOrThrow({ where: { id: active.id } })).currentStock).toBe(1.5);
       expect(await prismaTest.inventoryTransaction.count({ where: { ingredientId: active.id, type: 'KITCHEN_WASTE' } })).toBe(1);
       expect(await prismaTest.inventoryTransaction.count({ where: { ingredientId: inactive.id } })).toBe(0);
+    });
+
+    it('snaps roundoff to zero and reports depletion after recording exact stock', async () => {
+      const ingredient = await prismaTest.ingredient.create({
+        data: { sku: 'QA-WASTE-FRACTION', name: 'Fractional stock', unit: 'kg', currentStock: 0.1 + 0.2, minThreshold: 0.1 }
+      });
+      const emit = vi.spyOn(socket, 'emitToRoom');
+      const ledger = { ingredientId: ingredient.id, type: 'KITCHEN_WASTE' as const };
+
+      expect((await recordIngredientWaste(ingredient.id, 0.300000000001)).status).toBe(409);
+      expect(await prismaTest.inventoryTransaction.count({ where: ledger })).toBe(0);
+      expect(emit).not.toHaveBeenCalled();
+
+      expect((await recordIngredientWaste(ingredient.id, 0.3)).status).toBe(201);
+      expect((await prismaTest.ingredient.findUniqueOrThrow({ where: { id: ingredient.id } })).currentStock).toBe(0);
+      expect((await prismaTest.inventoryTransaction.findFirstOrThrow({ where: ledger })).quantity).toBe(-0.3);
+      expect(emit).toHaveBeenCalledOnce();
+      expect(emit).toHaveBeenCalledWith('restaurant:kds', 'inventory:lowStockAlert',
+        expect.objectContaining({ id: ingredient.id, currentStock: 0, isDepleted: true }));
+    });
+
+    it('rolls back ingredient stock and its transaction and skips alerts when the audit write fails', async () => {
+      const ingredient = await prismaTest.ingredient.create({
+        data: { sku: 'QA-WASTE-AUDIT', name: 'Audit failure stock', unit: 'kg', currentStock: 5, minThreshold: 2 }
+      });
+      const audit = vi.spyOn(AuditService, 'logInTransaction').mockRejectedValueOnce(new Error('Injected kitchen waste audit failure'));
+      const emit = vi.spyOn(socket, 'emitToRoom');
+
+      expect((await recordIngredientWaste(ingredient.id, 4)).status).toBe(500);
+      expect(audit).toHaveBeenCalledOnce();
+      expect((await prismaTest.ingredient.findUniqueOrThrow({ where: { id: ingredient.id } })).currentStock).toBe(5);
+      expect(await prismaTest.inventoryTransaction.count({ where: { ingredientId: ingredient.id } })).toBe(0);
+      expect(await prismaTest.auditLog.count({
+        where: { action: 'KITCHEN_WASTE_RECORDED', targetType: 'Ingredient', targetId: ingredient.id }
+      })).toBe(0);
+      expect(emit).not.toHaveBeenCalled();
     });
 
     it('records direct ingredient waste, decrements stock and logs transaction', async () => {

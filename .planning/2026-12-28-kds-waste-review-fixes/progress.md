@@ -13,3 +13,6 @@ Mở worktree `.worktrees/kds-waste-review-fixes-20261228`. Đọc kế hoạch 
 - Commit `9b456a7` mở kế hoạch, `662eb88` ghi baseline gồm tám file đã rà soát.
 - Đã sửa nhập số theo định dạng Việt Nam và bỏ kiểm tồn từ dữ liệu cũ trong form. 18/18 test số lượng, typecheck và lint frontend đạt. Đã viết ca Playwright nhập thêm 5 kg trong khi form đang hiện tồn 5 kg, chờ chạy trên MySQL test.
 - MySQL test lắng nghe loopback cổng 51965. Sửa phép xác minh đường dẫn máy chủ bằng chế độ đọc raw của mysql CLI trước khi tạo schema.
+
+- Backend build, lint và tích hợp hao hụt 10/10 đạt. Có test tồn lẻ về 0, báo hết, từ chối vượt dung sai và hoàn tác khi audit lỗi.
+- Lượt MySQL đầu dừng ở seed quá 30 giây. Đã xác minh lại đúng thư mục MySQL dùng một lần, điều chỉnh đồng bộ ghi đĩa cho instance test và chạy lại với hook timeout 90 giây. Không đổi cấu hình máy chủ vận hành.
