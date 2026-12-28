@@ -18,11 +18,19 @@ async function openKitchenWaste(page: Page) {
 }
 
 async function submitWaste(page: Page) {
-  const saved = page.waitForResponse(response =>
-    new URL(response.url()).pathname === '/api/inventory/kitchen-waste' && response.request().method() === 'POST'
-  );
-  await page.getByTestId('btn-confirm-submit-waste').click();
-  return saved;
+  const [response] = await Promise.all([
+    page.waitForResponse(response =>
+      new URL(response.url()).pathname === '/api/inventory/kitchen-waste' && response.request().method() === 'POST'
+    ),
+    page.getByTestId('btn-confirm-submit-waste').click()
+  ]);
+  return response;
+}
+
+async function getIngredientStock(request: APIRequestContext, headers: Record<string, string>, ingredientId: number): Promise<number> {
+  const response = await request.get(`/api/inventory/ingredients/${ingredientId}`, { headers });
+  expect(response.status()).toBe(200);
+  return (await response.json()).data.currentStock;
 }
 
 test('kitchen browses and searches dishes before recording the selected BOM waste', async ({ page, request }) => {
@@ -35,11 +43,12 @@ test('kitchen browses and searches dishes before recording the selected BOM wast
   const headers = await loginAdmin(request);
   const recipe = await request.get(`/api/inventory/recipes/${dish.id}`, { headers });
   expect(recipe.status()).toBe(200);
-  const [ingredient] = (await recipe.json()).data.ingredients;
-  const stockPath = `/api/inventory/ingredients/${ingredient.ingredientId}`;
-  const before = await request.get(stockPath, { headers });
-  expect(before.status()).toBe(200);
-  const openingStock = (await before.json()).data.currentStock;
+  const ingredients: Array<{ ingredientId: number; grossQuantity: number }> = (await recipe.json()).data.ingredients;
+  expect(ingredients).toHaveLength(4);
+  const openingStocks = await Promise.all(ingredients.map(async ingredient => ({
+    ...ingredient,
+    currentStock: await getIngredientStock(request, headers, ingredient.ingredientId)
+  })));
 
   await openKitchenWaste(page);
   const search = page.getByRole('textbox', { name: 'Tìm món theo tên hoặc mã' });
@@ -54,7 +63,7 @@ test('kitchen browses and searches dishes before recording the selected BOM wast
 
   await search.fill('khong-co-mon-khop-qa');
   await expect(page.getByText('Không tìm thấy món phù hợp.')).toBeVisible();
-  await search.fill('combo 1 nguoi');
+  await search.fill('combo  1   nguoi');
   const option = rail.getByRole('button', { name: `${dish.name} ${dish.sku}`, exact: true });
   await expect(option).toBeVisible();
   await search.fill(dish.sku);
@@ -65,9 +74,10 @@ test('kitchen browses and searches dishes before recording the selected BOM wast
   const response = await submitWaste(page);
   expect(response.status()).toBe(201);
   expect(response.request().postDataJSON()).toMatchObject({ type: 'MENU_ITEM', menuItemId: dish.id, quantity: 2 });
-  const after = await request.get(stockPath, { headers });
-  expect(after.status()).toBe(200);
-  expect((await after.json()).data.currentStock).toBeCloseTo(openingStock - 2 * ingredient.grossQuantity);
+  await Promise.all(openingStocks.map(async ingredient => {
+    const remainingStock = await getIngredientStock(request, headers, ingredient.ingredientId);
+    expect(remainingStock, `Stock of ingredient ${ingredient.ingredientId}`).toBeCloseTo(ingredient.currentStock - 2 * ingredient.grossQuantity);
+  }));
 });
 
 test('kitchen can find and record fractional waste for an ingredient above its alert threshold', async ({ page, request }) => {
@@ -101,7 +111,7 @@ test('kitchen can find and record fractional waste for an ingredient above its a
     await quantity.fill('2');
   }
   const ingredient = page.getByRole('button', { name: new RegExp(name) });
-  await search.fill(`dau thu ${suffix}`);
+  await search.fill(`dau   thu ${suffix}`);
   await expect(ingredient).toBeVisible();
   await search.fill(sku);
   await expect(ingredient).toContainText('Tồn 20 kg');
@@ -117,37 +127,38 @@ test('kitchen can find and record fractional waste for an ingredient above its a
   await quantity.fill('1,5');
   expect((await submitWaste(page)).status()).toBe(201);
   await expect(submit).toBeHidden();
-  const record = await request.get(`/api/inventory/ingredients/${id}`, { headers });
-  expect(record.status()).toBe(200);
-  expect((await record.json()).data.currentStock).toBe(18.5);
+  expect(await getIngredientStock(request, headers, id)).toBe(18.5);
 });
 
-test('kitchen can record waste after stock increases while the form is open', async ({ page, request }) => {
-  const headers = await loginAdmin(request);
-  const sku = `E2E-WASTE-RESTOCK-${randomUUID().slice(0, 8)}`;
-  const created = await request.post('/api/inventory/ingredients', {
-    headers, data: { sku, name: sku, unit: 'kg', currentStock: 5 }
-  });
-  expect(created.status()).toBe(201);
-  const id = (await created.json()).data.id;
+for (const { unit, openingStock, shownStock, input, wasteQuantity } of [
+  { unit: 'kg', openingStock: 5, shownStock: '5', input: '8', wasteQuantity: 8 },
+  { unit: 'gram', openingStock: 1000, shownStock: '1.000', input: '1.500', wasteQuantity: 1500 }
+]) {
+  test(`kitchen records ${input} ${unit} after stock increases while the form is open`, async ({ page, request }) => {
+    const headers = await loginAdmin(request);
+    const sku = `E2E-WASTE-RESTOCK-${randomUUID().slice(0, 8)}`;
+    const created = await request.post('/api/inventory/ingredients', {
+      headers, data: { sku, name: sku, unit, currentStock: openingStock }
+    });
+    expect(created.status()).toBe(201);
+    const id = (await created.json()).data.id;
 
-  await openKitchenWaste(page);
-  await page.getByRole('button', { name: 'Hao hụt theo Nguyên liệu', exact: true }).click();
-  await page.getByRole('textbox', { name: 'Tìm nguyên liệu theo tên hoặc mã' }).fill(sku);
-  const ingredient = page.getByRole('button', { name: new RegExp(sku) });
-  await expect(ingredient).toContainText('Tồn 5 kg');
-  await ingredient.click();
+    await openKitchenWaste(page);
+    await page.getByRole('button', { name: 'Hao hụt theo Nguyên liệu', exact: true }).click();
+    await page.getByRole('textbox', { name: 'Tìm nguyên liệu theo tên hoặc mã' }).fill(sku);
+    const ingredient = page.getByRole('button', { name: new RegExp(sku) });
+    await expect(ingredient).toContainText(`Tồn ${shownStock} ${unit}`);
+    await ingredient.click();
 
-  const restock = await request.post('/api/inventory/stock-in', {
-    headers, data: { ingredientId: id, quantity: 5, costPerUnit: 1000 }
+    const restock = await request.post('/api/inventory/stock-in', {
+      headers, data: { ingredientId: id, quantity: openingStock, costPerUnit: 1000 }
+    });
+    expect(restock.status()).toBe(200);
+    await expect(ingredient).toContainText(`Tồn ${shownStock} ${unit}`);
+    await page.getByRole('textbox', { name: 'Số lượng nguyên liệu hao hụt' }).fill(input);
+    const response = await submitWaste(page);
+    expect(response.status()).toBe(201);
+    expect(response.request().postDataJSON()).toMatchObject({ type: 'INGREDIENT', ingredientId: id, quantity: wasteQuantity });
+    expect(await getIngredientStock(request, headers, id)).toBe(2 * openingStock - wasteQuantity);
   });
-  expect(restock.status()).toBe(200);
-  await expect(ingredient).toContainText('Tồn 5 kg');
-  await page.getByRole('textbox', { name: 'Số lượng nguyên liệu hao hụt' }).fill('8');
-  const response = await submitWaste(page);
-  expect(response.status()).toBe(201);
-  expect(response.request().postDataJSON()).toMatchObject({ type: 'INGREDIENT', ingredientId: id, quantity: 8 });
-  const stock = await request.get(`/api/inventory/ingredients/${id}`, { headers });
-  expect(stock.status()).toBe(200);
-  expect((await stock.json()).data.currentStock).toBe(2);
-});
+}

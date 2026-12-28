@@ -3,6 +3,7 @@ import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-
 import { ChevronLeft, ChevronRight } from 'lucide-react-native';
 import type { MenuItemDto } from '../../api/contracts';
 import { useTheme } from '../../contexts/ThemeContext';
+import { normalizeVietnameseSearch } from '../../lib/vietnameseSearch';
 import { radii, spacing, typography } from '../../theme';
 import { AppIcon, Button, InlineAlert } from '../../ui';
 
@@ -16,10 +17,6 @@ interface Props {
   onRetry: () => void;
 }
 
-function searchText(value: string) {
-  return value.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd');
-}
-
 export function WasteMenuPicker({ items, selectedId, busy, loading, error, onSelect, onRetry }: Props) {
   const { theme } = useTheme();
   const [query, setQuery] = useState('');
@@ -27,8 +24,10 @@ export function WasteMenuPicker({ items, selectedId, busy, loading, error, onSel
   const [contentWidth, setContentWidth] = useState(0);
   const [offset, setOffset] = useState(0);
   const scroll = useRef<ScrollView>(null);
-  const normalizedQuery = searchText(query);
-  const matches = useMemo(() => items.filter(item => searchText(`${item.name} ${item.sku}`).includes(normalizedQuery)), [items, normalizedQuery]);
+  const normalizedQuery = normalizeVietnameseSearch(query);
+  const matches = useMemo(() => items.filter(item =>
+    normalizeVietnameseSearch(`${item.name} ${item.sku}`).includes(normalizedQuery)
+  ), [items, normalizedQuery]);
   const selected = items.find(item => item.id === selectedId);
   const maxOffset = Math.max(0, contentWidth - viewportWidth);
   const hasOverflow = viewportWidth > 0 && maxOffset > 1 && matches.length > 1;

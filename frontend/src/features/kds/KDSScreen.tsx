@@ -30,6 +30,7 @@ import { useRestaurant } from '../../contexts/RestaurantContext';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useToast } from '../../contexts/ToastContext';
 import { fetchKitchenWasteIngredientsApi, recordKitchenWasteApi, type KitchenWasteIngredient } from '../../api/inventory';
+import { normalizeVietnameseSearch } from '../../lib/vietnameseSearch';
 import { radii, spacing, typography } from '../../theme';
 import {
   AppIcon,
@@ -41,7 +42,6 @@ import {
 } from '../../ui';
 import type { StatusTone } from '../../ui';
 
-const normalizeIngredientSearch = (value: string) => value.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd');
 const quantityUnitLabels = new Map([['g', 'gam'], ['gr', 'gam'], ['gram', 'gam'], ['kg', 'cân']]);
 
 export const KDSScreen: React.FC = () => {
@@ -94,9 +94,9 @@ export const KDSScreen: React.FC = () => {
   const selectedIngredient = wasteIngredients?.find(ingredient => ingredient.id === wasteIngredientId);
   const ingredientUnit = selectedIngredient?.unit.trim();
   const quantityUnitLabel = ingredientUnit ? quantityUnitLabels.get(ingredientUnit.toLowerCase()) ?? ingredientUnit : '';
-  const normalizedSearch = normalizeIngredientSearch(ingredientSearch);
+  const normalizedSearch = normalizeVietnameseSearch(ingredientSearch);
   const ingredientMatches = wasteIngredients?.filter(ingredient =>
-    normalizeIngredientSearch(`${ingredient.name} ${ingredient.sku}`).includes(normalizedSearch));
+    normalizeVietnameseSearch(`${ingredient.name} ${ingredient.sku}`).includes(normalizedSearch));
 
   useEffect(() => {
     if (!isWasteModalOpen || wasteType !== 'INGREDIENT' || !token) return;

@@ -1,15 +1,7 @@
-// Search by the displayed dish name without making Vietnamese tone marks mandatory.
-export function normalizePosMenuQuery(value: string): string {
-  return value.toLocaleLowerCase('vi-VN')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/đ/g, 'd')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
+import { normalizeVietnameseSearch } from '../../lib/vietnameseSearch';
 
 export function matchesPosMenuQuery(name: string, query: string): boolean {
-  return normalizePosMenuQuery(name).includes(normalizePosMenuQuery(query));
+  return normalizeVietnameseSearch(name).includes(normalizeVietnameseSearch(query));
 }
 
 export function posWorkspaceLayout(width: number) {
