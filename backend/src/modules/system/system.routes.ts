@@ -1,6 +1,7 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import os from 'os';
 import { z } from 'zod';
+import { env } from '../../config/env';
 import { ApiError } from '../../lib/api-error';
 
 export const systemRouter = Router();
@@ -9,7 +10,11 @@ export const systemRouter = Router();
  * Tra ve danh sach dia chi IP cua may chu trong mang LAN / Wi-Fi
  * Giup cac thiet bi khac (dien thoai, tablet) trong cung Wi-Fi ket noi de dang.
  */
-systemRouter.get('/network-info', (_req: Request, res: Response) => {
+systemRouter.get('/network-info', (_req: Request, res: Response, next: NextFunction) => {
+  if (env.NODE_ENV !== 'development' || !env.ENABLE_LOCAL_NETWORK_DISCOVERY) {
+    return next(ApiError.notFound('Thông tin mạng chỉ có trong chế độ thiết lập cục bộ.'));
+  }
+
   const interfaces = os.networkInterfaces();
   const addresses: Array<{ name: string; ip: string; webUrl: string; apiUrl: string }> = [];
 

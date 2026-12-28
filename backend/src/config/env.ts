@@ -8,6 +8,7 @@ dotenv.config(); // Fallback load .env tai thu muc hien tai neu co
 
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  ENABLE_LOCAL_NETWORK_DISCOVERY: z.enum(['true', 'false']).default('false').transform(value => value === 'true'),
   PORT: z.coerce.number().default(4000),
   DATABASE_URL: z.string().min(1, 'DATABASE_URL khong duoc de trong'),
   TEST_DATABASE_URL: z.string().optional(),
@@ -23,10 +24,7 @@ const envSchema = z.object({
   BUSINESS_TIMEZONE: z.string().default('Asia/Ho_Chi_Minh'),
   DEPOSIT_VIETQR_BANK_ID: z.string().trim().optional(),
   DEPOSIT_BANK_ACCOUNT: z.string().trim().optional(),
-  DEPOSIT_ACCOUNT_NAME: z.string().trim().optional(),
-  SEED_CASHIER_PASSWORD: z.string().default('cashier123'),
-  SEED_KITCHEN_PASSWORD: z.string().default('kitchen123'),
-  SEED_ADMIN_PASSWORD: z.string().default('admin123')
+  DEPOSIT_ACCOUNT_NAME: z.string().trim().optional()
 });
 
 const parsedEnv = envSchema.safeParse(process.env);

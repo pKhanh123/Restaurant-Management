@@ -80,21 +80,17 @@ npm run db:reset
 
 ---
 
-## 5. Tai Khoan Dang Nhap Mau (Default Seed Accounts)
+## 5. Tài khoản đăng nhập mẫu
 
-Mật khẩu seed mặc định dưới đây có thể thay đổi qua `SEED_*_PASSWORD` trong `.env`:
+Trước khi seed hoặc reset `crispy_bite_dev`, đặt `SEED_CASHIER_PASSWORD`, `SEED_KITCHEN_PASSWORD` và `SEED_ADMIN_PASSWORD` trong `.env`. Mỗi mật khẩu phải khác nhau, có ít nhất 12 ký tự và tối đa 72 byte. Dùng mật khẩu tương ứng với tài khoản `cashier`, `kitchen` hoặc `admin` để đăng nhập. Seed tạo tài khoản còn thiếu và giữ mật khẩu, vai trò của các tài khoản đã có.
 
-| Vai tro (Role) | Ten dang nhap (Username) | Mat khau (Password) | Pham vi truy cap (Access Scope) |
-| :--- | :--- | :--- | :--- |
-| **Thu ngan (CASHIER)** | `cashier` | `cashier123` | POS dat mon, So do ban an, Hoa don |
-| **Nha bep (KITCHEN)** | `kitchen` | `kitchen123` | KDS bep Dark Mode, Bao het mon (86'd), Prep Timer |
-| **Quan tri (ADMIN)** | `admin` | `admin123` | Toan quyen: Menu, Void huy don, Bao cao KPI & SOS |
-
-*(Tren giao dien Web Login co thanh Demo Bar 1-cham giup chuyen doi tai khoan tuc thi)*
+Chạy seed kiểm thử với `NODE_ENV=test` và `TEST_DATABASE_URL` trỏ tới database kiểm thử riêng. Khi chuẩn bị dữ liệu giao dịch mẫu cho Playwright, thêm `--with-demo-transactions` vào lệnh `node backend/dist/prisma/seed.js`. Seed dữ liệu mẫu bị chặn khi `NODE_ENV=production`.
 
 ---
 
 ## 6. Kich Ban Demo Hai Thiet Bi Real-Time (Two-Device Live Demo)
+
+Nhập địa chỉ máy chủ trong cấu hình kết nối. Để hiện danh sách địa chỉ LAN tự động khi thiết lập cục bộ, đặt `ENABLE_LOCAL_NETWORK_DISCOVERY=true` cùng `NODE_ENV=development` trên backend.
 
 1. **Cua so 1 (Thu ngan POS)**:
    - Mo trinh duyet o che do Desktop (hoac Tablet), dang nhap tai khoan `cashier`.

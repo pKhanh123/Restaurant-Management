@@ -26,8 +26,10 @@ const values = (row: OrderInvoiceExportRow): Array<string | number> => [
 ];
 
 const csvCell = (value: string | number) => {
-  const text = String(value);
-  return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+  if (typeof value === 'number') return String(value);
+  // CSV quoting preserves formulas. Prefix formula-like text before escaping the cell.
+  const text = /^(?:\s*[=+@\-＝＋－＠]|[\t\r\n])/.test(value) ? `'${value}` : value;
+  return /[",;\t\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 };
 
 export function serializeOrderInvoicesCsv(rows: OrderInvoiceExportRow[]): Buffer {

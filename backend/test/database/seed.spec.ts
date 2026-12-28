@@ -1,6 +1,40 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
+import type { PrismaClient } from '@prisma/client';
 import { prismaTest, validateTestEnvironment, truncateAllTables } from '../helpers/database';
 import { seedDatabase } from '../../prisma/seed';
+
+describe('sample seed restrictions', () => {
+  const queryDatabase = vi.fn();
+  const createUsers = vi.fn();
+  const prisma = { $queryRaw: queryDatabase, user: { createMany: createUsers } } as unknown as PrismaClient;
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.resetAllMocks();
+  });
+
+  it('refuses production before reading the database or creating any accounts', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    await expect(seedDatabase(prisma)).rejects.toThrow('restricted to development and test');
+    expect(queryDatabase).not.toHaveBeenCalled();
+    expect(createUsers).not.toHaveBeenCalled();
+  });
+
+  it('refuses a client connected to a different database than the configured test target', async () => {
+    vi.stubEnv('NODE_ENV', 'test');
+    queryDatabase.mockResolvedValue([{ databaseName: 'operational_data' }]);
+    await expect(seedDatabase(prisma)).rejects.toThrow('dedicated development or test database');
+    expect(createUsers).not.toHaveBeenCalled();
+  });
+
+  it('requires explicit, distinct passwords for development logins', async () => {
+    vi.stubEnv('NODE_ENV', 'development');
+    vi.stubEnv('SEED_ADMIN_PASSWORD', '');
+    queryDatabase.mockResolvedValue([{ databaseName: 'crispy_bite_dev' }]);
+    await expect(seedDatabase(prisma)).rejects.toThrow('three distinct SEED_*_PASSWORD');
+    expect(createUsers).not.toHaveBeenCalled();
+  });
+});
 
 describe('Database Seed & Schema Verification (Task 5)', () => {
   beforeAll(async () => {
@@ -31,6 +65,21 @@ describe('Database Seed & Schema Verification (Task 5)', () => {
     expect(roles).toContain('CASHIER');
     expect(roles).toContain('KITCHEN');
     expect(roles).toContain('ADMIN');
+
+    const managerHashes = users.filter(user => user.username.startsWith('manager_')).map(user => user.passwordHash);
+    expect(managerHashes).toHaveLength(2);
+    expect(new Set(managerHashes).size).toBe(2);
+  });
+
+  it('preserves existing staff credentials and roles on reruns', async () => {
+    const existing = await prismaTest.user.update({
+      where: { username: 'manager_01' },
+      data: { passwordHash: 'fixture-existing-hash', role: 'CASHIER' }
+    });
+    await seedDatabase(prismaTest);
+    expect(await prismaTest.user.findUniqueOrThrow({ where: { id: existing.id } })).toMatchObject({
+      passwordHash: existing.passwordHash, role: existing.role
+    });
   });
 
   it('tao it nhat 20 mon an kem danh muc va modifier bat buoc', async () => {

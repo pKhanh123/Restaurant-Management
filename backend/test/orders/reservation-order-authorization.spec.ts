@@ -1,10 +1,11 @@
-import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import jwt from 'jsonwebtoken';
 import { app } from '../../src/app';
 import { env } from '../../src/config/env';
 import { seedDatabase } from '../../prisma/seed';
 import { OrdersService } from '../../src/modules/orders/orders.service';
+import * as socket from '../../src/lib/socket';
 import { prismaTest, truncateAllTables, validateTestEnvironment, seededUserIds } from '../helpers/database';
 
 describe('reservation order authorization and prepayment gate', () => {
@@ -14,6 +15,7 @@ describe('reservation order authorization and prepayment gate', () => {
   beforeAll(() => {
     validateTestEnvironment();
   });
+  afterEach(() => { vi.restoreAllMocks(); });
 
   beforeEach(async () => {
     await truncateAllTables();
@@ -253,6 +255,8 @@ describe('reservation order authorization and prepayment gate', () => {
   });
 
   it('releases a guest order to kitchen only after staff confirms the exact bank transfer', async () => {
+    const emitToRoom = vi.spyOn(socket, 'emitToRoom');
+    const emitToAll = vi.spyOn(socket, 'emitToAll');
     const { created, item } = await createGuestOrder();
     expect(created.status).toBe(201);
     const order = created.body.data.order;
@@ -278,6 +282,10 @@ describe('reservation order authorization and prepayment gate', () => {
     expect(waitingOrders.body.data).not.toContainEqual(expect.objectContaining({ id: order.id }));
     expect(confirmation.status).toBe(200);
     expect(confirmation.body.data.paymentStatus).toBe('PAID');
+    expect(emitToRoom.mock.calls.filter(([, event]) => event === 'order:new')).toEqual([
+      ['restaurant:staff', 'order:new', { order: expect.objectContaining({ id: order.id, paymentStatus: 'PAID' }) }]
+    ]);
+    expect(emitToAll.mock.calls.some(([event]) => event === 'order:new')).toBe(false);
     expect(releasedOrders.body.data).toContainEqual(expect.objectContaining({ id: order.id }));
     expect((await prismaTest.menuItem.findUniqueOrThrow({ where: { id: item.id } })).stockQuantity).toBe(stockBefore - 3);
     expect(await prismaTest.reservationDepositTransaction.count({ where: { reservationId: order.reservationId, orderId: order.id, type: 'APPLY_TO_BILL', status: 'SUCCESS', amount: 300000 } })).toBe(1);
@@ -303,7 +311,9 @@ describe('reservation order authorization and prepayment gate', () => {
     expect(await prismaTest.order.count()).toBe(0);
   });
 
-  it('resolves customer-group prices on the server for staff pay-later orders', async () => {
+  it('applies customer-group prices and announces a staff pay-later order only to staff', async () => {
+    const emitToRoom = vi.spyOn(socket, 'emitToRoom');
+    const emitToAll = vi.spyOn(socket, 'emitToAll');
     const group = await prismaTest.customerGroup.create({ data: { code: `VIP-${Date.now()}`, name: `Khách VIP ${Date.now()}` } });
     const { table, customer } = await reservationContext(group.id);
     const item = await eligibleItem();
@@ -321,6 +331,10 @@ describe('reservation order authorization and prepayment gate', () => {
     expect(response.body.data.order.customerId).toBe(customer.id);
     expect(response.body.data.order.priceListId).toBe(priceList.id);
     expect(response.body.data.order.items[0].unitPrice).toBe(50000);
+    expect(emitToRoom.mock.calls.filter(([, event]) => event === 'order:new')).toEqual([
+      ['restaurant:staff', 'order:new', { order: expect.objectContaining({ id: response.body.data.order.id, payLaterAuthorized: true }) }]
+    ]);
+    expect(emitToAll.mock.calls.some(([event]) => event === 'order:new')).toBe(false);
   });
 
   it('deducts BOM ingredients when a guest QR order is paid by bank-transfer confirmation or 100% deposit', async () => {

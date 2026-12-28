@@ -4,13 +4,13 @@ import { setupSocketServer } from './socket';
 import { currentStaffRevocationEpoch, markStaffSocketRevoked } from '../lib/socket';
 
 describe('staff socket connection', () => {
-  function fixture(epoch: number, role='KITCHEN') {
+  function fixture(epoch: number, role: string | null = 'KITCHEN') {
     let connect!: (socket: Socket) => void;
     const io = { use: vi.fn(), on: vi.fn((_event, handler) => { connect = handler; }) };
     setupSocketServer(io as unknown as Server);
     const handlers = new Map<string, (value: string) => void>();
     const socket = {
-      data: { user: { id: 3, role }, sessionEpoch: epoch }, connected: true,
+      data: { user: role ? { id: 3, role } : null, sessionEpoch: epoch }, connected: true,
       join: vi.fn(), on: vi.fn((event, handler) => { handlers.set(event, handler); }),
       disconnect: vi.fn(), emit: vi.fn()
     };
@@ -30,6 +30,17 @@ describe('staff socket connection', () => {
   it('exposes payroll invalidations only to server-verified Admin sessions', () => {
     const admin=fixture(currentStaffRevocationEpoch(),'ADMIN');expect(admin.socket.join).toHaveBeenCalledWith('restaurant:payroll-admin');
     const cashier=fixture(currentStaffRevocationEpoch(),'CASHIER');expect(cashier.socket.join).not.toHaveBeenCalledWith('restaurant:payroll-admin'); cashier.handlers.get('join:room')!('restaurant:payroll-admin'); expect(cashier.socket.join).not.toHaveBeenCalledWith('restaurant:payroll-admin');
+  });
+  it('admits authorized staff and keeps guest sockets out of the order event room', () => {
+    const epoch = currentStaffRevocationEpoch();
+    for (const role of ['ADMIN', 'CASHIER', 'KITCHEN']) {
+      expect(fixture(epoch, role).socket.join).toHaveBeenCalledWith('restaurant:staff');
+    }
+
+    const guest = fixture(epoch, null);
+    expect(guest.socket.join).toHaveBeenCalledWith('restaurant:main');
+    guest.handlers.get('join:room')!('restaurant:staff');
+    expect(guest.socket.join).not.toHaveBeenCalledWith('restaurant:staff');
   });
   it('disconnects a handshake racing a lock without joining any application room', () => {
     const staleEpoch = currentStaffRevocationEpoch();

@@ -132,7 +132,7 @@ jobs:
       - name: Build backend and seed E2E database
         run: |
           npm run build:backend
-          node backend/dist/prisma/seed.js
+          NODE_ENV=test node backend/dist/prisma/seed.js --with-demo-transactions
 
       - name: Prepare separate synthetic forecast fixture
         if: matrix.coverage == 'extended'

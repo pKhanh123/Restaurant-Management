@@ -612,9 +612,7 @@ export class OrdersService {
       return { order: withMenuItemNames(transactionResult.order), isDuplicate: false, awaitingPayment: true };
     }
 
-    // Phat su kien don hang moi chi vao phong KDS bep va toan he thong
-    emitToRoom('restaurant:kds', 'order:new', { order: createdOrder });
-    emitToAll('order:new', { order: createdOrder });
+    emitToRoom('restaurant:staff', 'order:new', { order: createdOrder });
 
     return { order: withMenuItemNames(transactionResult.order), isDuplicate: false };
   }
@@ -688,8 +686,7 @@ export class OrdersService {
     });
     if (!isKitchenReady(order)) return;
     const orderDto = formatOrderDto(order);
-    emitToRoom('restaurant:kds', 'order:new', { order: orderDto });
-    emitToAll('order:new', { order: orderDto });
+    emitToRoom('restaurant:staff', 'order:new', { order: orderDto });
     if (order.table) emitToAll('table:statusChanged', {
       tableId: order.table.id, tableNumber: order.table.tableNumber, status: 'OCCUPIED', currentOrderId: order.id
     });

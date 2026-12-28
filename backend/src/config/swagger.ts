@@ -58,9 +58,10 @@ const options: swaggerJSDoc.Options = {
       '/api/system/network-info': {
         get: {
           tags: ['System & Health'],
-          summary: 'Lấy địa chỉ IP mạng nội bộ (LAN / Wi-Fi)',
+          summary: 'Lấy địa chỉ IP mạng nội bộ khi đã bật chế độ thiết lập cục bộ',
           responses: {
-            200: { description: 'Danh sách địa chỉ IP server' }
+            200: { description: 'Danh sách địa chỉ IP server' },
+            404: { description: 'Chế độ thiết lập cục bộ chưa bật' }
           }
         }
       },

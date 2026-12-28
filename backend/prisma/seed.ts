@@ -19,6 +19,8 @@ import {
   DeliveryPartnerType
 } from '@prisma/client';
 import bcrypt from 'bcryptjs';
+import { randomBytes } from 'node:crypto';
+import { resolveTestDatabaseTarget } from '../scripts/test-database-guard';
 import { CashbookPostingService } from '../src/modules/cashbook/cashbook-posting.service';
 import dotenv from 'dotenv';
 import path from 'path';
@@ -31,7 +33,7 @@ dotenv.config();
 const defaultPrisma = new PrismaClient({
   datasources: {
     db: {
-      url: process.env.DATABASE_URL
+      url: process.env.NODE_ENV === 'test' ? process.env.TEST_DATABASE_URL : process.env.DATABASE_URL
     }
   }
 });
@@ -40,56 +42,76 @@ function formatMenuSku(sequence: number) {
   return `SP${sequence.toString().padStart(6, '0')}`;
 }
 
-export async function seedDatabase(prisma: PrismaClient = defaultPrisma) {
-  const isTestEnv = process.env.NODE_ENV === 'test' || process.env.VITEST === 'true';
-  console.log(`🌱 Bắt đầu seed dữ liệu mẫu cho CRISPY BITE (TestEnv: ${isTestEnv})...`);
+export async function validateSampleSeed(prisma: PrismaClient) {
+  const mode = process.env.NODE_ENV ?? 'development';
+  if (mode !== 'development' && mode !== 'test') {
+    throw new Error('Sample data seeding is restricted to development and test.');
+  }
+  const isTestEnv = mode === 'test';
+  const expectedDatabase = isTestEnv
+    ? resolveTestDatabaseTarget({ TEST_DATABASE_URL: process.env.TEST_DATABASE_URL }).databaseName
+    : 'crispy_bite_dev';
+  const [target] = await prisma.$queryRaw<Array<{ databaseName: string | null }>>`SELECT DATABASE() AS databaseName`;
+  if (target?.databaseName !== expectedDatabase) {
+    throw new Error('Sample data seeding requires the dedicated development or test database.');
+  }
 
-  // Pre-calculate bcrypt hashes ONCE for ultra-fast performance
-  const salt = await bcrypt.genSalt(10);
-  const adminPassword = process.env.SEED_ADMIN_PASSWORD || 'admin123';
-  const cashierPassword = process.env.SEED_CASHIER_PASSWORD || 'cashier123';
-  const kitchenPassword = process.env.SEED_KITCHEN_PASSWORD || 'kitchen123';
+  const accountPasswords = new Map([
+    ['admin', process.env.SEED_ADMIN_PASSWORD || (isTestEnv ? 'admin123' : '')],
+    ['cashier', process.env.SEED_CASHIER_PASSWORD || (isTestEnv ? 'cashier123' : '')],
+    ['kitchen', process.env.SEED_KITCHEN_PASSWORD || (isTestEnv ? 'kitchen123' : '')]
+  ]);
+  const passwords = [...accountPasswords.values()];
+  if (!isTestEnv && (new Set(passwords).size !== passwords.length ||
+      passwords.some(password => password.trim().length < 12 || Buffer.byteLength(password) > 72))) {
+    throw new Error('Set three distinct SEED_*_PASSWORD values of at least 12 characters and at most 72 bytes.');
+  }
+  return { isTestEnv, accountPasswords };
+}
 
-  const adminHash = await bcrypt.hash(adminPassword, salt);
-  const cashierHash = await bcrypt.hash(cashierPassword, salt);
-  const kitchenHash = await bcrypt.hash(kitchenPassword, salt);
-  const commonHash = await bcrypt.hash('role123', salt);
+export async function seedDatabase(prisma: PrismaClient = defaultPrisma, options: { includeDemoTransactions?: boolean } = {}) {
+  const { isTestEnv, accountPasswords } = await validateSampleSeed(prisma);
+  console.log('🌱 Bắt đầu seed dữ liệu mẫu cho CRISPY BITE');
 
   // =========================================================================
   // 1. SEED 20 TÀI KHOẢN NGƯỜI DÙNG (USERS)
   // =========================================================================
   const userData = [
-    { username: 'admin', name: 'Quản Lý Nhà Hàng (Admin)', role: Role.ADMIN, pass: adminHash },
-    { username: 'cashier', name: 'Thu Ngân Quầy (Cashier)', role: Role.CASHIER, pass: cashierHash },
-    { username: 'kitchen', name: 'Bếp Trưởng (Kitchen)', role: Role.KITCHEN, pass: kitchenHash },
-    { username: 'manager_01', name: 'Nguyễn Văn Quản Lý', role: Role.ADMIN, pass: commonHash },
-    { username: 'manager_02', name: 'Trần Thị Giám Sát', role: Role.ADMIN, pass: commonHash },
-    { username: 'cashier_01', name: 'Lê Thu Ngân (Ca Sáng)', role: Role.CASHIER, pass: commonHash },
-    { username: 'cashier_02', name: 'Phạm Thu Ngân (Ca Chiều)', role: Role.CASHIER, pass: commonHash },
-    { username: 'cashier_03', name: 'Hoàng Thu Ngân (Ca Tối)', role: Role.CASHIER, pass: commonHash },
-    { username: 'cashier_04', name: 'Đặng Thị Mai', role: Role.CASHIER, pass: commonHash },
-    { username: 'cashier_05', name: 'Vũ Văn Tuấn', role: Role.CASHIER, pass: commonHash },
-    { username: 'cashier_06', name: 'Nông Thị Hoa', role: Role.CASHIER, pass: commonHash },
-    { username: 'cashier_07', name: 'Bùi Văn Hùng', role: Role.CASHIER, pass: commonHash },
-    { username: 'cashier_08', name: 'Đỗ Thị Linh', role: Role.CASHIER, pass: commonHash },
-    { username: 'cashier_09', name: 'Hồ Văn Nam', role: Role.CASHIER, pass: commonHash },
-    { username: 'cashier_10', name: 'Ngô Thị Kim', role: Role.CASHIER, pass: commonHash },
-    { username: 'kitchen_01', name: 'Nguyễn Bếp Chính', role: Role.KITCHEN, pass: commonHash },
-    { username: 'kitchen_02', name: 'Trần Phụ Bếp 1', role: Role.KITCHEN, pass: commonHash },
-    { username: 'kitchen_03', name: 'Lê Phụ Bếp 2', role: Role.KITCHEN, pass: commonHash },
-    { username: 'kitchen_04', name: 'Phạm Sơ Chế', role: Role.KITCHEN, pass: commonHash },
-    { username: 'kitchen_05', name: 'Hoàng Đóng Gói', role: Role.KITCHEN, pass: commonHash }
+    { username: 'admin', name: 'Quản Lý Nhà Hàng (Admin)', role: Role.ADMIN },
+    { username: 'cashier', name: 'Thu Ngân Quầy (Cashier)', role: Role.CASHIER },
+    { username: 'kitchen', name: 'Bếp Trưởng (Kitchen)', role: Role.KITCHEN },
+    { username: 'manager_01', name: 'Nguyễn Văn Quản Lý', role: Role.ADMIN },
+    { username: 'manager_02', name: 'Trần Thị Giám Sát', role: Role.ADMIN },
+    { username: 'cashier_01', name: 'Lê Thu Ngân (Ca Sáng)', role: Role.CASHIER },
+    { username: 'cashier_02', name: 'Phạm Thu Ngân (Ca Chiều)', role: Role.CASHIER },
+    { username: 'cashier_03', name: 'Hoàng Thu Ngân (Ca Tối)', role: Role.CASHIER },
+    { username: 'cashier_04', name: 'Đặng Thị Mai', role: Role.CASHIER },
+    { username: 'cashier_05', name: 'Vũ Văn Tuấn', role: Role.CASHIER },
+    { username: 'cashier_06', name: 'Nông Thị Hoa', role: Role.CASHIER },
+    { username: 'cashier_07', name: 'Bùi Văn Hùng', role: Role.CASHIER },
+    { username: 'cashier_08', name: 'Đỗ Thị Linh', role: Role.CASHIER },
+    { username: 'cashier_09', name: 'Hồ Văn Nam', role: Role.CASHIER },
+    { username: 'cashier_10', name: 'Ngô Thị Kim', role: Role.CASHIER },
+    { username: 'kitchen_01', name: 'Nguyễn Bếp Chính', role: Role.KITCHEN },
+    { username: 'kitchen_02', name: 'Trần Phụ Bếp 1', role: Role.KITCHEN },
+    { username: 'kitchen_03', name: 'Lê Phụ Bếp 2', role: Role.KITCHEN },
+    { username: 'kitchen_04', name: 'Phạm Sơ Chế', role: Role.KITCHEN },
+    { username: 'kitchen_05', name: 'Hoàng Đóng Gói', role: Role.KITCHEN }
   ];
 
-  const createdUsers: Record<string, number> = {};
-  for (const u of userData) {
-    const user = await prisma.user.upsert({
-      where: { username: u.username },
-      update: { name: u.name, role: u.role, passwordHash: u.pass },
-      create: { username: u.username, name: u.name, role: u.role, passwordHash: u.pass }
-    });
-    createdUsers[u.username] = user.id;
+  const userFilter = { username: { in: userData.map(user => user.username) } };
+  const existingUsers = await prisma.user.findMany({ where: userFilter, select: { username: true } });
+  const existingUsernames = new Set(existingUsers.map(user => user.username));
+  const missingUsers = userData.filter(user => !existingUsernames.has(user.username));
+  if (missingUsers.length > 0) {
+    const accounts = await Promise.all(missingUsers.map(async user => ({
+      ...user,
+      passwordHash: await bcrypt.hash(accountPasswords.get(user.username) ?? randomBytes(32).toString('base64url'), 10)
+    })));
+    await prisma.user.createMany({ data: accounts, skipDuplicates: true });
   }
+  const users = await prisma.user.findMany({ where: userFilter, select: { username: true, id: true } });
+  const createdUsers = Object.fromEntries(users.map(user => [user.username, user.id]));
   console.log(`✅ Da seed ${userData.length} User (Admin, Cashier, Kitchen, Manager)`);
 
   await prisma.reservationPolicy.upsert({
@@ -650,8 +672,8 @@ export async function seedDatabase(prisma: PrismaClient = defaultPrisma) {
   }
   console.log(`✅ Da seed ${Object.keys(createdVouchers).length} Voucher`);
 
-  // Skip seeding transaction history in automated test runs so test suites can isolate their test orders
-  if (!isTestEnv) {
+  // Integration tests start without transaction history. Browser demos can opt in on the test database.
+  if (!isTestEnv || options.includeDemoTransactions) {
     // =========================================================================
     // 9. SEED 20 ĐƠN NHẬP HÀNG (PURCHASE RECEIPTS) & LINES
     // =========================================================================
@@ -1315,7 +1337,7 @@ export async function seedDatabase(prisma: PrismaClient = defaultPrisma) {
 }
 
 if (require.main === module) {
-  seedDatabase()
+  seedDatabase(defaultPrisma, { includeDemoTransactions: process.argv.includes('--with-demo-transactions') })
     .catch((e) => {
       console.error('❌ Loi trong qua trinh seed:', e);
       process.exit(1);

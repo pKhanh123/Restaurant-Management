@@ -1,7 +1,7 @@
 import { PrismaClient } from '@prisma/client';
 import dotenv from 'dotenv';
 import path from 'path';
-import { seedDatabase } from '../../prisma/seed';
+import { seedDatabase, validateSampleSeed } from '../../prisma/seed';
 
 dotenv.config({ path: path.resolve(__dirname, '../../../.env') });
 dotenv.config({ path: path.resolve(process.cwd(), '.env') });
@@ -27,6 +27,8 @@ export async function resetDatabase() {
   console.log('🔄 Dang tien hanh dat lai CSDL ve trang thai mac dinh ban dau...');
 
   try {
+    await validateSampleSeed(prisma);
+
     // 1. Tat kiem tra khoa ngoai
     await prisma.$executeRawUnsafe(`SET FOREIGN_KEY_CHECKS = 0;`);
 
@@ -81,7 +83,7 @@ export async function resetDatabase() {
 
     console.log('\n=============================================================');
     console.log('🎉 DAT LAI CSDL THANH CONG 100%! SAN SANG CHO DEMO');
-    console.log('   - 3 Tai khoan: admin / cashier / kitchen (pass: role123)');
+    console.log('   - 3 tai khoan dang nhap: admin / cashier / kitchen');
     console.log('   - 12 Ban an trang thai AVAILABLE');
     console.log('   - 5 Danh muc va 21+ Mon an day du modifiers & gia chuan');
     console.log('=============================================================\n');
