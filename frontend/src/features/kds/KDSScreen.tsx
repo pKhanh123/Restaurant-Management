@@ -1,5 +1,6 @@
 import { KdsBoard, kdsStatuses, type KdsStatus } from './KdsBoard';
 import { WasteMenuPicker } from './WasteMenuPicker';
+import { formatWasteQuantity, parseWasteQuantity } from './wasteQuantity';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
@@ -208,20 +209,10 @@ export const KDSScreen: React.FC = () => {
       setWasteError('Vui lòng chọn nguyên liệu bị hỏng');
       return;
     }
-    const rawQuantity = ingredientQuantity.trim();
-    const quantity = wasteType === 'MENU_ITEM' ? wasteQuantity :
-      /^(?:\d+(?:[.,]\d*)?|[.,]\d+)$/.test(rawQuantity) ? Number(rawQuantity.replace(',', '.')) : NaN;
-    if (!Number.isFinite(quantity) || quantity <= 0) {
-      setWasteError('Số lượng phải lớn hơn 0');
+    const quantity = wasteType === 'MENU_ITEM' ? wasteQuantity : parseWasteQuantity(ingredientQuantity);
+    if (quantity === null) {
+      setWasteError('Nhập số lượng lớn hơn 0, dùng dấu phẩy cho phần lẻ (ví dụ 1,5).');
       return;
-    }
-    if (wasteType === 'INGREDIENT' && selectedIngredient) {
-      const stock = selectedIngredient.currentStock;
-      const tolerance = 8 * Number.EPSILON * Math.max(Math.abs(stock), quantity);
-      if (stock <= 0 || quantity - stock > tolerance) {
-        setWasteError(`Số lượng hao hụt vượt tồn hiện tại (${stock.toLocaleString('vi-VN')} ${selectedIngredient.unit})`);
-        return;
-      }
     }
     setIsSubmittingWaste(true);
     setWasteError(null);
@@ -237,7 +228,7 @@ export const KDSScreen: React.FC = () => {
       showToast({
         type: 'success',
         title: 'Đã ghi nhận hao hụt! 🗑️',
-        message: `Đã lưu phiếu hao hụt ${quantity.toLocaleString('vi-VN')} ${wasteType === 'MENU_ITEM' ? 'phần món' : selectedIngredient?.unit}.`
+        message: `Đã lưu phiếu hao hụt ${formatWasteQuantity(quantity)} ${wasteType === 'MENU_ITEM' ? 'phần món' : selectedIngredient?.unit}.`
       });
       setIsWasteModalOpen(false);
       setWasteQuantity(1);
@@ -531,7 +522,7 @@ export const KDSScreen: React.FC = () => {
                               {ing.name}
                             </Text>
                             <Text style={{ color: theme.textSecondary, fontSize: typography.sizes.xs }}>
-                              {ing.sku} · Tồn {ing.currentStock.toLocaleString('vi-VN', { maximumFractionDigits: 12 })} {ing.unit}
+                              {ing.sku} · Tồn {formatWasteQuantity(ing.currentStock)} {ing.unit}
                             </Text>
                           </Pressable>
                         );
@@ -549,6 +540,7 @@ export const KDSScreen: React.FC = () => {
                 </Text>
                 {wasteType === 'INGREDIENT' ? <TextInput
                   accessibilityLabel="Số lượng nguyên liệu hao hụt"
+                  accessibilityHint="Dùng dấu phẩy cho phần lẻ."
                   keyboardType="decimal-pad"
                   placeholder={quantityUnitLabel ? `Nhập số ${quantityUnitLabel}` : 'Nhập số lượng'}
                   placeholderTextColor={theme.textSecondary}

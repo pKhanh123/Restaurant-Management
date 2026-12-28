@@ -9,3 +9,7 @@
 ## Tiếp tục phiên sau
 
 Mở worktree `.worktrees/kds-waste-review-fixes-20261228`. Đọc kế hoạch ở thư mục này và chạy `git log --oneline -8` để xem các commit đã xong. Chỉ chạy test tích hợp khi instance MySQL riêng đã được xác minh.
+
+- Commit `9b456a7` mở kế hoạch, `662eb88` ghi baseline gồm tám file đã rà soát.
+- Đã sửa nhập số theo định dạng Việt Nam và bỏ kiểm tồn từ dữ liệu cũ trong form. 18/18 test số lượng, typecheck và lint frontend đạt. Đã viết ca Playwright nhập thêm 5 kg trong khi form đang hiện tồn 5 kg, chờ chạy trên MySQL test.
+- MySQL test lắng nghe loopback cổng 51965. Sửa phép xác minh đường dẫn máy chủ bằng chế độ đọc raw của mysql CLI trước khi tạo schema.
