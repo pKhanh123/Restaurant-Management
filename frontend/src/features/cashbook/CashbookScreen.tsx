@@ -2,8 +2,8 @@ import {PayrollVoucherOrigin} from '../admin/PayrollDocumentTrace';
 import { DailyReconciliationPanel, VoucherSourcePanel } from './CashTracePanels';
 import { CashDrawerPanel } from './CashDrawerPanel';
 import { traceActions } from './CashTraceParts';
-import { useCashDocumentLinks } from '../../navigation/CashDocumentLinks';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCashDocumentLinks, type CashTarget } from '../../navigation/CashDocumentLinks';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { Download, Plus, RefreshCw, Settings2, X } from 'lucide-react-native';
 import { useAuth } from '../../contexts/AuthContext';
@@ -29,10 +29,12 @@ const dateInput = () => {
 };
 const paymentMethodLabels = { CASH: 'Tiền mặt', BANK_TRANSFER: 'Chuyển khoản', CREDIT_CARD: 'Thẻ tín dụng', E_WALLET: 'Ví điện tử' } as const;
 const accountTypeLabels = { CASH: 'Tiền mặt', BANK: 'Ngân hàng', E_WALLET: 'Ví điện tử' } as const;
+const cashbookSections = [['ledger', 'Thu / Chi'], ['drawer', 'Ca tiền mặt'], ['reconciliation', 'Đối soát theo ngày']] as const;
 
 export const CashbookScreen: React.FC = () => {
   const { token, user } = useAuth();
-  const { cashbookRevision, latestDrawerChange, latestCashbookAccounts, documentReconnectRevision } = useRestaurant();
+  const { cashbookRevision, latestDrawerChange, latestCashbookAccounts, documentReconnectRevision = 0 } = useRestaurant();
+  const { target } = useCashDocumentLinks();
   const { theme } = useTheme();
   const { width } = useWindowDimensions();
   const compact = width < 800;
@@ -48,33 +50,45 @@ export const CashbookScreen: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [settingsError, setSettingsError] = useState('');
+  const [ledgerError, setLedgerError] = useState('');
   const [refreshIndex, setRefreshIndex] = useState(0);
-  const [section, setSection] = useState<'ledger'|'reconciliation'|'drawer'>('ledger');
-  const { target } = useCashDocumentLinks();
+  const [section, setSection] = useState<(typeof cashbookSections)[number][0]>(() =>
+    target?.kind === 'shift' || target?.kind === 'drawer' ? 'drawer' : 'ledger');
+  const [drawerTarget, setDrawerTarget] = useState<CashTarget | null>(() => target?.kind === 'shift' ? target : null);
+  const refresh = () => setRefreshIndex(value => value + 1);
   useEffect(() => {
     if (!target) return;
+    setError('');
     setComposerOpen(false); setSettingsOpen(false); setSelected(null);
-    if (target.kind === 'shift') { setSection('drawer'); return; }
+    setDrawerTarget(target.kind === 'shift' ? target : null);
+    if (target.kind === 'shift' || target.kind === 'drawer') { setSection('drawer'); return; }
     if (target.kind !== 'voucher') return;
+    setSection('ledger');
     let alive = true;
     fetchCashVoucherDetailApi(token, target.id).then(v => { if (alive) setSelected(v); })
       .catch(e => { if (alive) setError(e.message || 'Không mở được phiếu theo liên kết.'); });
     return () => { alive = false; };
   }, [target, token]);
 
-  const reload = useCallback(async () => {
-    setLoading(true);
-    setError('');
-    try {
-      const [nextSettings, nextResult] = await Promise.all([fetchCashbookSettingsApi(token), fetchCashbookApi(token, filter)]);
-      setSettings(nextSettings);
-      setResult(nextResult);
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Không tải được Sổ quỹ.');
-    } finally { setLoading(false); }
-  }, [filter, token]);
+  useEffect(() => {
+    let active = true;
+    setSettingsError('');
+    fetchCashbookSettingsApi(token).then(value => { if (active) setSettings(value); })
+      .catch(reason => { if (active) setSettingsError(reason instanceof Error ? reason.message : 'Không tải được cấu hình Sổ quỹ.'); });
+    return () => { active = false; };
+  }, [token, cashbookRevision, documentReconnectRevision, refreshIndex]);
 
-  useEffect(() => { void reload(); }, [reload, cashbookRevision, refreshIndex]);
+  useEffect(() => {
+    if (section !== 'ledger') return;
+    let active = true;
+    setLoading(true);
+    setLedgerError('');
+    fetchCashbookApi(token, filter).then(value => { if (active) setResult(value); })
+      .catch(reason => { if (active) setLedgerError(reason instanceof Error ? reason.message : 'Không tải được phiếu thu / chi.'); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [section, filter, token, cashbookRevision, documentReconnectRevision, refreshIndex]);
 
   const summary = useMemo(() => result ? getCashbookSummaryCards(result.balanceSummary, result.filteredSummary) : [], [result]);
   const activeAccounts = useMemo(() => settings?.accounts.filter(account => account.isActive) ?? [], [settings]);
@@ -118,11 +132,10 @@ export const CashbookScreen: React.FC = () => {
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Không xuất được dữ liệu.'); }
   };
 
-  const headerActions = <View style={styles.actions}>
-      <Button label="Tải lại" variant="quiet" icon={RefreshCw} onPress={() => setRefreshIndex(value => value + 1)} />
+  const ledgerActions = <View style={styles.actions}>
+      <Button label="Tải lại" variant="quiet" icon={RefreshCw} onPress={refresh} />
       <Button label="CSV" variant="quiet" icon={Download} onPress={() => void exportRows('csv')} />
       <Button label="Xuất Excel" variant="secondary" icon={Download} onPress={() => void exportRows('xlsx')} />
-      {isAdmin && <Button label="Cấu hình" variant="quiet" icon={Settings2} onPress={() => setSettingsOpen(true)} />}
       <Button label="Lập phiếu" icon={Plus} onPress={() => setComposerOpen(true)} disabled={!settings?.activatedAt} />
   </View>;
 
@@ -130,16 +143,33 @@ export const CashbookScreen: React.FC = () => {
     <View style={[styles.page, { backgroundColor: theme.surfaceCanvas }]}>
       <ScrollView contentContainerStyle={styles.content}>
         <ScreenHeader title="Sổ quỹ" description="Theo dõi tiền thực thu, thực chi và số dư theo thời điểm."
-          actions={compact ? undefined : headerActions} />
-        {compact && headerActions}
-        <View style={traceActions}>
-          {([['ledger','Chứng từ'],['reconciliation','Đối soát theo ngày'],['drawer','Phiên két']] as const).map(([key,label]) =>
-            <Button key={key} label={label} variant={section === key ? 'primary' : 'secondary'} onPress={() => setSection(key)} />)}
+          actions={isAdmin ? <Button label="Cấu hình" variant="quiet" icon={Settings2} onPress={() => setSettingsOpen(true)} /> : undefined} />
+        <View accessibilityRole="tablist" style={traceActions}>
+          {cashbookSections.map(([key, label]) => {
+            const selectedSection = section === key;
+            return <Pressable key={key} accessibilityRole="tab" accessibilityState={{ selected: selectedSection }}
+              aria-selected={selectedSection} onPress={() => {
+                if (selectedSection) return;
+                setError('');
+                setDrawerTarget(null);
+                setSection(key);
+              }}
+              style={({ pressed }) => [styles.sectionTab, { borderColor: selectedSection ? theme.primary : theme.borderSubtle,
+                backgroundColor: selectedSection || pressed ? theme.interactiveSecondary : theme.surfaceBase }]}>
+              <Text style={[styles.fieldLabel, { color: theme.textPrimary }]}>{label}</Text>
+            </Pressable>;
+          })}
         </View>
 
         {error ? <InlineAlert message={error} /> : null}
-        {section === 'reconciliation' ? <DailyReconciliationPanel token={token} revision={cashbookRevision + refreshIndex} /> :
-          section === 'drawer' ? <CashDrawerPanel token={token} userId={user?.id} isAdmin={isAdmin} settings={settings} revision={cashbookRevision + refreshIndex} target={target} drawerChange={latestDrawerChange} voucherChange={latestCashbookAccounts} reconnectRevision={documentReconnectRevision} /> : <>
+        {settingsError && section !== 'reconciliation' ? <View style={traceActions}>
+          <InlineAlert message={settingsError} />
+          <Button label="Thử lại cấu hình" variant="secondary" onPress={refresh} />
+        </View> : null}
+        {section === 'reconciliation' ? <DailyReconciliationPanel token={token} revision={cashbookRevision + documentReconnectRevision + refreshIndex} /> :
+          section === 'drawer' ? (settings || !settingsError) && <CashDrawerPanel token={token} userId={user?.id} isAdmin={isAdmin} settings={settings} revision={refreshIndex} target={drawerTarget} drawerChange={latestDrawerChange} voucherChange={latestCashbookAccounts} reconnectRevision={documentReconnectRevision} /> : <>
+        {ledgerActions}
+        {ledgerError ? <InlineAlert message={ledgerError} /> : null}
         {settings && !settings.activatedAt && <Surface level="base" style={styles.notice}>
           <Text style={[styles.noticeTitle, { color: theme.textPrimary }]}>Sổ quỹ chưa được kích hoạt</Text>
           <Text style={[styles.subtle, { color: theme.textSecondary }]}>Quản trị viên cần khai báo số dư đầu kỳ trước khi ghi nhận phiếu.</Text>
@@ -381,6 +411,7 @@ const DetailLine: React.FC<{ label: string; value: string }> = ({ label, value }
 
 const styles = StyleSheet.create({
   page: { flex: 1 }, content: { gap: spacing.lg, padding: spacing.lg, paddingBottom: spacing.xxl }, actions: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  sectionTab: { borderRadius: radii.md, borderWidth: 1, justifyContent: 'center', minHeight: 44, paddingHorizontal: spacing.sm },
   notice: { gap: spacing.sm, padding: spacing.lg }, noticeTitle: { fontFamily: typography.families.bodySemibold, fontSize: typography.sizes.md }, subtle: { fontFamily: typography.families.body, fontSize: typography.sizes.sm, lineHeight: typography.lineHeights.sm },
   summaryGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md }, summaryGridCompact: { gap: spacing.sm }, summaryCard: { flexBasis: 210, flexGrow: 1, gap: spacing.xs, minWidth: 145, padding: spacing.md }, balanceCard: { borderLeftWidth: 4 }, cardLabel: { fontFamily: typography.families.bodyMedium, fontSize: typography.sizes.sm }, cardAmount: { fontFamily: typography.families.operationalBold, fontSize: typography.sizes.xxl, fontVariant: [...typography.numeric.fontVariant] },
   filterPanel: { gap: spacing.md, padding: spacing.md }, filterRow: { alignItems: 'flex-end', flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md }, filterColumn: { alignItems: 'stretch', flexDirection: 'column' }, choice: { gap: spacing.xs, position: 'relative' }, filterChoice: { flex: 1, minWidth: 140 }, fieldLabel: { fontFamily: typography.families.bodySemibold, fontSize: typography.sizes.sm }, choiceButton: { borderRadius: radii.md, borderWidth: 1, justifyContent: 'center', minHeight: 44, paddingHorizontal: spacing.md }, options: { borderRadius: radii.md, borderWidth: 1, elevation: 5, position: 'absolute', top: 66, width: '100%', zIndex: 30 }, option: { paddingHorizontal: spacing.md, paddingVertical: spacing.sm },

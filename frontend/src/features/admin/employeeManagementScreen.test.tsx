@@ -342,10 +342,10 @@ describe('employee management screen', () => {
     expect(getTabsForRole('KITCHEN').map(tab => tab.key)).not.toContain('employees');
   });
 
-  it('mounts Reports for Admin and exposes the shift workspace only to cashiers', () => {
+  it('mounts Reports for Admin and gives staff one Cashbook entry', () => {
     expect(getTabsForRole('ADMIN').find(tab => tab.key === 'reports')?.component).toBe(ReportsWorkspaceScreen);
     expect(getTabsForRole('ADMIN').map(tab => tab.key)).not.toContain('cashier');
-    expect(getTabsForRole('CASHIER').map(tab => tab.key)).toEqual(['pos', 'cashier', 'tables', 'reservations', 'orders', 'cashbook']);
+    expect(getTabsForRole('CASHIER').map(tab => tab.key)).toEqual(['pos', 'tables', 'reservations', 'orders', 'cashbook']);
     expect(getTabsForRole('KITCHEN').map(tab => tab.key)).toEqual(['kds']);
   });
 });

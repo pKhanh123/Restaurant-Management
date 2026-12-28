@@ -35,7 +35,7 @@ const reconciliation: InvoiceReconciliation = {
     {kind:'DEPOSIT_RECEIVED',amount:200000,paymentMethod:'BANK_TRANSFER',id:81,voucher:{id:12,code:'PT-B'},occurredAt:stamp,reservationCode:'DB-MAU',status:'COMPLETED'},
     {kind:'DEPOSIT_APPLIED',amount:200000,paymentMethod:null,id:82,voucher:null,occurredAt:stamp,reservationCode:'DB-MAU',status:'APPLIED'}],issues:[]};
 async function render(node: React.ReactElement, open=vi.fn()) {
-  let screen:any; await act(async () => { screen=create(<CashDocumentLinks.Provider value={{target:null,open}}>{node}</CashDocumentLinks.Provider>); });
+  let screen:any; await act(async () => { screen=create(<CashDocumentLinks.Provider value={{target:null,open,openDrawer:vi.fn()}}>{node}</CashDocumentLinks.Provider>); });
   return {screen,open,txt:()=>JSON.stringify(screen.toJSON()),button:(label:string)=>screen.root.findAllByType('btn').find((b:any)=>b.props.label===label),
     change: (label:string,value:string) => act(async()=>{screen.root.findAllByType('field').find((b:any)=>b.props.label===label).props.onChangeText(value);}),
     end:()=>act(async()=>screen.unmount())};

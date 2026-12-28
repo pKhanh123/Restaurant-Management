@@ -51,3 +51,35 @@
 - [x] Giữ một mục “Ca thu ngân” trên điều hướng, bỏ nhãn vai trò “Thu ngân” lặp ở đầu trang và giữ nhãn “Bếp”.
 - [x] Kiểm tra điều hướng ở 393, 1024 và 1280 px. Playwright đạt 16/16 ca Sổ quỹ và điều hướng trên Chrome, gồm đối soát theo ngày và mở/chốt két qua API/MySQL test riêng trên desktop và mobile.
 - [x] Frontend đạt 462/462 test. Typecheck, lint file thay đổi và build web đạt.
+
+## Tích hợp ca tiền mặt vào Sổ quỹ
+
+### Phase 1: Gộp điều hướng và giữ liên kết chứng từ
+**Status:** complete
+
+- [x] Giữ một mục Sổ quỹ trong menu chính. Bên trong có Thu / Chi, Ca tiền mặt và Đối soát theo ngày.
+- [x] Thu / Chi mở khi vào từ menu, có nút lập phiếu và xuất sổ. Liên kết phiếu mở đúng chứng từ, liên kết ca mở đúng ca.
+- [x] Ca tiền mặt cho xem số dự kiến và thao tác chính ngay trong danh sách. Dùng lại API, phân quyền và logic chốt khi dữ liệu thay đổi.
+
+### Phase 2: Lối tắt từ Bán hàng
+**Status:** complete
+
+- [x] Hiện một dòng trạng thái lấy từ ca của quỹ tiền mặt mặc định hoặc quỹ duy nhất. Bấm mở đúng chi tiết nếu có ca, hoặc vào mục Ca tiền mặt nếu chưa mở.
+- [x] Khi có nhiều quỹ và thiếu quỹ mặc định, đưa người dùng vào mục chọn quỹ. Với ca của nhân viên khác, hiện Xem ca theo quyền thực tế. Khi thiếu cấu hình hoặc dữ liệu lỗi, không hiển thị trạng thái ca suy đoán.
+- [x] Cập nhật khi máy khác mở/chốt hoặc khi kết nối lại. Luồng thanh toán tiếp tục sử dụng quy tắc hiện có.
+
+### Phase 3: Kiểm chứng và bàn giao
+**Status:** complete
+
+- [x] Kiểm tra Thu / Chi, Đối soát theo ngày, liên kết hóa đơn ↔ phiếu ↔ ca và điều hướng trên desktop/mobile.
+- [x] Kiểm tra mở ca, vào đúng ca từ Bán hàng, chốt và đọc lại khi dùng API với MySQL test riêng. Kiểm tra trạng thái ca của người khác và trường hợp nhiều quỹ.
+- [x] Chạy typecheck, lint, test frontend, build web và kiểm tra diff. Ghi kết quả thực tế cùng mã và test hồi quy.
+
+## Next Step
+
+Theo dõi GitHub CI của commit tích hợp ca tiền mặt.
+
+### Nhật ký kiểm chứng
+
+- Typecheck, lint các file nguồn thay đổi và build Expo web đạt. Vitest frontend đạt 462/462. Lượt Vitest đầu còn kỳ vọng tab Ca thu ngân cũ, đã cập nhật ca kiểm tra điều hướng theo cấu trúc mới.
+- Playwright đạt 38/38 ca trên Chrome desktop và mobile với MySQL `crispy_cashbook_unified_test`, gồm luồng Sổ quỹ, bố cục chứng từ, điều hướng và Thu ngân–Bếp. Hai cửa sổ Bán hàng kiểm tra mở/chốt qua API thật và cập nhật trạng thái qua Socket.IO. Các ca nhiều quỹ và xem ca của người khác dùng API giả lập. Dịch vụ test đã dừng sau kiểm chứng.

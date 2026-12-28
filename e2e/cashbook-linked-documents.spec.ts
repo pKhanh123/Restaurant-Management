@@ -19,7 +19,7 @@ const invoice = {id:9,code:'HD-KIEM-09',status:'COMPLETED',paymentStatus:'PAID',
 const shift = {id:22,accountId:2,openingFloat:50000,openedAt:stamp,openedBy:{id:42,name:'Thu ngân mẫu'},closedAt:null,closedBy:null,status:'OPEN',
   cashReceipts:300000,cashPayments:0,expectedCash:350000,countedCash:null,variance:null,varianceReason:null};
 
-async function mockedStaff(page:Page, returnChain=false) {
+async function mockedStaff(page: Page, { returnChain = false, activeShift = shift, cashAccounts = [account] } = {}) {
   const writes:string[] = []; const reads:string[] = [];
   await page.addInitScript(() => {localStorage.setItem('@crispy_bite_custom_server_host','http://127.0.0.1:51793');});
   await page.routeWebSocket('**/socket.io/**',s=>s.close());await page.route('**/socket.io/**',r=>r.abort());
@@ -38,12 +38,15 @@ async function mockedStaff(page:Page, returnChain=false) {
     if(path==='/api/cashbook/vouchers/1005')return send({...voucher,id:1005,code:'PC-HOAN-91',direction:'PAYMENT',sourceType:'SALES_RETURN_REFUND',amount:50000});
     if(path==='/api/cashbook/vouchers/1005/source')return send({orders:[{id:9,code:invoice.code}],salesReturn:{id:91,code:'THD-91'},reservation:null,reason:null});
     if(path==='/api/cashbook')return send(list);
-    if(path==='/api/cashbook/settings')return send({activatedAt:stamp,activatedByUserId:42,categories:[],accounts:[account,{...account,id:3,code:'BANK',type:'BANK',name:'Tài khoản ngân hàng'}]});
+    if(path==='/api/cashbook/settings')return send({activatedAt:stamp,activatedByUserId:42,categories:[],accounts:[...cashAccounts,{...account,id:3,code:'BANK',type:'BANK',name:'Tài khoản ngân hàng'}]});
     if(path==='/api/cashbook/vouchers/1003')return send(voucher);
     if(path==='/api/cashbook/vouchers/1003/source')return send({orders:[{id:9,code:invoice.code}],reservation:null,reason:null});
     if(path==='/api/cashbook/vouchers/1004/source')return send({orders:[],reservation:null,reason:'Phiếu thủ công, không có liên kết xác thực với hóa đơn.'});
-    if(path==='/api/cashbook/drawer-shifts')return send({items:[shift],page:1,pageSize:20,total:1});
-    if(path==='/api/cashbook/drawer-shifts/22')return send({shift,vouchers:{items:[voucher],page:1,pageSize:25,total:1}});
+    if(path==='/api/cashbook/drawer-shifts') {
+      const items = url.searchParams.get('accountId') === String(activeShift.accountId) ? [activeShift] : [];
+      return send({ items, page: 1, pageSize: 20, total: items.length });
+    }
+    if(path==='/api/cashbook/drawer-shifts/22')return send({shift:activeShift,vouchers:{items:[voucher],page:1,pageSize:25,total:1}});
     if(path==='/api/cashbook/reconciliation')return send({date:url.searchParams.get('date'),activatedAt:stamp,
       invoiceSummary:{...totals,invoiceCount:2,outstanding:null,unverifiedCount:1},issues:[{code:'MISSING_VOUCHER',message:'Thiếu phiếu cho một lần thu',orderId:9,voucherId:null,sourceTransactionId:207,sourceType:'ORDER_PAYMENT'}]});
     return send([]);
@@ -63,6 +66,7 @@ test('cashier follows immutable invoice to receipt, back, and cash drawer withou
   await page.getByRole('button',{name:'Xem hóa đơn '+invoice.code,exact:true}).click();
   await page.getByRole('button',{name:'Xem phiếu PT-TM-03',exact:true}).click();
   await page.getByRole('button',{name:'Xem phiên két #22',exact:true}).click();
+  await expect(page.getByRole('tab', { name: 'Ca tiền mặt' })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByText('Phiên #22 · Đang mở',{exact:true})).toBeVisible();
   await expect(page.getByText('350.000 ₫',{exact:true})).toBeVisible();
   await expect(page.getByRole('button',{name:'Tài khoản ngân hàng',exact:true})).toHaveCount(0);
@@ -70,6 +74,7 @@ test('cashier follows immutable invoice to receipt, back, and cash drawer withou
   await expect(page.getByTestId('drawer-close')).toBeDisabled();
   await page.getByTestId('drawer-variance-reason').fill('Chưa tìm được tiền lẻ');await expect(page.getByTestId('drawer-close')).toBeEnabled();
   await page.getByRole('button',{name:'Xem phiếu PT-TM-03',exact:true}).click();
+  await expect(page.getByRole('tab', { name: 'Thu / Chi' })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByRole('button',{name:'Xem hóa đơn '+invoice.code,exact:true})).toBeVisible();
   expect(reads).toContain('/api/orders/invoices/9');expect(reads).toContain('/api/cashbook/vouchers/1003');expect(reads).toContain('/api/cashbook/drawer-shifts/22');expect(writes).toEqual([]);
 });
@@ -80,7 +85,7 @@ test('daily issues open original invoice; typed manual reference is never made c
   await expect(page.getByText('Phiếu thủ công, không có liên kết xác thực với hóa đơn.',{exact:true})).toBeVisible();
   await expect(page.getByRole('button',{name:'Xem hóa đơn '+invoice.code,exact:true})).toHaveCount(0);
   await page.getByRole('button',{name:'Đóng chi tiết phiếu',exact:true}).click();
-  await page.getByRole('button',{name:'Đối soát theo ngày',exact:true}).click();
+  await page.getByRole('tab',{name:'Đối soát theo ngày',exact:true}).click();
   await expect(page.getByText('Thiếu phiếu cho một lần thu',{exact:true})).toBeVisible();
   await expect(page.getByText('Chưa đủ dữ liệu',{exact:true})).toBeVisible();
   await page.getByRole('button',{name:'Xem hóa đơn #9',exact:true}).click();
@@ -92,26 +97,32 @@ test('cashier checks the open drawer and selects a Vietnam reconciliation date f
   await page.clock.setFixedTime(new Date('2026-03-01T19:00:00.000Z'));
   const { reads, writes } = await mockedStaff(page);
   const commandBar = page.getByTestId('operation-command-bar');
-  const cashierTab = page.getByRole('tab', { name: 'Ca thu ngân', exact: true });
+  const cashbook = page.getByRole('tab', { name: 'Sổ quỹ', exact: true });
+  const removedTab = page.getByRole('tab', { name: 'Ca thu ngân', exact: true });
   await expect(commandBar.getByText('Thu ngân', { exact: true })).toHaveCount(0);
-  await expect(cashierTab).toHaveCount(1);
+  await expect(removedTab).toHaveCount(0);
+  await expect(cashbook).toHaveCount(1);
   const viewport = page.viewportSize()!;
   if (viewport.width >= 1200) {
     await page.setViewportSize({ ...viewport, width: 1024 });
     await expect(commandBar.getByText('Thu ngân', { exact: true })).toHaveCount(0);
-    await expect(cashierTab).toHaveCount(1);
+    await expect(removedTab).toHaveCount(0);
+    await expect(cashbook).toHaveCount(1);
     await page.setViewportSize(viewport);
   }
-  await cashierTab.click();
-  await expect(cashierTab).toHaveAttribute('aria-selected', 'true');
-  await expect(page.getByRole('heading', { name: 'Ca thu ngân' })).toBeVisible();
-  await expect(page.getByText('Két đang mở', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Phiên #22 · Đang mở', exact: true }).click();
+  await cashbook.click();
+  await expect(page.getByRole('tab', { name: 'Thu / Chi' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('button', { name: 'Lập phiếu' })).toBeVisible();
+  await page.getByRole('tab', { name: 'Ca tiền mặt' }).click();
+  await expect(page.getByRole('button', { name: 'Lập phiếu' })).toHaveCount(0);
+  await expect(page.getByText('Ca đang mở', { exact: true })).toBeVisible();
+  await expect(page.getByText('350.000 ₫', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Kiểm đếm và chốt ca', exact: true }).click();
   await expect(page.getByText('350.000 ₫', { exact: true })).toBeVisible();
   await expect(page.getByTestId('drawer-close')).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Tài khoản ngân hàng', exact: true })).toHaveCount(0);
 
-  await page.getByRole('button', { name: 'Đối soát theo ngày', exact: true }).click();
+  await page.getByRole('tab', { name: 'Đối soát theo ngày', exact: true }).click();
   const date = page.getByTestId('reconciliation-date');
   await expect(date).toHaveAccessibleName('Ngày đối soát · 02/03/2026');
   await date.click();
@@ -132,7 +143,7 @@ test('cashier checks the open drawer and selects a Vietnam reconciliation date f
   expect(writes).toEqual([]);
 });
 
-test('cashier opens and closes a drawer through the real API and can read the saved count', async ({ page }) => {
+test('POS opens the exact cash shift in Cashbook and both terminals update after open and close', async ({ page, context }) => {
   await page.goto('/');
   await page.getByTestId('input-username').fill('cashier');
   await page.getByTestId('input-password').fill(process.env.SEED_CASHIER_PASSWORD ?? 'cashier123');
@@ -140,27 +151,34 @@ test('cashier opens and closes a drawer through the real API and can read the sa
   await page.getByTestId('btn-login').click();
   const loginResponse = await login;
   expect(loginResponse.status(), 'Cashier seed account login').toBe(200);
-  await page.getByTestId('tab-cashier').click();
+  const shortcut = page.getByTestId('pos-cash-shift');
+  await expect(shortcut).toHaveAccessibleName('Chưa mở ca tiền mặt · Mở ca');
+  const observer = await context.newPage();
+  await observer.goto('/');
+  const remoteShortcut = observer.getByTestId('pos-cash-shift');
+  await expect(remoteShortcut).toHaveAccessibleName('Chưa mở ca tiền mặt · Mở ca');
+
+  await shortcut.click();
+  await expect(page.getByRole('tab', { name: 'Ca tiền mặt' })).toHaveAttribute('aria-selected', 'true');
   const workspace = page.getByTestId('workspace-active-screen');
-
-  await workspace.getByRole('button', { name: 'Đặt bàn và tiền cọc', exact: true }).click();
-  await expect(page.getByTestId('tab-reservations')).toHaveAttribute('aria-selected', 'true');
-  await page.getByTestId('tab-cashier').click();
-  await workspace.getByRole('button', { name: 'Bán hàng', exact: true }).click();
-  await expect(page.getByTestId('tab-pos')).toHaveAttribute('aria-selected', 'true');
-  await page.getByTestId('tab-cashier').click();
-
   await page.getByTestId('drawer-opening').fill('100000');
   await page.getByTestId('drawer-open').click();
   const opened = workspace.getByText(/^Phiên #\d+ · Đang mở$/);
   await expect(opened).toBeVisible();
-  const closedLabel = (await opened.innerText()).replace('Đang mở', 'Đã chốt');
+  const openedLabel = await opened.innerText();
+  const closedLabel = openedLabel.replace('Đang mở', 'Đã chốt');
+  await expect(remoteShortcut).toHaveAccessibleName('Ca tiền mặt đang mở · Chốt ca');
+  await page.getByTestId('tab-pos').click();
+  await expect(shortcut).toHaveAccessibleName('Ca tiền mặt đang mở · Chốt ca');
+  await shortcut.click();
+  await expect(workspace.getByText(openedLabel, { exact: true })).toBeVisible();
   await expect(workspace.getByText('Tiền dự kiến trong két', { exact: true }).locator('..')).toContainText('100.000 ₫');
   await page.getByTestId('drawer-counted').fill('95000');
   await expect(page.getByTestId('drawer-close')).toBeDisabled();
   await page.getByTestId('drawer-variance-reason').fill('Thiếu tiền lẻ trong ca kiểm thử');
   await page.getByTestId('drawer-close').click();
   await expect(workspace.getByText(closedLabel, { exact: true })).toBeVisible();
+  await expect(remoteShortcut).toHaveAccessibleName('Chưa mở ca tiền mặt · Mở ca');
 
   await workspace.getByRole('button', { name: 'Về danh sách phiên', exact: true }).click();
   await workspace.getByRole('button', { name: closedLabel, exact: true }).click();
@@ -168,10 +186,40 @@ test('cashier opens and closes a drawer through the real API and can read the sa
   await expect(workspace.getByText('Chênh lệch (thực đếm − dự kiến)', { exact: true }).locator('..')).toContainText('-5.000 ₫');
   await expect(workspace.getByText('Lý do: Thiếu tiền lẻ trong ca kiểm thử', { exact: true })).toBeVisible();
   await expect(page.getByTestId('drawer-close')).toHaveCount(0);
+  await observer.close();
+});
+
+test('POS opens another cashier’s shift for viewing only', async ({ page }) => {
+  const { writes } = await mockedStaff(page, { activeShift: { ...shift, openedBy: { id: 9, name: 'Thu ngân khác' } } });
+  const shortcut = page.getByTestId('pos-cash-shift');
+  await expect(shortcut).toHaveAccessibleName('Ca tiền mặt đang mở · Xem ca');
+  await shortcut.click();
+  await expect(page.getByText('Phiên #22 · Đang mở', { exact: true })).toBeVisible();
+  await expect(page.getByText('Chỉ người mở phiên hoặc quản trị viên được chốt.', { exact: true })).toBeVisible();
+  await expect(page.getByTestId('drawer-counted')).toHaveCount(0);
+  expect(writes).toEqual([]);
+});
+
+test('POS asks the cashier to select a cash account when none is the default', async ({ page }) => {
+  const { reads, writes } = await mockedStaff(page, { cashAccounts: [
+    { ...account, isDefault: false },
+    { ...account, id: 4, code: 'CASH-2', name: 'Quỹ quầy phụ', isDefault: false }
+  ] });
+  const shortcut = page.getByTestId('pos-cash-shift');
+  await expect(shortcut).toHaveAccessibleName('Ca tiền mặt · Chọn quỹ');
+  await shortcut.click();
+  await expect(page.getByRole('tab', { name: 'Ca tiền mặt' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByText('Chọn quỹ tiền mặt', { exact: true })).toBeVisible();
+  await expect(page.getByTestId('drawer-open')).toHaveCount(0);
+  expect(reads).not.toContain('/api/cashbook/drawer-shifts');
+  await page.getByRole('button', { name: 'Quỹ quầy phụ' }).click();
+  await expect(page.getByTestId('drawer-open')).toBeVisible();
+  expect(reads).toContain('/api/cashbook/drawer-shifts');
+  expect(writes).toEqual([]);
 });
 
 test('return trace opens exact return, refund voucher and invoice by distinct IDs without writing',async({page})=>{
-  const {reads,writes}=await mockedStaff(page,true);
+  const {reads,writes}=await mockedStaff(page,{returnChain:true});
   await page.getByTestId('tab-orders').click();await page.getByText(invoice.code,{exact:true}).click();
   await page.getByRole('button',{name:'Xem phiếu trả hàng #91',exact:true}).click();
   await expect(page.getByText('Đã ghi nhận 1 bút toán hoàn nguyên liệu.',{exact:true})).toBeVisible();

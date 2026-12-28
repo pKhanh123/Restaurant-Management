@@ -59,7 +59,7 @@ describe('ReservationManagementScreen cashbook account selection', () => {
       transactions: [{ id: 5, type: 'DEPOSIT', status: 'SUCCESS', amount: 300000, voucher: { id: 41, code: 'PT-41' } },
         { id: 6, type: 'APPLY_TO_BILL', status: 'SUCCESS', amount: 250000, voucher: null }] });
     let screen: any;
-    await act(async () => { screen = create(<CashDocumentLinks.Provider value={{ open, target: null }}><ReservationManagementScreen /></CashDocumentLinks.Provider>); });
+    await act(async () => { screen = create(<CashDocumentLinks.Provider value={{ open, target: null, openDrawer: vi.fn() }}><ReservationManagementScreen /></CashDocumentLinks.Provider>); });
     const selectRow = () => screen.root.findAllByType('Pressable').find((item: any) => item.findAllByType('Text').some((t: any) => String(t.props.children).includes('RSV-7'))).props.onPress();
     const tap = (id: string) => screen.root.findByProps({ testID: 'button-' + id }).props.onPress();
     await act(async () => { await selectRow(); }); await act(async () => tap('Xem hóa đơn HD-FK'));

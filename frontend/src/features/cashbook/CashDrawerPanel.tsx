@@ -6,6 +6,7 @@ import type { CashDrawerDetail, CashDrawerShift, CashPage } from '../../api/cash
 import { useCashDocumentLinks, type CashTarget } from '../../navigation/CashDocumentLinks';
 import { IdempotencyKeyStore } from '../../lib/idempotency';
 import { MoneyLine, parseVnd, TraceText, traceActions, traceStack, vnd, vnStamp } from './CashTraceParts';
+import { defaultCashDrawerAccount } from './cashbookViewModel';
 
 const shiftKeys = new IdempotencyKeyStore();
 interface Props { token: string | null; userId?: number; isAdmin: boolean; settings: CashbookSettingsDto | null; revision: number; target: CashTarget | null; drawerChange?: {shiftId: number; accountId: number; revision: string} | null; voucherChange?: { accountIds: number[] } | null; reconnectRevision?: number }
@@ -18,7 +19,8 @@ export function CashDrawerPanel({ token, userId, isAdmin, settings, revision, ta
   const { open } = useCashDocumentLinks();
   const accounts = settings?.accounts.filter(a => a.type === 'CASH') || [];
   const [chosen, setChosen] = useState<number | null>(null);
-  const account = accounts.find(a => a.id === chosen) || accounts.find(a => a.isActive && a.isDefault) || accounts.find(a => a.isActive) || accounts[0];
+  const account = accounts.find(a => a.id === chosen) ?? defaultCashDrawerAccount(accounts)
+    ?? (accounts.every(a => !a.isActive) ? accounts[0] : undefined);
   const accountId = account?.id;
   const [page,setPage] = useState(1); const [vPage,setVPage] = useState(1);
   const [id,setId] = useState<number | null>(target?.kind === 'shift' ? target.id : null);
@@ -59,7 +61,11 @@ export function CashDrawerPanel({ token, userId, isAdmin, settings, revision, ta
     fetchCashShiftDetailApi(token,id,vPage).then(r => { if (alive && r.shift.id === id) { setDetail(r); setChosen(r.shift.accountId); setStale(revisionAtRequest !== changed.current); } }).catch(e => { if (alive) { setStale(true); setDetailError(e.message || 'Không tải được phiên két.'); } }).finally(() => { if (alive) setLoadingDetail(false); });
     return () => { alive = false; };
   }, [id,vPage,token,reload]);
-  const chooseAccount = (newId: number) => { setId(null); setDetail(null); setStale(false); setChosen(newId); setPage(1); setOpening(''); setError(''); };
+  const chooseAccount = (newId: number) => {
+    if (newId === accountId && id == null) return;
+    if (newId !== accountId) setRows(null);
+    setId(null); setDetail(null); setStale(false); setChosen(newId); setPage(1); setOpening(''); setError('');
+  };
   const chooseShift = (newId:number) => { setId(newId); setStale(false); setVPage(1); setCounted(''); setReason(''); setError(''); };
   const shift = detail?.shift.id === id ? detail.shift : null;
   const openingValue = parseVnd(opening); const countedValue = parseVnd(counted);
@@ -84,9 +90,13 @@ export function CashDrawerPanel({ token, userId, isAdmin, settings, revision, ta
     finally { setBusy(false); latch.current = false; }
   };
   return <Surface style={{ padding: 16, ...traceStack }}>
-    <TraceText title>Phiên két tiền mặt</TraceText><TraceText>Quỹ dự kiến = tồn đầu + tiền mặt thu − tiền mặt chi. Chuyển khoản, ví điện tử và cọc chỉ áp vào hóa đơn không phải là tiền bỏ thêm vào két.</TraceText>
+    <TraceText title>Ca tiền mặt</TraceText>
     {!settings ? <TraceText>Đang tải tài khoản quỹ…</TraceText> : accounts.length === 0 ? <TraceText>Chưa có tài khoản tiền mặt.</TraceText> :
-      <View style={traceActions}>{accounts.map(a => <Button key={a.id} label={a.name + (!a.isActive ? ' (ngừng dùng)' : '')} variant={account?.id === a.id ? 'primary' : 'secondary'} disabled={busy} onPress={() => chooseAccount(a.id)} />)}</View>}
+      accounts.length === 1 ? <TraceText>{accounts[0].name}{!accounts[0].isActive ? ' (ngừng dùng)' : ''}</TraceText> :
+        <>
+          <TraceText>Chọn quỹ tiền mặt</TraceText>
+          <View style={traceActions}>{accounts.map(a => <Button key={a.id} label={a.name + (!a.isActive ? ' (ngừng dùng)' : '')} variant={account?.id === a.id ? 'primary' : 'secondary'} disabled={busy} onPress={() => chooseAccount(a.id)} />)}</View>
+        </>}
     {error ? <InlineAlert message={error} /> : null}
     <Button label="Làm mới phiên két" variant="quiet" disabled={busy} onPress={refresh} />
     {id != null ? <>
@@ -114,9 +124,11 @@ export function CashDrawerPanel({ token, userId, isAdmin, settings, revision, ta
       {!settings?.activatedAt && <TraceText>Phải kích hoạt Sổ quỹ trước khi mở phiên.</TraceText>}
       {listError ? <InlineAlert message={listError} /> : !rows ? <TraceText>Đang tải danh sách phiên…</TraceText> : <>
         {activeShift && <View style={traceStack}>
-          <TraceText title>Két đang mở</TraceText>
+          <TraceText title>Ca đang mở</TraceText>
           <TraceText>Mở lúc {vnStamp(activeShift.openedAt)} · {activeShift.openedBy.name}</TraceText>
-          <Button variant="secondary" label={`Phiên #${activeShift.id} · Đang mở`} disabled={busy} onPress={() => chooseShift(activeShift.id)} />
+          <MoneyLine label="Tiền dự kiến trong két" amount={activeShift.expectedCash} />
+          <Button label={isAdmin || activeShift.openedBy.id === userId ? 'Kiểm đếm và chốt ca' : 'Xem ca đang mở'}
+            disabled={busy} onPress={() => chooseShift(activeShift.id)} />
         </View>}
         {canOpen && <><Field label="Tiền có sẵn khi mở phiên (đồng)" testID="drawer-opening" value={opening} keyboardType="number-pad" onChangeText={setOpening} editable={!busy} error={opening !== '' && openingValue === null ? 'Nhập số nguyên không âm, không có dấu phân cách.' : undefined} /><Button testID="drawer-open" label="Mở phiên két" loading={busy} disabled={openingValue === null} onPress={() => void save('open')} /></>}
         {closedShifts.length > 0 && <TraceText title>Lịch sử phiên của {account.name}</TraceText>}

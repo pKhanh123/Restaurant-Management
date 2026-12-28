@@ -1,4 +1,9 @@
-import type { CashVoucherDto, CashbookListDto } from '../../api/cashbook';
+import type { CashVoucherDto, CashbookListDto, FinancialAccountDto } from '../../api/cashbook';
+
+export function defaultCashDrawerAccount(accounts: FinancialAccountDto[]) {
+  const enabled = accounts.filter(account => account.type === 'CASH' && account.isActive);
+  return enabled.find(account => account.isDefault) ?? (enabled.length === 1 ? enabled[0] : undefined);
+}
 
 export function formatVnd(amount: number): string {
   return `${new Intl.NumberFormat('vi-VN').format(amount)}\u00a0₫`;

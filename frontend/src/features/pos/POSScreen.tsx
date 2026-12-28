@@ -36,6 +36,7 @@ import { fetchSelectableCustomersApi, SelectableCustomerDto } from '../../api/cu
 import { fetchOrderInvoiceDetailApi } from '../../api/orderInvoices';
 import { orderWorkflowLabel } from '../../lib/orderWorkflow';
 import { CashbookAccountChoice } from '../cashbook/CashbookAccountChoice';
+import { POSCashShiftLink } from '../cashbook/POSCashShiftLink';
 import { PayLaterApproval } from './PayLaterApproval';
 import type { PaymentMethod } from '../../api/contracts';
 import { useAuth } from '../../contexts/AuthContext';
@@ -539,6 +540,7 @@ export const POSScreen: React.FC = () => {
             <ScreenHeader
               title="Thực đơn"
               description="Chọn món để thêm vào đơn"
+              actions={<POSCashShiftLink />}
             />
             <View style={[styles.menuSearch, { borderColor: theme.borderSubtle, backgroundColor: theme.surfaceCanvas }]}>
               <AppIcon icon={Search} size={18} color={theme.textSecondary} />

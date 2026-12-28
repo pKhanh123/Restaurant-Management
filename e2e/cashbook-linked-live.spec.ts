@@ -42,7 +42,7 @@ if (api && password) {
       await page.getByRole('button',{name:/^Xem phiên két #/}).click();
       await expect(page.getByText('Tiền dự kiến trong két',{exact:true}).locator('..')).toHaveText(/^Tiền dự kiến trong két\s*400[.]000\s*₫$/);
       await expect(page.getByText('Tiền mặt thu trong phiên',{exact:true}).locator('..')).toContainText(/300.000/);
-      await page.getByRole('button',{name:'Đối soát theo ngày',exact:true}).click();
+      await page.getByRole('tab',{name:'Đối soát theo ngày',exact:true}).click();
       await expect(page.getByText('Thu trực tiếp',{exact:true}).locator('..')).toContainText(/300.000/);
       await expect(page.getByText('Cọc đã áp dụng',{exact:true}).locator('..')).toContainText(/200.000/);
       await expect(page.getByText('Còn phải thu',{exact:true}).locator('..')).toHaveText(/^Còn phải thu\s*0\s*₫$/);
@@ -52,8 +52,8 @@ if (api && password) {
   } else {
     test('real API: close isolated fixture after count, lock snapshot and confirm actor',async({page})=>{
       const unexpected=await signIn(page,true);
-      await page.getByTestId('tab-cashbook').click();await page.getByRole('button',{name:'Phiên két',exact:true}).click();
-      await page.getByRole('button',{name:/^Phiên #\d+ · Đang mở$/}).click();
+      await page.getByTestId('tab-cashbook').click();await page.getByRole('tab',{name:'Ca tiền mặt',exact:true}).click();
+      await page.getByRole('button',{name:'Kiểm đếm và chốt ca',exact:true}).click();
       await expect(page.getByText('Tiền dự kiến trong két',{exact:true}).locator('..')).toContainText(/400.000/);
       await page.getByTestId('drawer-counted').fill('400000');await page.getByTestId('drawer-close').click();
       await expect(page.getByText(/Phiên #\d+ · Đã chốt/)).toBeVisible();

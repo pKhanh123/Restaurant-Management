@@ -39,9 +39,8 @@ import { CustomerManagementScreen } from '../features/admin/CustomerManagementSc
 import { ReservationManagementScreen } from '../features/admin/ReservationManagementScreen';
 import { EmployeeWorkspaceScreen } from '../features/admin/EmployeeWorkspaceScreen';
 import { CashbookScreen } from '../features/cashbook/CashbookScreen';
-import { CashierWorkspaceScreen } from '../features/cashbook/CashierWorkspaceScreen';
 
-type TabKey = 'pos' | 'cashier' | 'tables' | 'kds' | 'reports' | 'menu' | 'pricing' | 'inventory' | 'orders' | 'vouchers' | 'audit' | 'customers' | 'reservations' | 'employees' | 'cashbook';
+type TabKey = 'pos' | 'tables' | 'kds' | 'reports' | 'menu' | 'pricing' | 'inventory' | 'orders' | 'vouchers' | 'audit' | 'customers' | 'reservations' | 'employees' | 'cashbook';
 
 interface TabItem {
   key: TabKey;
@@ -53,11 +52,10 @@ interface TabItem {
 const tabsByRole = {
   CASHIER: [
     { key: 'pos', label: 'Bán hàng', icon: ShoppingCart, component: POSScreen },
-    { key: 'cashier', label: 'Ca thu ngân', icon: Banknote, component: CashierWorkspaceScreen },
     { key: 'tables', label: 'Bàn', icon: LayoutGrid, component: TableScreen },
     { key: 'reservations', label: 'Đặt bàn', icon: ClipboardList, component: ReservationManagementScreen },
     { key: 'orders', label: 'Đơn hàng', icon: ClipboardList, component: OrdersScreen },
-    { key: 'cashbook', label: 'Sổ quỹ', icon: ClipboardList, component: CashbookScreen }
+    { key: 'cashbook', label: 'Sổ quỹ', icon: Banknote, component: CashbookScreen }
   ],
   KITCHEN: [
     { key: 'kds', label: 'Bếp', icon: ChefHat, component: KDSScreen }
@@ -142,6 +140,11 @@ export const RoleTabs: React.FC = () => {
   const [navigationVisible, setNavigationVisible] = useState(true);
   const [target, setTarget] = useState<CashTarget | null>(null);
   const selectTab = (tab: TabKey) => { setTarget(null); setActiveTab(tab); };
+  const openDrawer = () => {
+    if (!tabs.some(item => item.key === 'cashbook')) return;
+    setTarget(previous => ({ kind: 'drawer', serial: 1 + (previous?.serial || 0) }));
+    setActiveTab('cashbook');
+  };
   const openCashDocument = (kind: CashDocumentKind, id: number) => {
     const tab = kind === 'invoice' || kind === 'return' ? 'orders' : kind === 'reservation' ? 'reservations' : kind === 'purchaseReceipt' || kind === 'purchaseReturn' || kind === 'supplier' ? 'inventory' : 'cashbook';
     if (!Number.isSafeInteger(id) || id < 1 || !tabs.some(item => item.key === tab)) return;
@@ -234,7 +237,7 @@ export const RoleTabs: React.FC = () => {
       )}
 
       <View testID="workspace-active-screen" style={styles.screenContainer}>
-        <CashDocumentLinks.Provider value={{ target, open: openCashDocument }}><ActiveComponent onNavigate={selectTab} /></CashDocumentLinks.Provider>
+        <CashDocumentLinks.Provider value={{ target, open: openCashDocument, openDrawer }}><ActiveComponent onNavigate={selectTab} /></CashDocumentLinks.Provider>
       </View>
 
       {isMobile && hasSeparateNavigation && navigationVisible && (
