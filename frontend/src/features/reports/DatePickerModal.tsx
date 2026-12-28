@@ -13,34 +13,20 @@ import { Calendar, ChevronLeft, ChevronRight, X, Sparkles } from 'lucide-react-n
 import { useTheme } from '../../contexts/ThemeContext';
 import { brandColors, elevation, radii, spacing, typography } from '../../theme';
 import { AppIcon } from '../../ui';
+import { vietnamDate } from '../../lib/vietnamDate';
 
 interface Props {
   visible: boolean;
   selectedDate: string; // YYYY-MM-DD
+  title?: string;
   onSelectDate: (dateStr: string) => void;
   onClose: () => void;
 }
 
-function getTodayVN(): string {
-  const formatter = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Ho_Chi_Minh',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit'
-  });
-  return formatter.format(new Date());
-}
-
 function shiftDays(baseDateStr: string, days: number): string {
-  const d = new Date(`${baseDateStr}T12:00:00+07:00`);
-  d.setDate(d.getDate() + days);
-  const formatter = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Ho_Chi_Minh',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit'
-  });
-  return formatter.format(d);
+  const date = new Date(`${baseDateStr}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
 }
 
 const WEEKDAY_NAMES = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
@@ -48,6 +34,7 @@ const WEEKDAY_NAMES = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
 export const DatePickerModal: React.FC<Props> = ({
   visible,
   selectedDate,
+  title = 'Chọn ngày báo cáo',
   onSelectDate,
   onClose
 }) => {
@@ -55,7 +42,7 @@ export const DatePickerModal: React.FC<Props> = ({
   const { width } = useWindowDimensions();
   const isMobile = width < 600;
 
-  const todayVN = useMemo(() => getTodayVN(), []);
+  const todayVN = vietnamDate();
 
   // State cho tháng/năm đang xem trong lịch (mặc định là tháng của selectedDate)
   const [viewYear, setViewYear] = useState<number>(() => {
@@ -202,7 +189,7 @@ export const DatePickerModal: React.FC<Props> = ({
             <View style={styles.headerTitleRow}>
               <AppIcon icon={Calendar} color={theme.primary} size={20} />
               <Text style={[styles.headerTitle, { color: theme.textPrimary }]}>
-                Chọn ngày báo cáo
+                {title}
               </Text>
             </View>
             <Pressable

@@ -24,7 +24,7 @@ vi.mock('react-native', () => ({
 }));
 vi.mock('lucide-react-native', () => {
   const Icon = createNativeComponent('Icon');
-  return { BarChart3: Icon, BriefcaseBusiness: Icon, Camera: Icon, ChefHat: Icon, ChevronDown: Icon, ChevronUp: Icon, ClipboardList: Icon, Filter: Icon, LayoutGrid: Icon, LogOut: Icon, Moon: Icon, Plus: Icon, RefreshCw: Icon, Search: Icon, ShoppingCart: Icon, Sun: Icon, Tag: Icon, Tags: Icon, Utensils: Icon, UserRound: Icon, Warehouse: Icon, X: Icon };
+  return { Banknote: Icon, BarChart3: Icon, BriefcaseBusiness: Icon, Camera: Icon, ChefHat: Icon, ChevronDown: Icon, ChevronUp: Icon, ClipboardList: Icon, Filter: Icon, LayoutGrid: Icon, LogOut: Icon, Moon: Icon, Plus: Icon, RefreshCw: Icon, Search: Icon, ShoppingCart: Icon, Sun: Icon, Tag: Icon, Tags: Icon, Utensils: Icon, UserRound: Icon, Warehouse: Icon, X: Icon };
 });
 vi.mock('expo-document-picker', () => ({ getDocumentAsync: getDocumentAsyncMock }));
 vi.mock('../pos/POSScreen', () => ({ POSScreen: stubScreen() }));
@@ -342,9 +342,10 @@ describe('employee management screen', () => {
     expect(getTabsForRole('KITCHEN').map(tab => tab.key)).not.toContain('employees');
   });
 
-  it('mounts Reports workspace for ADMIN and keeps other role tabs unchanged', () => {
+  it('mounts Reports for Admin and exposes the shift workspace only to cashiers', () => {
     expect(getTabsForRole('ADMIN').find(tab => tab.key === 'reports')?.component).toBe(ReportsWorkspaceScreen);
-    expect(getTabsForRole('CASHIER').map(tab => tab.key)).toEqual(['pos', 'tables', 'reservations', 'orders', 'cashbook']);
+    expect(getTabsForRole('ADMIN').map(tab => tab.key)).not.toContain('cashier');
+    expect(getTabsForRole('CASHIER').map(tab => tab.key)).toEqual(['pos', 'cashier', 'tables', 'reservations', 'orders', 'cashbook']);
     expect(getTabsForRole('KITCHEN').map(tab => tab.key)).toEqual(['kds']);
   });
 });

@@ -3,6 +3,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import {
   BarChart3,
+  Banknote,
   ChefHat,
   ClipboardList,
   LayoutGrid,
@@ -38,19 +39,21 @@ import { CustomerManagementScreen } from '../features/admin/CustomerManagementSc
 import { ReservationManagementScreen } from '../features/admin/ReservationManagementScreen';
 import { EmployeeWorkspaceScreen } from '../features/admin/EmployeeWorkspaceScreen';
 import { CashbookScreen } from '../features/cashbook/CashbookScreen';
+import { CashierWorkspaceScreen } from '../features/cashbook/CashierWorkspaceScreen';
 
-type TabKey = 'pos' | 'tables' | 'kds' | 'reports' | 'menu' | 'pricing' | 'inventory' | 'orders' | 'vouchers' | 'audit' | 'customers' | 'reservations' | 'employees' | 'cashbook';
+type TabKey = 'pos' | 'cashier' | 'tables' | 'kds' | 'reports' | 'menu' | 'pricing' | 'inventory' | 'orders' | 'vouchers' | 'audit' | 'customers' | 'reservations' | 'employees' | 'cashbook';
 
 interface TabItem {
   key: TabKey;
   label: string;
   icon: LucideIcon;
-  component: React.ComponentType;
+  component: React.ComponentType<{ onNavigate: (tab: TabKey) => void }>;
 }
 
 const tabsByRole = {
   CASHIER: [
     { key: 'pos', label: 'Bán hàng', icon: ShoppingCart, component: POSScreen },
+    { key: 'cashier', label: 'Ca thu ngân', icon: Banknote, component: CashierWorkspaceScreen },
     { key: 'tables', label: 'Bàn', icon: LayoutGrid, component: TableScreen },
     { key: 'reservations', label: 'Đặt bàn', icon: ClipboardList, component: ReservationManagementScreen },
     { key: 'orders', label: 'Đơn hàng', icon: ClipboardList, component: OrdersScreen },
@@ -232,7 +235,7 @@ export const RoleTabs: React.FC = () => {
       )}
 
       <View testID="workspace-active-screen" style={styles.screenContainer}>
-        <CashDocumentLinks.Provider value={{ target, open: openCashDocument }}><ActiveComponent /></CashDocumentLinks.Provider>
+        <CashDocumentLinks.Provider value={{ target, open: openCashDocument }}><ActiveComponent onNavigate={selectTab} /></CashDocumentLinks.Provider>
       </View>
 
       {isMobile && hasSeparateNavigation && navigationVisible && (

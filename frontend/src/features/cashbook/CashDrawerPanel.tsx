@@ -19,6 +19,7 @@ export function CashDrawerPanel({ token, userId, isAdmin, settings, revision, ta
   const accounts = settings?.accounts.filter(a => a.type === 'CASH') || [];
   const [chosen, setChosen] = useState<number | null>(null);
   const account = accounts.find(a => a.id === chosen) || accounts.find(a => a.isActive && a.isDefault) || accounts.find(a => a.isActive) || accounts[0];
+  const accountId = account?.id;
   const [page,setPage] = useState(1); const [vPage,setVPage] = useState(1);
   const [id,setId] = useState<number | null>(target?.kind === 'shift' ? target.id : null);
   const [rows,setRows] = useState<CashPage<CashDrawerShift> | null>(null); const [detail,setDetail] = useState<CashDrawerDetail | null>(null);
@@ -35,23 +36,22 @@ export function CashDrawerPanel({ token, userId, isAdmin, settings, revision, ta
   useEffect(() => {
     const previous = seen.current;
     seen.current = { drawerChange, voucherChange, reconnectRevision, token };
-    const ownAccount = account?.id;
-    const remoteDrawer = previous.drawerChange !== drawerChange && drawerChange?.accountId === ownAccount;
-    const remoteVoucher = previous.voucherChange !== voucherChange && ownAccount != null && voucherChange?.accountIds.includes(ownAccount);
+    const remoteDrawer = previous.drawerChange !== drawerChange && drawerChange?.accountId === accountId;
+    const remoteVoucher = previous.voucherChange !== voucherChange && accountId != null && voucherChange?.accountIds.includes(accountId);
     const reconnected = previous.reconnectRevision !== reconnectRevision || previous.token !== token;
     if (remoteDrawer || remoteVoucher || reconnected) setListChange(i => i+1);
     if (id != null && ((previous.drawerChange !== drawerChange && drawerChange?.shiftId === id) || remoteVoucher || reconnected)) {
       changed.current++; setStale(true);
     }
-  }, [id, account?.id, drawerChange, voucherChange, reconnectRevision, token]);
+  }, [id, accountId, drawerChange, voucherChange, reconnectRevision, token]);
   useEffect(() => {
     if (target?.kind === 'shift') { setId(target.id); setStale(false); setDetail(null); setVPage(1); setCounted(''); setReason(''); setError(''); }
   }, [target]);
   useEffect(() => {
-    let alive = true; setRows(null); setListError(''); if (!account) return;
-    fetchCashShiftsApi(token,account.id,page).then(r => { if (alive) setRows(r); }).catch(e => { if (alive) setListError(e.message || 'Không tải được danh sách phiên.'); });
+    let alive = true; setRows(null); setListError(''); if (accountId == null) return;
+    fetchCashShiftsApi(token,accountId,page).then(r => { if (alive) setRows(r); }).catch(e => { if (alive) setListError(e.message || 'Không tải được danh sách phiên.'); });
     return () => { alive = false; };
-  }, [account?.id,page,token,revision,reload,listChange]);
+  }, [accountId,page,token,revision,reload,listChange]);
   useEffect(() => {
     let alive = true; setDetailError('');
     if (!id) { setLoadingDetail(false); return; }
@@ -66,7 +66,9 @@ export function CashDrawerPanel({ token, userId, isAdmin, settings, revision, ta
   const variance = shift && countedValue !== null ? countedValue - shift.expectedCash : null;
   const reasonRequired = variance !== null && variance !== 0;
   const canClose = !!shift && shift.status === 'OPEN' && (isAdmin || shift.openedBy.id === userId);
-  const canOpen = !!account?.isActive && !!settings?.activatedAt && !!rows && rows.page === 1 && !rows.items.some(r => r.status === 'OPEN');
+  const activeShift = rows?.items.find(item => item.status === 'OPEN');
+  const closedShifts = rows?.items.filter(item => item.status === 'CLOSED') ?? [];
+  const canOpen = !!account?.isActive && !!settings?.activatedAt && rows?.page === 1 && !activeShift;
   const save = async (action:'open'|'close') => {
     if (latch.current || !userId || !account ||
       (action === 'open' ? !canOpen || openingValue == null : !shift || !canClose || stale || loadingDetail || countedValue == null || (reasonRequired && !reason.trim()))) return;
@@ -111,10 +113,15 @@ export function CashDrawerPanel({ token, userId, isAdmin, settings, revision, ta
     </> : account && <>
       {!settings?.activatedAt && <TraceText>Phải kích hoạt Sổ quỹ trước khi mở phiên.</TraceText>}
       {listError ? <InlineAlert message={listError} /> : !rows ? <TraceText>Đang tải danh sách phiên…</TraceText> : <>
+        {activeShift && <View style={traceStack}>
+          <TraceText title>Két đang mở</TraceText>
+          <TraceText>Mở lúc {vnStamp(activeShift.openedAt)} · {activeShift.openedBy.name}</TraceText>
+          <Button variant="secondary" label={`Phiên #${activeShift.id} · Đang mở`} disabled={busy} onPress={() => chooseShift(activeShift.id)} />
+        </View>}
         {canOpen && <><Field label="Tiền có sẵn khi mở phiên (đồng)" testID="drawer-opening" value={opening} keyboardType="number-pad" onChangeText={setOpening} editable={!busy} error={opening !== '' && openingValue === null ? 'Nhập số nguyên không âm, không có dấu phân cách.' : undefined} /><Button testID="drawer-open" label="Mở phiên két" loading={busy} disabled={openingValue === null} onPress={() => void save('open')} /></>}
-        <TraceText title>Lịch sử phiên của {account.name}</TraceText>
+        {closedShifts.length > 0 && <TraceText title>Lịch sử phiên của {account.name}</TraceText>}
         {rows.items.length === 0 && <TraceText>Chưa có phiên két. Phiếu cũ không được tự gán vào phiên mới.</TraceText>}
-        {rows.items.map(s => <View key={s.id} style={traceStack}><TraceText>{vnStamp(s.openedAt)} · {s.openedBy.name}</TraceText><Button variant="secondary" label={'Phiên #' + s.id + ' · ' + (s.status === 'OPEN' ? 'Đang mở' : 'Đã chốt')} disabled={busy} onPress={() => chooseShift(s.id)} /></View>)}
+        {closedShifts.map(s => <View key={s.id} style={traceStack}><TraceText>{vnStamp(s.openedAt)} · {s.openedBy.name}</TraceText><Button variant="secondary" label={`Phiên #${s.id} · Đã chốt`} disabled={busy} onPress={() => chooseShift(s.id)} /></View>)}
         <Pages page={rows.page} total={rows.total} size={rows.pageSize} go={setPage} />
       </>}
     </>}

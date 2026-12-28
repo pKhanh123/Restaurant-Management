@@ -5,9 +5,13 @@ import type { CashDrawerShift, InvoiceReconciliation } from '../../api/cashTrace
 const { api } = vi.hoisted(() => ({api:{fetchCashVoucherSourceApi:vi.fn(),fetchCashReconciliationApi:vi.fn(),fetchCashShiftsApi:vi.fn(),fetchCashShiftDetailApi:vi.fn(),openCashShiftApi:vi.fn(),closeCashShiftApi:vi.fn()}}));
 vi.mock('../../api/cashbook', () => api);
 vi.mock('react-native', () => ({Text:'Text',View:'View'}));
+vi.mock('lucide-react-native', () => ({ Calendar: 'Calendar' }));
+vi.mock('../reports/DatePickerModal', () => ({
+  DatePickerModal: ({ visible, ...props }: any) => visible ? React.createElement('date-picker', props) : null
+}));
 vi.mock('../../contexts/ThemeContext', () => ({useTheme:() => ({theme:{}})}));
 vi.mock('../../ui', () => ({
-  Button:({label,onPress,disabled}:any) => React.createElement('btn',{label,onPress,disabled},label),
+  Button:({label,onPress,disabled,testID}:any) => React.createElement('btn',{label,onPress,disabled,testID},label),
   Field:({label,onChangeText,value}:any) => React.createElement('field',{label,onChangeText,value}),
   InlineAlert:({message}:any) => React.createElement('alert',null,message),
   Surface:({children}:any) => React.createElement('section',null,children)
@@ -62,7 +66,20 @@ describe('chứng từ, đối soát và phiên két',()=>{
   });
   it('keeps daily created invoices distinct from daily transaction discrepancies; only GET',async()=>{
     api.fetchCashReconciliationApi.mockImplementation(async(_t,d)=>({date:d,activatedAt:stamp,invoiceSummary:{...reconciliation.totals,invoiceCount:1,unverifiedCount:1,outstanding:null},issues:[{code:'MISSING',message:'Thiếu phiếu thu',orderId:90,voucherId:null,sourceType:'ORDER_PAYMENT',sourceTransactionId:80}]}));
-    const t=await render(<DailyReconciliationPanel token="mock" revision={0}/>);await t.change('Ngày đối soát (UTC+7)','2026-12-21');expect(t.txt()).toContain('Thiếu phiếu thu');expect(t.txt()).toContain('Chưa đủ dữ liệu');
+    const t = await render(<DailyReconciliationPanel token="mock" revision={0} />);
+    expect(t.screen.root.findAllByType('field')).toHaveLength(0);
+    expect(api.fetchCashReconciliationApi).toHaveBeenCalledWith('mock', vietnamDate());
+    await act(async () => {
+      t.screen.root.findAllByType('btn').find((button: any) => button.props.testID === 'reconciliation-date').props.onPress();
+    });
+    const picker = t.screen.root.findByType('date-picker');
+    expect(picker.props.title).toBe('Chọn ngày đối soát');
+    await act(async () => picker.props.onSelectDate('2026-02-29'));
+    expect(api.fetchCashReconciliationApi).toHaveBeenCalledTimes(1);
+    await act(async () => { picker.props.onSelectDate('2026-12-21'); picker.props.onClose(); });
+    expect(t.txt()).toContain('21/12/2026');
+    expect(t.txt()).toContain('Thiếu phiếu thu');
+    expect(t.txt()).toContain('Chưa đủ dữ liệu');
     t.button('Xem hóa đơn #90').props.onPress();expect(t.open).toHaveBeenCalledWith('invoice',90);expect(api.fetchCashReconciliationApi).toHaveBeenLastCalledWith('mock','2026-12-21');expect(api.openCashShiftApi).not.toHaveBeenCalled();await t.end();
   });
   it('drawer shows cash only and closes only for owner/admin with required variance reason',async()=>{

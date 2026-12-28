@@ -14,9 +14,11 @@ export const vnStamp = (time: string) => new Date(time).toLocaleString('vi-VN', 
 export function MoneyLine({ label, amount }: { label: string; amount: number | null }) {
   return <View style={{ ...traceActions, justifyContent: 'space-between' }}><TraceText>{label}</TraceText><TraceText title>{vnd(amount)}</TraceText></View>;
 }
-export const vietnamDate = (now = new Date()) => new Date(now.getTime() + 7 * 3600000).toISOString().slice(0, 10);
+export { vietnamDate } from '../../lib/vietnamDate';
 export function isCashDate(s: string) {
-  return /^\d{4}-\d{2}-\d{2}$/.test(s) && Number.isFinite(Date.parse(s + 'T00:00:00Z')) && new Date(s + 'T00:00:00Z').toISOString().slice(0,10) === s;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s) || s < '1000-01-02' || s > '9999-12-30') return false;
+  const utc = new Date(`${s}T00:00:00Z`);
+  return Number.isFinite(utc.getTime()) && utc.toISOString().slice(0, 10) === s;
 }
 export function parseVnd(input: string): number | null {
   if (!/^\d+$/.test(input)) return null;

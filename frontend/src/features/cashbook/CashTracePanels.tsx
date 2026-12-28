@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { View } from 'react-native';
-import { Button, Field, InlineAlert, Surface } from '../../ui';
+import { Calendar } from 'lucide-react-native';
+import { Button, InlineAlert, Surface } from '../../ui';
 import type { CashEntryKind, CashIssue, CashReconciliation, InvoiceReconciliation, VoucherSource } from '../../api/cashTrace';
 import { fetchCashReconciliationApi, fetchCashVoucherSourceApi, type CashVoucherDto } from '../../api/cashbook';
 import { useCashDocumentLinks } from '../../navigation/CashDocumentLinks';
+import { DatePickerModal } from '../reports/DatePickerModal';
 import { isCashDate, MoneyLine, TraceText, traceActions, traceStack, vietnamDate, vnd, vnStamp } from './CashTraceParts';
 
 const kinds: Record<CashEntryKind, string> = {
@@ -80,21 +82,26 @@ export function VoucherSourcePanel({ token, voucher }: { token: string | null; v
 
 export function DailyReconciliationPanel({ token, revision }: { token: string | null; revision: number }) {
   const [date, setDate] = useState(() => vietnamDate()); const [retry, setRetry] = useState(0);
+  const [pickerOpen, setPickerOpen] = useState(false);
   const [result, setResult] = useState<CashReconciliation | null>(null); const [error, setError] = useState('');
+  const displayDate = date.split('-').reverse().join('/');
   useEffect(() => {
     let alive = true; setResult(null); setError('');
-    if (!isCashDate(date)) return;
     fetchCashReconciliationApi(token, date).then(value => { if (alive) setResult(value); }).catch(e => { if (alive) setError(e.message || 'Không tải được đối soát.'); });
     return () => { alive = false; };
   }, [token,date,retry,revision]);
   return <Surface style={{ padding: 16, ...traceStack }}><TraceText title>Đối soát bán hàng và đặt bàn</TraceText>
     <TraceText>Kiểm tra các lần thu, hoàn và phiếu liên quan theo ngày Việt Nam. Màn hình chỉ tra cứu; không tự tạo phiếu bù.</TraceText>
-    <Field label="Ngày đối soát (UTC+7)" value={date} webType="date" onChangeText={setDate} />
-    <Button variant="secondary" label="Kiểm tra lại" disabled={!isCashDate(date)} onPress={() => setRetry(n => n + 1)} />
-    {!isCashDate(date) ? <InlineAlert message="Nhập ngày hợp lệ dạng YYYY-MM-DD." /> : error ? <InlineAlert message={error} /> : !result || result.date !== date ? <TraceText>Đang đối soát…</TraceText> : <>
+    <View style={traceActions}>
+      <Button testID="reconciliation-date" variant="secondary" icon={Calendar} label={`Ngày đối soát · ${displayDate}`} onPress={() => setPickerOpen(true)} />
+      <Button variant="quiet" label="Kiểm tra lại" onPress={() => setRetry(n => n + 1)} />
+    </View>
+    <DatePickerModal visible={pickerOpen} title="Chọn ngày đối soát" selectedDate={date}
+      onSelectDate={value => { if (isCashDate(value)) setDate(value); }} onClose={() => setPickerOpen(false)} />
+    {error ? <InlineAlert message={error} /> : !result || result.date !== date ? <TraceText>Đang đối soát…</TraceText> : <>
       <TraceText>{result.activatedAt ? 'Sổ quỹ kích hoạt: ' + vnStamp(result.activatedAt) + '. Không yêu cầu phiếu cho thời gian trước kích hoạt.' : 'Sổ quỹ chưa kích hoạt. Không yêu cầu phiếu cho thời gian chưa ghi sổ.'}</TraceText>
       {result.invoiceSummary && <>
-        <TraceText title>Hóa đơn lập ngày {result.date} ({result.invoiceSummary.invoiceCount})</TraceText>
+        <TraceText title>Hóa đơn lập ngày {displayDate} ({result.invoiceSummary.invoiceCount})</TraceText>
         <TraceText>Số liệu cập nhật đến hiện tại, không phải riêng tiền vào/ra trong ngày. Không tính hóa đơn đã hủy vào số phải thu.</TraceText>
         <MoneyLine label="Tiền hóa đơn phải thu" amount={result.invoiceSummary.invoiceAmount} />
         <MoneyLine label="Thu trực tiếp" amount={result.invoiceSummary.directReceived} />

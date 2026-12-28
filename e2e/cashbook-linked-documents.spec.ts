@@ -1,4 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
+
+test.use({ timezoneId: 'UTC' });
+
 const stamp = '2026-12-23T18:30:00.000Z';
 const headers = { 'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'GET,POST,OPTIONS' };
 const cashier = {id:42,role:'CASHIER',username:'cashier',name:'Thu ngân mẫu'};
@@ -83,6 +86,76 @@ test('daily issues open original invoice; typed manual reference is never made c
   await page.getByRole('button',{name:'Xem hóa đơn #9',exact:true}).click();
   await expect(page.getByRole('button',{name:'Xem phiếu PT-TM-03',exact:true})).toBeVisible();
   expect(writes).toEqual([]);
+});
+
+test('cashier checks the open drawer and selects a Vietnam reconciliation date from the calendar', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-03-01T19:00:00.000Z'));
+  const { reads, writes } = await mockedStaff(page);
+  await page.getByTestId('tab-cashier').click();
+  await expect(page.getByRole('heading', { name: 'Ca thu ngân' })).toBeVisible();
+  await expect(page.getByText('Két đang mở', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Phiên #22 · Đang mở', exact: true }).click();
+  await expect(page.getByText('350.000 ₫', { exact: true })).toBeVisible();
+  await expect(page.getByTestId('drawer-close')).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Tài khoản ngân hàng', exact: true })).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Đối soát theo ngày', exact: true }).click();
+  const date = page.getByTestId('reconciliation-date');
+  await expect(date).toHaveAccessibleName('Ngày đối soát · 02/03/2026');
+  await date.click();
+  const calendar = page.getByTestId('date-picker-modal');
+  await expect(calendar.getByRole('button', { name: 'Ngày 3', exact: true })).toBeDisabled();
+  await calendar.getByRole('button', { name: 'Tháng trước', exact: true }).click();
+  await expect(calendar.getByRole('button', { name: 'Ngày 29', exact: true })).toHaveCount(0);
+  const request = page.waitForRequest(req => {
+    const url = new URL(req.url());
+    return req.method() === 'GET' && url.pathname === '/api/cashbook/reconciliation' && url.searchParams.get('date') === '2026-02-28';
+  });
+  await calendar.getByRole('button', { name: 'Ngày 28', exact: true }).click();
+  await request;
+  await expect(calendar).toHaveCount(0);
+  await expect(date).toHaveAccessibleName('Ngày đối soát · 28/02/2026');
+  await expect(page.getByText('Hóa đơn lập ngày 28/02/2026 (2)', { exact: true })).toBeVisible();
+  expect(reads).toContain('/api/cashbook/drawer-shifts/22');
+  expect(writes).toEqual([]);
+});
+
+test('cashier opens and closes a drawer through the real API and can read the saved count', async ({ page }) => {
+  await page.goto('/');
+  await page.getByTestId('input-username').fill('cashier');
+  await page.getByTestId('input-password').fill(process.env.SEED_CASHIER_PASSWORD ?? 'cashier123');
+  const login = page.waitForResponse(response => new URL(response.url()).pathname === '/api/auth/login' && response.request().method() === 'POST');
+  await page.getByTestId('btn-login').click();
+  const loginResponse = await login;
+  expect(loginResponse.status(), 'Cashier seed account login').toBe(200);
+  await page.getByTestId('tab-cashier').click();
+  const workspace = page.getByTestId('workspace-active-screen');
+
+  await workspace.getByRole('button', { name: 'Đặt bàn và tiền cọc', exact: true }).click();
+  await expect(page.getByTestId('tab-reservations')).toHaveAttribute('aria-selected', 'true');
+  await page.getByTestId('tab-cashier').click();
+  await workspace.getByRole('button', { name: 'Bán hàng', exact: true }).click();
+  await expect(page.getByTestId('tab-pos')).toHaveAttribute('aria-selected', 'true');
+  await page.getByTestId('tab-cashier').click();
+
+  await page.getByTestId('drawer-opening').fill('100000');
+  await page.getByTestId('drawer-open').click();
+  const opened = workspace.getByText(/^Phiên #\d+ · Đang mở$/);
+  await expect(opened).toBeVisible();
+  const closedLabel = (await opened.innerText()).replace('Đang mở', 'Đã chốt');
+  await expect(workspace.getByText('Tiền dự kiến trong két', { exact: true }).locator('..')).toContainText('100.000 ₫');
+  await page.getByTestId('drawer-counted').fill('95000');
+  await expect(page.getByTestId('drawer-close')).toBeDisabled();
+  await page.getByTestId('drawer-variance-reason').fill('Thiếu tiền lẻ trong ca kiểm thử');
+  await page.getByTestId('drawer-close').click();
+  await expect(workspace.getByText(closedLabel, { exact: true })).toBeVisible();
+
+  await workspace.getByRole('button', { name: 'Về danh sách phiên', exact: true }).click();
+  await workspace.getByRole('button', { name: closedLabel, exact: true }).click();
+  await expect(workspace.getByText('Đã đếm thực tế', { exact: true }).locator('..')).toContainText('95.000 ₫');
+  await expect(workspace.getByText('Chênh lệch (thực đếm − dự kiến)', { exact: true }).locator('..')).toContainText('-5.000 ₫');
+  await expect(workspace.getByText('Lý do: Thiếu tiền lẻ trong ca kiểm thử', { exact: true })).toBeVisible();
+  await expect(page.getByTestId('drawer-close')).toHaveCount(0);
 });
 
 test('return trace opens exact return, refund voucher and invoice by distinct IDs without writing',async({page})=>{
