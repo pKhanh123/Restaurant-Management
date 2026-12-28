@@ -6,11 +6,11 @@ Xử lý các phát hiện từ Ponytail về nhập số lượng, tồn kho, n
 
 ## Next Step
 
-Thu kết quả toàn bộ suite MySQL rồi chốt hồ sơ bàn giao.
+Khi nhánh được đưa lên GitHub, kiểm tra CI trên commit bàn giao.
 
 ## Current Phase
 
-Giai đoạn 4, kiểm chứng.
+Giai đoạn 5 đã hoàn tất bàn giao local.
 
 ## Phases
 
@@ -38,16 +38,16 @@ Giai đoạn 4, kiểm chứng.
 
 ### Phase 4: Kiểm chứng
 - [x] Typecheck backend/frontend, lint, test frontend và kiểm tra diff.
-- [ ] Chạy suite MySQL trên instance test riêng.
+- [x] Chạy suite MySQL trên instance test riêng.
 - [x] Chạy Playwright desktop/mobile cho hao hụt trên instance test riêng.
 
-**Status:** in_progress
+**Status:** complete
 
 ### Phase 5: Bàn giao
-- [ ] Ghi commit, kết quả thực tế và phần còn mở vào TASKS.md và progress.md.
-- [ ] Kiểm tra trạng thái worktree riêng và bản làm việc gốc.
+- [x] Ghi commit, kết quả thực tế và phần còn mở vào TASKS.md và progress.md.
+- [x] Kiểm tra trạng thái worktree riêng và bản làm việc gốc.
 
-**Status:** pending
+**Status:** complete
 
 ## Decisions Made
 
@@ -61,3 +61,5 @@ Giai đoạn 4, kiểm chứng.
 | Vấn đề | Xử lý |
 |---|---|
 | Bản làm việc gốc có thay đổi cùng các file cần sửa | Tạo worktree theo script repository và chọn đúng các file baseline. |
+
+| Lượt MySQL đầu hết 30 giây khi seed | Dùng instance test đã xác minh, điều chỉnh flush test và chạy lại với hook timeout 90 giây. |
