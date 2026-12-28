@@ -98,4 +98,44 @@ describe('CashbookScreen', () => {
     expect(screen.root.findByProps({ label: 'Số tiền (VND)' }).props.value).toBe('1000');
     await act(async () => screen.unmount());
   });
+
+  it('retains written fields through a settings refresh and clears only invalid selections', async () => {
+    const settings = {
+      activatedAt: '2026-10-01T00:00:00.000Z', activatedByUserId: 1,
+      accounts: [{ id: 1, name: 'Tiền mặt', type: 'CASH', isDefault: true, isActive: true }],
+      categories: [{ id: 2, name: 'Thu khác', direction: 'RECEIPT', isSystem: false, isActive: true }]
+    } as Awaited<ReturnType<typeof fetchCashbookSettingsApi>>;
+    vi.mocked(fetchCashbookSettingsApi)
+      .mockResolvedValueOnce(settings)
+      .mockResolvedValueOnce(structuredClone(settings))
+      .mockResolvedValueOnce({ ...settings, accounts: [], categories: [] });
+    let screen: any;
+    await act(async () => { screen = create(<CashbookScreen />); });
+    await act(async () => { screen.root.findByProps({ label: 'Lập phiếu' }).props.onPress(); });
+    await act(async () => {
+      screen.root.findByProps({ label: 'Số tiền (VND)' }).props.onChangeText('250000');
+      screen.root.findByProps({ label: 'Nội dung' }).props.onChangeText('Ca tối');
+    });
+    const option = (name: string) => screen.root.findAllByType('Pressable')
+      .find((item: any) => item.findAllByType('Text').some((text: any) => text.children.includes(name)));
+    await act(async () => option('Chọn danh mục').props.onPress());
+    await act(async () => option('Thu khác').props.onPress());
+    const refresh = () => screen.root.findAllByProps({ label: 'Tải lại' })[0].props.onPress();
+    await act(async () => refresh());
+    expect(screen.root.findByProps({ label: 'Số tiền (VND)' }).props.value).toBe('250000');
+    expect(option('Thu khác')).toBeDefined();
+
+    await act(async () => refresh());
+    expect(screen.root.findByProps({ label: 'Số tiền (VND)' }).props.value).toBe('250000');
+    expect(screen.root.findByProps({ label: 'Nội dung' }).props.value).toBe('Ca tối');
+    expect(option('Chọn tài khoản phù hợp')).toBeDefined();
+    expect(option('Chọn danh mục')).toBeDefined();
+    await act(async () => screen.root.findByProps({ label: 'Ghi sổ' }).props.onPress());
+    expect(createCashVoucherApi).not.toHaveBeenCalled();
+
+    await act(async () => screen.root.findAllByProps({ label: 'Đóng' })[0].props.onPress());
+    await act(async () => { screen.root.findByProps({ label: 'Lập phiếu' }).props.onPress(); });
+    expect(screen.root.findByProps({ label: 'Số tiền (VND)' }).props.value).toBe('');
+    await act(async () => screen.unmount());
+  });
 });

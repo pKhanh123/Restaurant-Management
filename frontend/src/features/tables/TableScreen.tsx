@@ -107,6 +107,8 @@ export const TableScreen: React.FC = () => {
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('CASH');
   const [financialAccountId, setFinancialAccountId] = useState<number | null>(null);
   const [isProcessingPay, setIsProcessingPay] = useState(false);
+  const [paymentReviewRequired, setPaymentReviewRequired] = useState(false);
+  const [paymentNotice, setPaymentNotice] = useState('');
   const [partialTarget, setPartialTarget] = useState<{ orderId: number; itemId: number } | null>(null);
   const [partialSuccess, setPartialSuccess] = useState(false);
   const [paySuccessMsg, setPaySuccessMsg] = useState<string | null>(null);
@@ -202,21 +204,49 @@ export const TableScreen: React.FC = () => {
     setSelectedOrderId(table.orders?.[0]?.id ?? null);
     setIsDetailModalOpen(true);
     setPaySuccessMsg(null);
+    setPaymentReviewRequired(false);
+    setPaymentNotice('');
   };
 
   const closeDetailModal = () => {
+    if (isProcessingPay) return;
     setIsDetailModalOpen(false);
     setPaySuccessMsg(null);
   };
 
+  const reloadTableForPayment = async (tableId: number, orderId: number) => {
+    const latestTables = await fetchTables(true);
+    if (!latestTables) {
+      setPaymentNotice('Không tải lại được bàn. Tải lại trước khi xác nhận thanh toán.');
+      return;
+    }
+    const latestTable = latestTables.find(table => table.id === tableId);
+    if (!latestTable?.orders?.some(order => order.id === orderId)) {
+      setIsDetailModalOpen(false);
+      setSelectedTable(null);
+      showToast({ type: 'info', message: 'Đơn vừa thay đổi. Mở lại bàn để kiểm tra trạng thái.' });
+      return;
+    }
+    setSelectedTable(latestTable);
+    setPaymentReviewRequired(false);
+    setPaymentNotice('Hóa đơn đã được tải lại. Kiểm tra số tiền trước khi xác nhận lại.');
+  };
+
   const handlePay = async () => {
-    if (!selectedTable?.orders || !activeOrder || !canPay || isProcessingPay || (deposit.required && !deposit.quote)) return;
+    if (!selectedTable?.orders || !activeOrder || !canPay || isProcessingPay || paymentReviewRequired || (deposit.required && !deposit.quote)) return;
     setIsProcessingPay(true);
-    const result = await payOrder(activeOrder.id, depositOnly ? undefined : paymentMethod, depositOnly ? undefined : financialAccountId, deposit.quote ?? undefined);
-    setIsProcessingPay(false);
+    setPaymentNotice('');
+    const result = await payOrder(activeOrder.id, depositOnly ? undefined : paymentMethod, depositOnly ? undefined : financialAccountId, deposit.quote ?? undefined, activeOrder.finalAmount);
 
     if (!result.success) {
       if (deposit.required) deposit.invalidate();
+      if (result.status === 409) {
+        setPaymentReviewRequired(true);
+        await reloadTableForPayment(selectedTable.id, activeOrder.id);
+        setIsProcessingPay(false);
+        return;
+      }
+      setIsProcessingPay(false);
       showToast({
         type: 'error',
         title: 'Thanh toán thất bại',
@@ -225,6 +255,7 @@ export const TableScreen: React.FC = () => {
       return;
     }
 
+    setIsProcessingPay(false);
     const paidOrder = result.order;
     if (!paidOrder) return;
     const closed = isOrderClosed(paidOrder.status, paidOrder.paymentStatus);
@@ -599,6 +630,12 @@ export const TableScreen: React.FC = () => {
               {selectedTable?.reservations?.map(visit => <Button key={visit.id} variant="secondary" label={`Xem đặt bàn ${visit.code}`}
                 onPress={() => { closeDetailModal(); open('reservation', visit.id); }} />)}
               {paySuccessMsg && <InlineAlert tone="success" title="Đã cập nhật" message={paySuccessMsg} />}
+              {paymentNotice && <InlineAlert tone="warning" message={paymentNotice} />}
+              {paymentReviewRequired && activeOrder && selectedTable && <Button variant="secondary" label="Tải lại hóa đơn"
+                loading={isProcessingPay} onPress={() => {
+                  setIsProcessingPay(true);
+                  void reloadTableForPayment(selectedTable.id, activeOrder.id).finally(() => setIsProcessingPay(false));
+                }} />}
 
               {activeOrder ? (
                 <View style={styles.detailSections}>
@@ -670,6 +707,7 @@ export const TableScreen: React.FC = () => {
                                 key={order.id}
                                 accessibilityRole="button"
                                 accessibilityState={{ selected }}
+                                disabled={isProcessingPay}
                                 onPress={() => {
                                   setPartialTarget(null); setPartialSuccess(false);
                                   setSelectedOrderId(order.id);
@@ -848,7 +886,7 @@ export const TableScreen: React.FC = () => {
                       label={depositOnly ? 'Xác nhận áp cọc' : deposit.required && !deposit.quote ? 'Chưa có số cần thu' : 'Thu ' + formatVND(deposit.quote?.amountDue ?? activeOrder.finalAmount)}
                       icon={CircleCheck}
                       loading={isProcessingPay}
-                      disabled={isProcessingVoid || (deposit.required && !deposit.quote)}
+                      disabled={isProcessingVoid || paymentReviewRequired || (deposit.required && !deposit.quote)}
                       onPress={() => void handlePay()}
                     />
                   </View>}

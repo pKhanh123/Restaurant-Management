@@ -146,7 +146,7 @@ function calculatePreview(input: OperationalProcurementInputs, now: Date, expect
   }
   if (new Set(incoming.map(row => row.id)).size !== incoming.length
     || incoming.some(row => !row.id || !integerId(row.ingredientId) || !nonNegative(row.expected) || !nonNegative(row.alreadyReceived)
-      || row.alreadyReceived > row.expected
+      || row.alreadyReceived - row.expected > 8 * Number.EPSILON * Math.max(row.expected, row.alreadyReceived)
       || !['in-transit', 'draft', 'unconfirmed', 'received', 'cancelled'].includes(row.state)
       || (row.eta !== null && !Number.isFinite(dayKey(row.eta))))) return block('INVALID_INPUT', reason.invalid);
 

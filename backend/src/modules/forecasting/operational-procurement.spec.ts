@@ -101,4 +101,19 @@ describe('procurement from trustworthy operations data only', () => {
     expect(buildOperationalProcurementPreview(data, now)).toMatchObject({ status: 'blocked', items: [],
       blockers: [{ code: 'INVALID_INPUT' }] });
   });
+
+  it('accepts receive totals within floating-point roundoff and rejects a real excess', () => {
+    const data = input();
+    const shipment = data.incoming![0];
+    shipment.expected = 0.3;
+    shipment.alreadyReceived = 0.1 + 0.2;
+    const preview = buildOperationalProcurementPreview(data, now);
+    expect(preview.status).toBe('ready');
+    expect(preview.items[0].incoming[0]).toMatchObject({ outstanding: 0, counted: false });
+
+    shipment.alreadyReceived = 0.3001;
+    expect(buildOperationalProcurementPreview(data, now)).toMatchObject({
+      status: 'blocked', items: [], blockers: [{ code: 'INVALID_INPUT' }]
+    });
+  });
 });

@@ -10,14 +10,12 @@ import { ScreenHeader } from '../../ui/ScreenHeader';
 import { SyntheticWorkflowPanel } from "./SyntheticWorkflowPanel";
 import { SyntheticComparisonPanel } from './SyntheticComparisonPanel';
 import { ProcurementPreviewPanel } from './ProcurementPreviewPanel';
+import { formatTimestamp } from './endOfDayReportViewModel';
 
 const dateLabel = (day: string) => {
   const [year, month, date] = day.split('-');
   return year && month && date ? `${date}/${month}/${year}` : day;
 };
-const timeLabel = (value: string) => new Intl.DateTimeFormat('vi-VN', {
-  dateStyle: 'short', timeStyle: 'short', timeZone: 'Asia/Ho_Chi_Minh'
-}).format(new Date(value));
 
 export function ForecastScreen() {
   const { theme } = useTheme();
@@ -59,7 +57,7 @@ export function ForecastScreen() {
       <Text testID="forecast-source" style={[styles.title, { color: theme.textPrimary }]}>Dữ liệu mô phỏng · Không phải doanh số thật</Text>
       <Text style={{ color: theme.textSecondary }}>Mô hình đơn giản: lấy số phần của cùng thứ tuần trước.</Text>
       {data && <Text testID="forecast-provenance" style={{ color: theme.textSecondary }}>
-        Mã mô hình: {data.modelVersion ?? data.model} · Tính lúc: {timeLabel(data.generatedAt)} (giờ Việt Nam)
+        Mã mô hình: {data.modelVersion ?? data.model} · Tính lúc: {formatTimestamp(data.generatedAt)} (giờ Việt Nam)
       </Text>}
       {data && <Text testID="forecast-anchor" style={{ color: theme.textSecondary }}>
         {anchor ? `Mốc dữ liệu demo: ${dateLabel(anchor)}`

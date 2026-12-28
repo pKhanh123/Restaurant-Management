@@ -6,6 +6,7 @@ import { useTheme } from '../../contexts/ThemeContext';
 import { radii, spacing, typography } from '../../theme';
 import { Button } from '../../ui/Button';
 import { InlineAlert } from '../../ui/Feedback';
+import { formatTimestamp } from './endOfDayReportViewModel';
 
 const number = (value: number) => new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 4 }).format(value);
 const sourceNames = {
@@ -14,9 +15,6 @@ const sourceNames = {
   'verified-operational': 'Doanh số vận hành đã đối soát',
   'synthetic': 'Mô phỏng SYN, không dùng để lập kế hoạch'
 };
-const formatAsOf = (value: string) => new Intl.DateTimeFormat('vi-VN', {
-  dateStyle: 'short', timeStyle: 'short', timeZone: 'Asia/Ho_Chi_Minh'
-}).format(new Date(value));
 
 export function ProcurementPreviewPanel() {
   const { token, user } = useAuth();
@@ -49,7 +47,7 @@ export function ProcurementPreviewPanel() {
       <Text testID="procurement-plan-status" style={[styles.title, { color: theme.textPrimary }]}>
         {plan.status === 'blocked' ? 'Chưa đủ dữ liệu để đề xuất mua' : 'Gợi ý để quản lý đối chiếu'}
       </Text>
-      <Text style={{ color: theme.textSecondary }}>Mốc kiểm tra: {formatAsOf(plan.asOf)} · giờ Việt Nam</Text>
+      <Text style={{ color: theme.textSecondary }}>Mốc kiểm tra: {formatTimestamp(plan.asOf)} · giờ Việt Nam</Text>
       <Text style={{ color: theme.textSecondary }}>Dự báo vận hành: {sourceNames[plan.sources.forecast]}</Text>
       <Text style={{ color: theme.textSecondary }}>Hàng đang về: {sourceNames[plan.sources.inbound]}</Text>
       <Text style={{ color: theme.textSecondary }}>Thời gian giao: {sourceNames[plan.sources.leadTime]}</Text>

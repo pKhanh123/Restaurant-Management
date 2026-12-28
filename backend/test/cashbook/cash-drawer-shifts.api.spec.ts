@@ -19,8 +19,8 @@ async function user(role: 'ADMIN' | 'CASHIER' | 'KITCHEN') {
 }
 const post = (auth: string, path: string, body: object) => request(app).post(path).set('Authorization', auth).send(body);
 const open = (auth: string, accountId: number, key: string) => post(auth, base, { accountId, requestId: key, openingFloat: 100_000 });
-const close = (auth: string, shiftId: number, countedCash: number, key: string, varianceReason?: string) =>
-  post(auth, base + '/' + shiftId + '/close', { requestId: key, countedCash, varianceReason });
+const close = (auth: string, shiftId: number, countedCash: number, key: string, varianceReason?: string, expectedCash?: number) =>
+  post(auth, base + '/' + shiftId + '/close', { requestId: key, countedCash, varianceReason, expectedCash });
 async function record(accountId: number, actorId: number, amount: number, at = new Date(), method: 'CASH' | 'BANK_TRANSFER' | 'E_WALLET' = 'CASH') {
   const category = await prismaTest.cashFlowCategory.findUniqueOrThrow({ where: { code: 'CUSTOMER_PAYMENT' } });
   return prismaTest.$transaction(tx => CashbookPostingService.post(tx, {
@@ -109,6 +109,24 @@ describe('cash drawer API: counted cash is not turnover', () => {
     expect((await deactivate()).status).toBe(200);
     expect((await open(cashier.auth, a.id, 'inactive-till')).status).toBe(409);
     expect(await prismaTest.cashVoucher.count()).toBe(4); // No float or variance posting.
+  });
+
+  it('keeps the drawer open when newly posted cash changes the expected balance before close', async () => {
+    const cashier = await user('CASHIER'), secondCashier = await user('CASHIER');
+    const cash = await account('CASH', 'STALE-TILL');
+    const opened = await open(cashier.auth, cash.id, 'open-stale-till');
+    expect(opened.status).toBe(201);
+    const id = opened.body.data.id;
+    await record(cash.id, cashier.id, 250_000);
+    const getShift = () => request(app).get(base + '/' + id).set('Authorization', cashier.auth);
+    const before = await getShift();
+    expect(before.body.data.shift.expectedCash).toBe(350_000);
+
+    await record(cash.id, secondCashier.id, 50_000);
+    const attempt = await close(cashier.auth, id, 340_000, 'close-using-stale-balance', 'Thiếu tiền lẻ khi đếm', before.body.data.shift.expectedCash);
+    expect(attempt.status).toBe(409);
+    expect((await getShift()).body.data.shift).toMatchObject({ status: 'OPEN', expectedCash: 400_000, countedCash: null });
+    expect(await prismaTest.auditLog.count({ where: { targetId: id, targetType: 'CashDrawerShift', action: 'CASHBOOK_DRAWER_CLOSED' } })).toBe(0);
   });
 
   it('a posting racing two closes belongs to exactly one side of the frozen total', async () => {

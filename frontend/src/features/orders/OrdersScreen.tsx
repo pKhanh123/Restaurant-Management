@@ -74,8 +74,23 @@ export const OrdersScreen: React.FC = () => {
   const [data, setData] = useState<Awaited<ReturnType<typeof fetchOrderInvoicesApi>> | null>(null); const [detail, setDetail] = useState<OrderInvoiceDetailDto | null>(null);
   const [loading, setLoading] = useState(true); const [error, setError] = useState<string | null>(null); const [detailError, setDetailError] = useState<string | null>(null); const [exporting, setExporting] = useState<'csv' | 'xlsx' | 'pdf' | null>(null);
   const query = useMemo(() => ({ ...filter, search, from: from || undefined, to: to || undefined }), [filter, from, search, to]);
-  const load = useCallback(async () => { setLoading(true); setError(null); try { setData(await fetchOrderInvoicesApi(token, query)); } catch (e: any) { setError(e.message || 'Không thể tải danh sách hóa đơn'); } finally { setLoading(false); } }, [query, token]);
-  useEffect(() => { void load(); }, [load, latestOrderStatusChanged, latestOrderPaymentChanged]);
+  const [listRevision, setListRevision] = useState(0);
+  const reloadInvoices = () => setListRevision(revision => revision + 1);
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setError(null);
+    void fetchOrderInvoicesApi(token, query).then(result => {
+      if (active) setData(result);
+    }).catch(cause => {
+      if (active) {
+        setError(cause instanceof Error ? cause.message : 'Không thể tải danh sách hóa đơn');
+      }
+    }).finally(() => {
+      if (active) setLoading(false);
+    });
+    return () => { active = false; };
+  }, [query, token, listRevision, latestOrderStatusChanged, latestOrderPaymentChanged]);
   const setFilterPatch = (patch: Partial<OrderInvoiceFilter>) => setFilter(current => ({ ...current, page: 1, ...patch }));
   const toggle = <T extends string>(field: 'statuses' | 'paymentStatuses', value: T) => {
     const selected = (filter[field] || []) as T[]; setFilterPatch({ [field]: selected.includes(value) ? selected.filter(item => item !== value) : [...selected, value] } as Partial<OrderInvoiceFilter>);
@@ -161,7 +176,7 @@ export const OrdersScreen: React.FC = () => {
       }
       setDetail(current => current?.id === detail.id ? { ...current, paymentStatus: result.order!.paymentStatus, reconciliation: undefined, paymentMethod: result.order!.paymentMethod ?? null } : current);
       if (detail.reconciliation) await refreshTraceAfterSave(detail.id);
-      void load();
+      reloadInvoices();
     } catch (e) {
       if (deposit.required) deposit.invalidate();
       setDetailError(e instanceof Error ? e.message : 'Không thể ghi nhận thanh toán.');
@@ -178,7 +193,7 @@ export const OrdersScreen: React.FC = () => {
       setDetail(current => current?.id === detail.id ? { ...current, status: result.order!.status, paymentStatus: result.order!.paymentStatus, voidReason: result.order!.voidReason ?? voidReason.trim(), reconciliation: undefined } : current);
       if (detail.reconciliation) await refreshTraceAfterSave(detail.id);
       setShowVoidConfirm(false);
-      void load();
+      reloadInvoices();
     } catch (cause) { setDetailError(cause instanceof Error ? cause.message : 'Không thể hủy đơn.'); }
     finally { setVoiding(false); }
   };
@@ -201,7 +216,7 @@ export const OrdersScreen: React.FC = () => {
         <Text style={[styles.futureNote, { color: theme.textSecondary, borderTopColor: theme.borderSubtle }]}>Khách hàng, giao hàng và kênh bán sẽ được bổ sung khi dữ liệu nghiệp vụ tương ứng được kết nối.</Text>
       </Surface>
       <Surface level="raised" style={styles.tableSurface}>
-        <View style={styles.toolbar}><View style={[styles.searchBox, { backgroundColor: theme.surfaceBase, borderColor: theme.borderSubtle }]}><AppIcon icon={Search} color={theme.textSecondary} size={18} /><TextInput accessibilityLabel="Tìm theo mã hóa đơn" value={search} onChangeText={value => { setSearch(value); setFilterPatch({ page: 1 }); }} placeholder="Theo mã hóa đơn" placeholderTextColor={theme.textSecondary} style={[styles.searchInput, { color: theme.textPrimary }]} /></View><Button variant="quiet" label="Làm mới" icon={RefreshCw} loading={loading} onPress={() => void load()} /></View>
+        <View style={styles.toolbar}><View style={[styles.searchBox, { backgroundColor: theme.surfaceBase, borderColor: theme.borderSubtle }]}><AppIcon icon={Search} color={theme.textSecondary} size={18} /><TextInput accessibilityLabel="Tìm theo mã hóa đơn" value={search} onChangeText={value => { setSearch(value); setFilterPatch({ page: 1 }); }} placeholder="Theo mã hóa đơn" placeholderTextColor={theme.textSecondary} style={[styles.searchInput, { color: theme.textPrimary }]} /></View><Button variant="quiet" label="Làm mới" icon={RefreshCw} loading={loading} onPress={reloadInvoices} /></View>
         {loading && !data ? <View style={styles.state}><ActivityIndicator color={theme.primary} size="large" /><Text style={[styles.muted, { color: theme.textSecondary }]}>Đang tải danh sách hóa đơn...</Text></View> : items.length === 0 ? <EmptyState title="Chưa có hóa đơn phù hợp" description="Thử đổi bộ lọc hoặc tạo đơn hàng mới từ màn hình bán hàng." /> : <ScrollView horizontal showsHorizontalScrollIndicator><View style={styles.tableMinWidth}>
           <View style={[styles.headerRow, { backgroundColor: theme.interactiveSecondary, borderBottomColor: theme.primary }]}><Text style={[styles.codeCell, styles.headerText, { color: theme.textPrimary }]}>Mã hóa đơn</Text><Text style={[styles.timeCell, styles.headerText, { color: theme.textPrimary }]}>Thời gian</Text><Text style={[styles.customerCell, styles.headerText, { color: theme.textPrimary }]}>Khách hàng</Text><Text style={[styles.moneyCell, styles.headerText, { color: theme.textPrimary }]}>Tổng tiền hàng</Text><Text style={[styles.moneyCell, styles.headerText, { color: theme.textPrimary }]}>Giảm giá</Text><Text style={[styles.moneyCell, styles.headerText, { color: theme.textPrimary }]}>Sau giảm giá</Text><Text style={[styles.moneyCell, styles.headerText, { color: theme.textPrimary }]}>Đã xác minh</Text><Text style={[styles.statusCell, styles.headerText, { color: theme.textPrimary }]}>Trạng thái</Text></View>
           {items.map(item => <InvoiceRow key={item.id} item={item} onPress={() => void openDetail(item.id)} />)}
@@ -240,7 +255,7 @@ export const OrdersScreen: React.FC = () => {
                 disabled={detailStale || detailLoading || voiding || showVoidConfirm || (deposit.required && !deposit.quote)} onPress={() => void collectInvoice()} />
               <PayLaterApproval key={detail.id} order={detail} disabled={collecting || detailStale || detailLoading} onApproved={() => {
                 const approvedId = detail.id;
-                setDetail(current => current?.id === approvedId && wantedDetail.current === approvedId ? { ...current, payLaterAuthorized: true } : current); void load();
+                setDetail(current => current?.id === approvedId && wantedDetail.current === approvedId ? { ...current, payLaterAuthorized: true } : current); reloadInvoices();
               }} />
             </View>}
             {canVoidUnpaidInvoice(user?.role, detail) && <View style={{ gap: spacing.sm }}>

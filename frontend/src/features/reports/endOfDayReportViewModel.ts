@@ -16,7 +16,8 @@ export const visibleFiltersForConcern = (concern: EndOfDayConcern) => supportedF
 export const FILTER_LABELS: Record<ConcernFilter, string> = { customerId: 'Khách hàng', receiverEmployeeId: 'Người nhận', creatorUserId: 'Người tạo', paymentMethods: 'Phương thức thanh toán', delivery: 'Giao hàng', areaId: 'Khu vực', tableId: 'Bàn', cancelReason: 'Lý do hủy', recordTypes: 'Loại bản ghi', search: 'Tìm chứng từ / món' };
 export const formatReceiver = (name: string | null | undefined) => name?.trim() || 'Chưa xác định';
 export const formatNumber = (value: number) => new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 }).format(value);
-export const formatTimestamp = (value: string) => new Intl.DateTimeFormat('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', dateStyle: 'short', timeStyle: 'short' }).format(new Date(value));
+const vietnamTimestamp = new Intl.DateTimeFormat('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', dateStyle: 'short', timeStyle: 'short' });
+export const formatTimestamp = (value: string) => vietnamTimestamp.format(new Date(value));
 const qualityLabels: Record<string, string> = { legacyPaymentMethodFallbackRows: 'Phương thức thanh toán lịch sử', historicalFallbackRows: 'Dữ liệu hủy lịch sử', quantitySignMismatchRows: 'Số lượng kho sai dấu', unreconciledCount: 'Chưa đối soát', suppressedNonCashReservationVoucherCount: 'Chứng từ đặt bàn phi tiền mặt đã loại trùng', conflictingVoucherIdentityCount: 'Định danh chứng từ xung đột' };
 export function qualityFlags(counters: Record<string, number>): string[] {
   return Object.entries(counters).flatMap(([key, count]) => {

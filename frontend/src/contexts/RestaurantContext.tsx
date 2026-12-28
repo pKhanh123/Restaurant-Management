@@ -105,7 +105,7 @@ interface RestaurantContextType {
   isLoadingTables: boolean;
   activeTableId: number | null;
   activeTableOrder: OrderDto | null;
-  fetchTables: (background?: boolean) => Promise<void>;
+  fetchTables: (background?: boolean) => Promise<DiningTableDto[] | undefined>;
   selectActiveTable: (tableId: number | null) => void;
   createOrder: (payload: {
     orderType: OrderType;
@@ -120,7 +120,7 @@ interface RestaurantContextType {
     notes?: string;
   }) => Promise<{ success: boolean; order?: OrderDto; error?: string }>;
   createDineInOrder: (tableId: number, notes?: string, qrCodeToken?: string, voucherCode?: string, reservationAccessToken?: string) => Promise<{ success: boolean; order?: OrderDto; error?: string }>;
-  payOrder: (orderId: number, paymentMethod?: PaymentMethod, financialAccountId?: number | null, expectedQuote?: StaffPaymentQuote, expectedInvoiceTotal?: number) => Promise<{ success: boolean; order?: OrderDto; error?: string }>;
+  payOrder: (orderId: number, paymentMethod?: PaymentMethod, financialAccountId?: number | null, expectedQuote?: StaffPaymentQuote, expectedInvoiceTotal?: number) => Promise<{ success: boolean; order?: OrderDto; error?: string; status?: number }>;
   updateTableStatus: (tableId: number, status: 'AVAILABLE' | 'DIRTY' | 'NEED_CLEANING') => Promise<{ success: boolean; table?: DiningTableDto; error?: string }>;
   transferTable: (fromTableId: number, toTableId: number) => Promise<{ success: boolean; data?: { fromTable: DiningTableDto; toTable: DiningTableDto }; error?: string }>;
   voidOrder: (orderId: number, reason: string) => Promise<{ success: boolean; order?: OrderDto; error?: string }>;
@@ -420,7 +420,11 @@ export const RestaurantProvider: React.FC<{ children: ReactNode }> = ({ children
         throw new Error(json.error?.message || 'Không thể tải danh sách bàn');
       }
 
-      if (request === tablesRequestVersion.current) setTables(json.data.tables || []);
+      if (request === tablesRequestVersion.current) {
+        const updated: DiningTableDto[] = json.data.tables || [];
+        setTables(updated);
+        return updated;
+      }
     } catch (err: any) {
       console.error('Loi tai danh sach ban:', err);
     } finally {
@@ -1039,7 +1043,7 @@ export const RestaurantProvider: React.FC<{ children: ReactNode }> = ({ children
     financialAccountId?: number | null,
     expectedQuote?: StaffPaymentQuote,
     expectedInvoiceTotal?: number
-  ): Promise<{ success: boolean; order?: OrderDto; error?: string }> => {
+  ): Promise<{ success: boolean; order?: OrderDto; error?: string; status?: number }> => {
     try {
       const response = await fetch(`${getApiBaseUrl()}/api/orders/${orderId}/pay`, {
         method: 'POST',
@@ -1057,7 +1061,7 @@ export const RestaurantProvider: React.FC<{ children: ReactNode }> = ({ children
 
       const json = await response.json();
       if (!response.ok) {
-        return { success: false, error: json.error?.message || 'Thanh toán đơn hàng thất bại' };
+        return { success: false, error: json.error?.message || 'Thanh toán đơn hàng thất bại', status: response.status };
       }
 
       const order = (json as ApiResponse<{ order: OrderDto }>).data.order;

@@ -1,6 +1,7 @@
 import React from 'react';
 import { act, create } from 'react-test-renderer';
 import { beforeEach, expect, it, vi } from 'vitest';
+import type { OrderInvoiceDetailDto } from '../../api/contracts';
 
 const { native, role, voidOrder, payOrder } = vi.hoisted(() => ({
   native: (name: string) => { const Component = (props: any) => React.createElement(name, props, props.children); Component.displayName = name; return Component; },
@@ -20,7 +21,7 @@ vi.mock('../pos/receiptPdf', () => ({ createOrderInvoicePdfHtml: () => '' }));
 vi.mock('../../api/cashbook', () => ({}));
 vi.mock('../../lib/pdfExport', () => ({ exportHtmlAsPdf: vi.fn() }));
 
-const invoice = { id: 9, code: 'CRISPY-20261223-8680', createdAt: '2026-12-23T08:00:00.000Z', orderType: 'TAKE_AWAY',
+const invoice: OrderInvoiceDetailDto = { id: 9, code: 'CRISPY-20261223-8680', createdAt: '2026-12-23T08:00:00.000Z', orderType: 'TAKE_AWAY',
   status: 'PENDING', paymentStatus: 'UNPAID', paymentMethod: null, customerName: null, tableNumber: null,
   totalGoods: 77_000, discountAmount: 7_700, totalAfterDiscount: 69_300, vatAmount: 5_544, finalAmount: 74_844, paidAmount: 0,
   itemCount: 1, items: [], deliveryFee: 0, deliveryAddress: null, deliveryPartnerName: null, buzzerNumber: null,
@@ -34,6 +35,7 @@ vi.mock('../cashbook/CashTracePanels', () => ({ InvoiceTracePanel: () => null })
 vi.mock('../pos/StaffDepositQuote', () => ({ StaffDepositQuote: () => null, useStaffDepositQuote: () => ({ required: false, quote: null, loading: false, error: '', refresh: vi.fn(), invalidate: vi.fn() }) }));
 
 import { OrdersScreen } from './OrdersScreen';
+import { fetchOrderInvoicesApi } from '../../api/orderInvoices';
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 beforeEach(() => { vi.clearAllMocks(); role.current = 'ADMIN'; voidOrder.mockResolvedValue({ success: true, order: { ...invoice, status: 'CANCELLED', paymentStatus: 'VOIDED', voidReason: 'TEST - KHONG PHUC VU' } }); });
@@ -64,5 +66,33 @@ it('does not show the void action to Cashier', async () => {
   await act(async () => { screen = create(<OrdersScreen />); await Promise.resolve(); });
   await openInvoice(screen);
   expect(screen.root.findAllByProps({ testID: 'invoice-open-void' })).toHaveLength(0);
+  await act(async () => screen.unmount());
+});
+
+it('keeps the newer invoice search result and totals when the previous request resolves last', async () => {
+  let screen: any;
+  await act(async () => { screen = create(<OrdersScreen />); });
+  type Result = Awaited<ReturnType<typeof fetchOrderInvoicesApi>>;
+  let resolveOld!: (result: Result) => void;
+  let resolveNew!: (result: Result) => void;
+  vi.mocked(fetchOrderInvoicesApi)
+    .mockReturnValueOnce(new Promise<Result>(resolve => { resolveOld = resolve; }))
+    .mockReturnValueOnce(new Promise<Result>(resolve => { resolveNew = resolve; }));
+  const search = () => screen.root.findByProps({ accessibilityLabel: 'Tìm theo mã hóa đơn' });
+  await act(async () => search().props.onChangeText('A'));
+  await act(async () => search().props.onChangeText('AB'));
+  const response = (code: string, totalFinal: number): Result => ({
+    items: [{ ...invoice, code, finalAmount: totalFinal }],
+    summary: { totalFinal, totalGoods: invoice.totalGoods, totalDiscount: invoice.discountAmount,
+      totalAfterDiscount: invoice.totalAfterDiscount, totalVat: invoice.vatAmount, totalPaid: 0 },
+    pagination: { page: 1, pageSize: 50, totalPages: 1, totalRows: 1 }
+  });
+  await act(async () => resolveNew(response('AB-NEW', 200000)));
+  await act(async () => resolveOld(response('A-OLD', 100000)));
+  const rendered = JSON.stringify(screen.toJSON());
+  expect(search().props.value).toBe('AB');
+  expect(rendered).toContain('AB-NEW');
+  expect(rendered).toContain('200.000');
+  expect(rendered).not.toContain('A-OLD');
   await act(async () => screen.unmount());
 });

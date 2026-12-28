@@ -191,8 +191,8 @@ export const CashbookScreen: React.FC = () => {
         </>}
       </ScrollView>
 
-      <VoucherComposer visible={composerOpen} saving={saving} accounts={activeAccounts} categoriesFor={categoriesFor}
-        isAdmin={isAdmin} token={token} onClose={() => setComposerOpen(false)} onSubmit={submitVoucher} />
+      {composerOpen && <VoucherComposer saving={saving} accounts={activeAccounts} categoriesFor={categoriesFor}
+        isAdmin={isAdmin} token={token} onClose={() => setComposerOpen(false)} onSubmit={submitVoucher} />}
       <CashbookSettings visible={settingsOpen} settings={settings} saving={saving} onClose={() => setSettingsOpen(false)}
         onCreateAccount={async input => {
           setSaving(true); setError('');
@@ -245,37 +245,47 @@ const Choice: React.FC<{ label: string; value: string; options: string[]; onSele
   return <View style={[styles.choice, inline ? styles.inlineChoice : styles.filterChoice]}><Text style={[styles.fieldLabel, { color: theme.textPrimary }]}>{label}</Text><Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setOpen(value => !value)} style={[styles.choiceButton, { backgroundColor: theme.surfaceBase, borderColor: theme.borderSubtle }]}><Text style={{ color: theme.textPrimary }}>{value === 'RECEIPT' ? 'Phiếu thu' : value === 'PAYMENT' ? 'Phiếu chi' : value}</Text></Pressable>{open && <View style={[styles.options, inline && styles.inlineOptions, { backgroundColor: theme.surfaceRaised, borderColor: theme.borderSubtle }]}>{options.map(option => <Pressable key={option} accessibilityRole="button" onPress={() => { onSelect(option); setOpen(false); }} style={styles.option}><Text style={{ color: theme.textPrimary }}>{option === 'RECEIPT' ? 'Phiếu thu' : option === 'PAYMENT' ? 'Phiếu chi' : option}</Text></Pressable>)}</View>}</View>;
 };
 
-const VoucherComposer: React.FC<{ visible: boolean; saving: boolean; accounts: CashbookSettingsDto['accounts']; categoriesFor: (direction: CashbookDirection) => CashbookSettingsDto['categories']; isAdmin: boolean; token: string | null; onClose: () => void; onSubmit: (input: ManualCashVoucherInput) => Promise<string | null> }> = ({ visible, saving, accounts, categoriesFor, isAdmin, token, onClose, onSubmit }) => {
+function accountsForPayment(accounts: CashbookSettingsDto['accounts'], method: ManualCashVoucherInput['paymentMethod']) {
+  const type = method === 'CASH' ? 'CASH' : method === 'E_WALLET' ? 'E_WALLET' : 'BANK';
+  return accounts.filter(account => account.type === type);
+}
+
+function defaultVoucherAccount(accounts: CashbookSettingsDto['accounts'], method: ManualCashVoucherInput['paymentMethod']) {
+  const compatible = accountsForPayment(accounts, method);
+  return (compatible.find(account => account.isDefault) ?? compatible[0])?.id ?? null;
+}
+
+const VoucherComposer: React.FC<{ saving: boolean; accounts: CashbookSettingsDto['accounts']; categoriesFor: (direction: CashbookDirection) => CashbookSettingsDto['categories']; isAdmin: boolean; token: string | null; onClose: () => void; onSubmit: (input: ManualCashVoucherInput) => Promise<string | null> }> = ({ saving, accounts, categoriesFor, isAdmin, token, onClose, onSubmit }) => {
   const { theme } = useTheme();
   const [direction, setDirection] = useState<CashbookDirection>('RECEIPT');
   const [amount, setAmount] = useState('');
-  const [accountId, setAccountId] = useState<number | null>(null);
-  const [categoryId, setCategoryId] = useState<number | null>(null);
+  const [selectedAccountId, setAccountId] = useState<number | null>(() => defaultVoucherAccount(accounts, 'CASH'));
+  const [selectedCategoryId, setCategoryId] = useState<number | null>(null);
   const [paymentMethod, setPaymentMethod] = useState<ManualCashVoucherInput['paymentMethod']>('CASH');
   const [counterpartyName, setCounterpartyName] = useState('');
   const [counterpartyType, setCounterpartyType] = useState<string | null>(null);
   const [counterpartyId, setCounterpartyId] = useState<number | null>(null);
   const [counterpartyMatches, setCounterpartyMatches] = useState<Array<{ id: number; name: string; type: string; phone?: string | null }>>([]);
   const [note, setNote] = useState('');
-  const [occurredAt, setOccurredAt] = useState(dateInput());
+  const [occurredAt, setOccurredAt] = useState(dateInput);
   const [occurrenceTimeEdited, setOccurrenceTimeEdited] = useState(false);
   const [reason, setReason] = useState('');
   const [attempted, setAttempted] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const categories = categoriesFor(direction);
-  const paymentAccountType = paymentMethod === 'CASH' ? 'CASH' : paymentMethod === 'E_WALLET' ? 'E_WALLET' : 'BANK';
-  const compatibleAccounts = accounts.filter(account => account.type === paymentAccountType);
-  useEffect(() => { if (!visible) return; setAmount(''); setCounterpartyName(''); setCounterpartyType(null); setCounterpartyId(null); setCounterpartyMatches([]); setNote(''); setCategoryId(null); setOccurredAt(dateInput()); setOccurrenceTimeEdited(false); setReason(''); setAttempted(false); setSubmitError(null); setAccountId(accounts.find(item => item.isDefault)?.id ?? accounts[0]?.id ?? null); }, [visible, accounts]);
+  const compatibleAccounts = accountsForPayment(accounts, paymentMethod);
+  const accountId = compatibleAccounts.some(account => account.id === selectedAccountId) ? selectedAccountId : null;
+  const categoryId = categories.some(category => category.id === selectedCategoryId) ? selectedCategoryId : null;
   useEffect(() => {
-    if (!visible || compatibleAccounts.some(account => account.id === accountId)) return;
-    setAccountId(compatibleAccounts.find(account => account.isDefault)?.id ?? compatibleAccounts[0]?.id ?? null);
-  }, [accountId, compatibleAccounts, visible]);
+    if (accountId !== selectedAccountId) setAccountId(accountId);
+    if (categoryId !== selectedCategoryId) setCategoryId(categoryId);
+  }, [accountId, categoryId, selectedAccountId, selectedCategoryId]);
   useEffect(() => {
-    if (!visible || counterpartyName.trim().length < 2 || counterpartyId !== null) { setCounterpartyMatches([]); return; }
+    if (counterpartyName.trim().length < 2 || counterpartyId !== null) { setCounterpartyMatches([]); return; }
     let active = true;
     const timer = setTimeout(() => { void fetchCashbookCounterpartiesApi(token, counterpartyName, 1, 20).then(result => { if (active) setCounterpartyMatches(result.items); }).catch(() => { if (active) setCounterpartyMatches([]); }); }, 180);
     return () => { active = false; clearTimeout(timer); };
-  }, [counterpartyId, counterpartyName, token, visible]);
+  }, [counterpartyId, counterpartyName, token]);
   const draftErrors = cashVoucherDraftErrors({ amount, accountId, categoryId, categoryCount: categories.length, direction, isAdmin, occurredAt, occurrenceTimeEdited, reason });
   const handleSubmit = async () => {
     setAttempted(true);
@@ -284,7 +294,7 @@ const VoucherComposer: React.FC<{ visible: boolean; saving: boolean; accounts: C
     const result = await onSubmit({ direction, amount: Number(amount), accountId: accountId!, categoryId: categoryId!, paymentMethod, counterpartyType, counterpartyId, counterpartyName: counterpartyName.trim() || null, note: note.trim() || null, ...(isAdmin && occurrenceTimeEdited ? { occurredAt: new Date(occurredAt).toISOString(), reason: reason.trim() || undefined } : {}) });
     if (result) setSubmitError(result);
   };
-  return <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+  return <Modal visible transparent animationType="slide" onRequestClose={onClose}>
     <View style={styles.overlay}><ScrollView style={styles.voucherScroll} contentContainerStyle={styles.modalScroll} keyboardShouldPersistTaps="handled"><Surface style={styles.dialog}>
       <View style={styles.dialogHeading}><Text style={[styles.sectionTitle, styles.dialogTitle, { color: theme.textPrimary }]}>Lập phiếu thu / chi</Text><Pressable accessibilityRole="button" accessibilityLabel="Đóng biểu mẫu" style={styles.dialogClose} onPress={onClose}><X color={theme.textPrimary} /></Pressable></View>
       <Choice inline label="Loại phiếu" value={direction} options={['RECEIPT', 'PAYMENT']} onSelect={value => { setDirection(value as CashbookDirection); setCategoryId(null); }} />
@@ -292,7 +302,14 @@ const VoucherComposer: React.FC<{ visible: boolean; saving: boolean; accounts: C
       <Choice inline label="Tài khoản quỹ" value={compatibleAccounts.find(item => item.id === accountId)?.name ?? 'Chọn tài khoản phù hợp'} options={compatibleAccounts.map(item => item.name)} onSelect={value => setAccountId(compatibleAccounts.find(item => item.name === value)?.id ?? null)} />
       <Choice inline label="Danh mục" value={categories.find(item => item.id === categoryId)?.name ?? 'Chọn danh mục'} options={categories.map(item => item.name)} onSelect={value => setCategoryId(categories.find(item => item.name === value)?.id ?? null)} />
       {categories.length === 0 && <Text style={[styles.subtle, { color: theme.danger }]}>Chưa có danh mục phiếu {direction === 'PAYMENT' ? 'chi' : 'thu'} đang hoạt động. Nhờ quản trị viên tạo danh mục trong Cấu hình Sổ quỹ.</Text>}
-      <Choice inline label="Phương thức" value={paymentMethod ? paymentMethodLabels[paymentMethod] : 'Chưa chọn'} options={Object.values(paymentMethodLabels)} onSelect={value => setPaymentMethod((Object.keys(paymentMethodLabels) as Array<keyof typeof paymentMethodLabels>).find(method => paymentMethodLabels[method] === value))} />
+      <Choice inline label="Phương thức" value={paymentMethod ? paymentMethodLabels[paymentMethod] : 'Chưa chọn'} options={Object.values(paymentMethodLabels)} onSelect={value => {
+        const nextMethod = (Object.keys(paymentMethodLabels) as Array<keyof typeof paymentMethodLabels>).find(method => paymentMethodLabels[method] === value);
+        if (nextMethod === paymentMethod) return;
+        setPaymentMethod(nextMethod);
+        if (!accountsForPayment(accounts, nextMethod).some(account => account.id === accountId)) {
+          setAccountId(defaultVoucherAccount(accounts, nextMethod));
+        }
+      }} />
       <Field label="Người nộp / nhận" value={counterpartyName} onChangeText={value => { setCounterpartyName(value); setCounterpartyId(null); setCounterpartyType(null); }} placeholder="Tìm tên, số điện thoại hoặc nhập mới" />
       {!!counterpartyMatches.length && <View style={[styles.counterpartyMatches, { backgroundColor: theme.surfaceRaised, borderColor: theme.borderSubtle }]}>{counterpartyMatches.map(match => <Pressable key={`${match.type}-${match.id}`} onPress={() => { setCounterpartyName(match.name); setCounterpartyId(match.id); setCounterpartyType(match.type); setCounterpartyMatches([]); }} style={[styles.counterpartyOption, { borderBottomColor: theme.borderSubtle }]}><Text style={{ color: theme.textPrimary, fontFamily: typography.families.bodySemibold }}>{match.name}</Text><Text style={[styles.subtle, { color: theme.textSecondary }]}>{match.phone || match.type}</Text></Pressable>)}</View>}
       <Field label="Nội dung" value={note} onChangeText={setNote} placeholder="Diễn giải nghiệp vụ" />

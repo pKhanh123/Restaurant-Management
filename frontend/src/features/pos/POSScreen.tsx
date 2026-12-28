@@ -33,6 +33,7 @@ import { MenuItemDto, OrderDto, OrderType, VoucherValidationResultDto } from '..
 import { DeliveryPartnerDto, fetchSelectableDeliveryPartnersApi } from '../../api/deliveryPartners';
 import { fetchCommissionAssigneesApi, type CommissionAssigneeDto } from '../../api/employeeCommissions';
 import { fetchSelectableCustomersApi, SelectableCustomerDto } from '../../api/customers';
+import { fetchOrderInvoiceDetailApi } from '../../api/orderInvoices';
 import { orderWorkflowLabel } from '../../lib/orderWorkflow';
 import { CashbookAccountChoice } from '../cashbook/CashbookAccountChoice';
 import { PayLaterApproval } from './PayLaterApproval';
@@ -340,16 +341,58 @@ export const POSScreen: React.FC = () => {
   const [collectionMethod, setCollectionMethod] = useState<PaymentMethod>('CASH');
   const [collectionAccountId, setCollectionAccountId] = useState<number | null>(null);
   const [isCollecting, setIsCollecting] = useState(false);
+  const [paymentReviewRequired, setPaymentReviewRequired] = useState(false);
+  const [isReloadingPayment, setIsReloadingPayment] = useState(false);
   const deposit = useStaffDepositQuote(token, createdOrder, isConfirmModalOpen && createdOrder?.paymentStatus === 'UNPAID');
   const depositOnly = deposit.quote?.amountDue === 0;
 
+  const reloadCreatedInvoice = async (order: OrderDto, conflictMessage?: string) => {
+    setIsReloadingPayment(true);
+    try {
+      const invoice = await fetchOrderInvoiceDetailApi(token, order.id);
+      const originalItems = new Map(order.items.map(item => [item.id, item]));
+      setCreatedOrder(current => current?.id === invoice.id ? {
+        ...current,
+        status: invoice.status,
+        paymentStatus: invoice.paymentStatus,
+        paymentMethod: invoice.paymentMethod,
+        payLaterAuthorized: invoice.payLaterAuthorized,
+        paidAt: invoice.paidAt,
+        reservationId: invoice.reservationId,
+        totalAmount: invoice.totalGoods,
+        discountAmount: invoice.discountAmount,
+        vatAmount: invoice.vatAmount,
+        finalAmount: invoice.finalAmount,
+        receiptPayment: invoice.reconciliation?.totals,
+        items: invoice.items.map(item => ({
+          ...originalItems.get(item.id), id: item.id, orderId: invoice.id, menuItemId: item.menuItemId,
+          menuItemName: item.menuItemName, quantity: item.quantity, unitPrice: item.unitPrice,
+          subtotal: item.subtotal, notes: item.notes
+        }))
+      } : current);
+      setPaymentReviewRequired(false);
+      setSubmitError(invoice.paymentStatus === 'UNPAID'
+        ? order.reservationId && order.finalAmount === invoice.finalAmount && conflictMessage
+          ? conflictMessage
+          : 'Hóa đơn đã được tải lại. Kiểm tra số tiền trước khi xác nhận lại.'
+        : 'Trạng thái hóa đơn đã được cập nhật.');
+    } catch (error) {
+      setSubmitError(error instanceof Error ? error.message : 'Không thể tải lại hóa đơn.');
+    } finally { setIsReloadingPayment(false); }
+  };
+
   const collectCreatedOrder = async () => {
-    if (!createdOrder || createdOrder.paymentStatus !== 'UNPAID' || isCollecting || (deposit.required && !deposit.quote)) return;
+    if (!createdOrder || createdOrder.paymentStatus !== 'UNPAID' || isCollecting || paymentReviewRequired || (deposit.required && !deposit.quote)) return;
     setIsCollecting(true); setSubmitError(null);
     try {
-      const result = await payOrder(createdOrder.id, depositOnly ? undefined : collectionMethod, depositOnly ? undefined : collectionAccountId, deposit.quote ?? undefined);
+      const result = await payOrder(createdOrder.id, depositOnly ? undefined : collectionMethod, depositOnly ? undefined : collectionAccountId, deposit.quote ?? undefined, createdOrder.finalAmount);
       if (!result.success || !result.order) {
         if (deposit.required) deposit.invalidate();
+        if (result.status === 409) {
+          setPaymentReviewRequired(true);
+          await reloadCreatedInvoice(createdOrder, result.error);
+          return;
+        }
         setSubmitError(result.error || 'Không thể ghi nhận thanh toán.');
         return;
       }
@@ -458,6 +501,7 @@ export const POSScreen: React.FC = () => {
       setCollectionAccountId(null);
       setSuccessOrderCode(result.order.code);
       setCreatedOrder(result.order);
+      setPaymentReviewRequired(false);
       clearVoucher();
       setSelectedCustomer(null); setCustomerSearch('');
       showToast({
@@ -476,7 +520,7 @@ export const POSScreen: React.FC = () => {
   };
 
   const handleCloseConfirmModal = () => {
-    if (isSubmitting || isCollecting) return;
+    if (isSubmitting || isCollecting || isReloadingPayment) return;
     setIsConfirmModalOpen(false);
     setSuccessOrderCode(null);
     setSubmitError(null);
@@ -589,7 +633,7 @@ export const POSScreen: React.FC = () => {
             <View style={[styles.modalHeader, { borderBottomColor: theme.borderSubtle }]}>
               <View style={styles.modalHeadingCopy}>
                 <Text accessibilityRole="header" style={[styles.modalTitle, { color: theme.textPrimary }]}>Xác nhận đơn</Text>
-                <Text testID="pos-checkout-total" style={[styles.modalSubtitle, { color: theme.textSecondary }]}>{cartItemCount} món · {voucherPending ? 'Đang tính...' : formatVND(checkoutTotal)}</Text>
+                {!successOrderCode && <Text testID="pos-checkout-total" style={[styles.modalSubtitle, { color: theme.textSecondary }]}>{cartItemCount} món · {voucherPending ? 'Đang tính...' : formatVND(checkoutTotal)}</Text>}
               </View>
               <Pressable
                 accessibilityRole="button"
@@ -610,6 +654,9 @@ export const POSScreen: React.FC = () => {
                 {createdOrder && <StaffOrderPricingSnapshot key={createdOrder.id} orderId={createdOrder.id} token={token} />}
             {createdOrder?.paymentStatus === 'UNPAID' && createdOrder.orderType !== 'DELIVERY' && <View style={{ gap: 8 }}>
                   <StaffDepositQuote state={deposit} busy={isCollecting} />
+                  {!deposit.required && <Text testID="pos-amount-due" style={{ color: theme.textPrimary }}>Cần thu: {formatVND(createdOrder.finalAmount)}</Text>}
+                  {paymentReviewRequired && <Button variant="secondary" label="Tải lại hóa đơn" loading={isReloadingPayment}
+                    onPress={() => void reloadCreatedInvoice(createdOrder)} />}
                   {(!deposit.required || (deposit.quote && !depositOnly)) && <>
                   <Text style={{ color: theme.textPrimary }}>Chỉ xác nhận khi đã nhận đủ số tiền cần thu.</Text>
                   <View accessibilityRole="radiogroup" style={styles.successActionsRow}>
@@ -620,7 +667,7 @@ export const POSScreen: React.FC = () => {
                   <CashbookAccountChoice token={token} paymentMethod={collectionMethod} value={collectionAccountId} onChange={setCollectionAccountId} />
                   </>}
                   <Button testID="pos-collect-created-order" label={depositOnly ? 'Xác nhận áp cọc' : 'Xác nhận đã nhận tiền'} loading={isCollecting}
-                    disabled={deposit.required && !deposit.quote} onPress={() => void collectCreatedOrder()} />
+                    disabled={paymentReviewRequired || (deposit.required && !deposit.quote)} onPress={() => void collectCreatedOrder()} />
                   <PayLaterApproval key={createdOrder.id} order={createdOrder} disabled={isCollecting} onApproved={() => setCreatedOrder(order => order ? { ...order, payLaterAuthorized: true } : order)} />
                 </View>}
                 <Text style={[styles.successDescription, { color: theme.textSecondary }]}>Bạn có thể xem hóa đơn hoặc hoàn tất để tạo đơn mới.</Text>
