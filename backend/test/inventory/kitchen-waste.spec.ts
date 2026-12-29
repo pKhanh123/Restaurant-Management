@@ -64,6 +64,24 @@ describe('Kitchen Waste & Low Stock Alerts API (Phase 10 - Slice 10.1)', () => {
   });
 
   describe('POST /api/inventory/kitchen-waste (By INGREDIENT)', () => {
+    it('rejects inactive ingredients and serializes concurrent deductions at current stock', async () => {
+      const create = (sku: string, isActive: boolean) => prismaTest.ingredient.create({
+        data: { sku, name: sku, unit: 'kg', currentStock: 5, isActive }
+      });
+      const active = await create('QA-WASTE-STOCK', true);
+      const inactive = await create('QA-WASTE-INACTIVE', false);
+      const waste = (id: number, quantity: number) => request(app).post('/api/inventory/kitchen-waste')
+        .set('Authorization', `Bearer ${kitchenToken}`)
+        .send({ type: 'INGREDIENT', ingredientId: id, quantity, reason: 'Rơi vỡ khay' });
+
+      expect((await waste(inactive.id, 1)).status).toBe(409);
+      const results = await Promise.all([waste(active.id, 3.5), waste(active.id, 3.5)]);
+      expect(results.map(result => result.status).sort()).toEqual([201, 409]);
+      expect((await prismaTest.ingredient.findUniqueOrThrow({ where: { id: active.id } })).currentStock).toBe(1.5);
+      expect(await prismaTest.inventoryTransaction.count({ where: { ingredientId: active.id, type: 'KITCHEN_WASTE' } })).toBe(1);
+      expect(await prismaTest.inventoryTransaction.count({ where: { ingredientId: inactive.id } })).toBe(0);
+    });
+
     it('records direct ingredient waste, decrements stock and logs transaction', async () => {
       const ingredient = await prismaTest.ingredient.findFirstOrThrow({
         where: { currentStock: { gt: 10 } }
@@ -140,6 +158,26 @@ describe('Kitchen Waste & Low Stock Alerts API (Phase 10 - Slice 10.1)', () => {
       const updatedIng = await prismaTest.ingredient.findUniqueOrThrow({ where: { id: firstBom.ingredientId } });
       expect(updatedIng.currentStock).toBeCloseTo(initialStock - (firstBom.quantityRequired * portions), 2);
     });
+  });
+
+  it('lists active ingredients including stock above the alert threshold without exposing costs', async () => {
+    const normal = await prismaTest.ingredient.create({
+      data: { sku: 'QA-WASTE-NORMAL', name: 'Nguyên liệu tồn bình thường', unit: 'kg', currentStock: 20, minThreshold: 5, costPerUnit: 1000 }
+    });
+    const inactive = await prismaTest.ingredient.create({
+      data: { sku: 'QA-WASTE-HIDDEN', name: 'Nguyên liệu ngừng bán', unit: 'kg', currentStock: 10, isActive: false }
+    });
+    const path = '/api/inventory/kitchen-waste/ingredients';
+    expect((await request(app).get(path)).status).toBe(401);
+    expect((await request(app).get(path).set('Authorization', `Bearer ${cashierToken}`)).status).toBe(403);
+    for (const token of [kitchenToken, adminToken]) {
+      const res = await request(app).get(path).set('Authorization', `Bearer ${token}`);
+      expect(res.status).toBe(200);
+      expect(res.body.data.find((item: { id: number }) => item.id === normal.id)).toEqual({
+        id: normal.id, sku: normal.sku, name: normal.name, unit: 'kg', currentStock: 20
+      });
+      expect(res.body.data.map((item: { id: number }) => item.id)).not.toContain(inactive.id);
+    }
   });
 
   describe('GET /api/inventory/low-stock-alerts', () => {

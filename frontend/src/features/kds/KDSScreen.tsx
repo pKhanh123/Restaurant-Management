@@ -1,5 +1,6 @@
 import { KdsBoard, kdsStatuses, type KdsStatus } from './KdsBoard';
-import React, { useEffect, useState } from 'react';
+import { WasteMenuPicker } from './WasteMenuPicker';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Modal,
@@ -27,7 +28,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useRestaurant } from '../../contexts/RestaurantContext';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useToast } from '../../contexts/ToastContext';
-import { recordKitchenWasteApi } from '../../api/inventory';
+import { fetchKitchenWasteIngredientsApi, recordKitchenWasteApi, type KitchenWasteIngredient } from '../../api/inventory';
 import { radii, spacing, typography } from '../../theme';
 import {
   AppIcon,
@@ -38,6 +39,9 @@ import {
   Surface
 } from '../../ui';
 import type { StatusTone } from '../../ui';
+
+const normalizeIngredientSearch = (value: string) => value.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd');
+const quantityUnitLabels = new Map([['g', 'gam'], ['gr', 'gam'], ['gram', 'gam'], ['kg', 'cân']]);
 
 export const KDSScreen: React.FC = () => {
   const { theme, isDark, toggleTheme } = useTheme();
@@ -53,6 +57,8 @@ export const KDSScreen: React.FC = () => {
     fetchKDSOrders,
     updateOrderStatus,
     categories,
+    isLoadingMenu,
+    menuError,
     fetchMenu,
     toggleMenuItemSoldOut,
     lowStockAlerts,
@@ -72,11 +78,37 @@ export const KDSScreen: React.FC = () => {
   const [wasteType, setWasteType] = useState<'MENU_ITEM' | 'INGREDIENT'>('MENU_ITEM');
   const [wasteMenuItemId, setWasteMenuItemId] = useState<number | null>(null);
   const [wasteIngredientId, setWasteIngredientId] = useState<number | null>(null);
+  const [wasteIngredients, setWasteIngredients] = useState<KitchenWasteIngredient[] | null>(null);
+  const [ingredientSearch, setIngredientSearch] = useState('');
+  const [ingredientQuantity, setIngredientQuantity] = useState('');
+  const [ingredientLoadError, setIngredientLoadError] = useState('');
+  const [ingredientReload, setIngredientReload] = useState(0);
   const [wasteQuantity, setWasteQuantity] = useState(1);
   const [wasteReason, setWasteReason] = useState('Cháy khét trong lúc chiên');
   const [wasteNote, setWasteNote] = useState('');
   const [isSubmittingWaste, setIsSubmittingWaste] = useState(false);
   const [wasteError, setWasteError] = useState<string | null>(null);
+  const wasteMenuItems = useMemo(() => categories.flatMap(category => category.menuItems ?? []), [categories]);
+  const selectedWasteMenuItem = wasteMenuItems.find(item => item.id === wasteMenuItemId);
+  const selectedIngredient = wasteIngredients?.find(ingredient => ingredient.id === wasteIngredientId);
+  const ingredientUnit = selectedIngredient?.unit.trim();
+  const quantityUnitLabel = ingredientUnit ? quantityUnitLabels.get(ingredientUnit.toLowerCase()) ?? ingredientUnit : '';
+  const normalizedSearch = normalizeIngredientSearch(ingredientSearch);
+  const ingredientMatches = wasteIngredients?.filter(ingredient =>
+    normalizeIngredientSearch(`${ingredient.name} ${ingredient.sku}`).includes(normalizedSearch));
+
+  useEffect(() => {
+    if (!isWasteModalOpen || wasteType !== 'INGREDIENT' || !token) return;
+    let active = true;
+    setWasteIngredients(null);
+    setIngredientLoadError('');
+    fetchKitchenWasteIngredientsApi(token).then(ingredients => {
+      if (active) setWasteIngredients(ingredients);
+    }).catch((error: unknown) => {
+      if (active) setIngredientLoadError(error instanceof Error ? error.message : 'Không tải được danh sách nguyên liệu');
+    });
+    return () => { active = false; };
+  }, [isWasteModalOpen, wasteType, token, ingredientReload]);
 
   useEffect(() => {
     fetchLowStockAlerts();
@@ -167,33 +199,45 @@ export const KDSScreen: React.FC = () => {
   };
 
   const handleSubmitWaste = async () => {
-    if (wasteType === 'MENU_ITEM' && !wasteMenuItemId) {
+    if (isSubmittingWaste) return;
+    if (wasteType === 'MENU_ITEM' && !selectedWasteMenuItem) {
       setWasteError('Vui lòng chọn món ăn bị hỏng');
       return;
     }
-    if (wasteType === 'INGREDIENT' && !wasteIngredientId) {
+    if (wasteType === 'INGREDIENT' && !selectedIngredient) {
       setWasteError('Vui lòng chọn nguyên liệu bị hỏng');
       return;
     }
-    if (wasteQuantity <= 0) {
+    const rawQuantity = ingredientQuantity.trim();
+    const quantity = wasteType === 'MENU_ITEM' ? wasteQuantity :
+      /^(?:\d+(?:[.,]\d*)?|[.,]\d+)$/.test(rawQuantity) ? Number(rawQuantity.replace(',', '.')) : NaN;
+    if (!Number.isFinite(quantity) || quantity <= 0) {
       setWasteError('Số lượng phải lớn hơn 0');
       return;
+    }
+    if (wasteType === 'INGREDIENT' && selectedIngredient) {
+      const stock = selectedIngredient.currentStock;
+      const tolerance = 8 * Number.EPSILON * Math.max(Math.abs(stock), quantity);
+      if (stock <= 0 || quantity - stock > tolerance) {
+        setWasteError(`Số lượng hao hụt vượt tồn hiện tại (${stock.toLocaleString('vi-VN')} ${selectedIngredient.unit})`);
+        return;
+      }
     }
     setIsSubmittingWaste(true);
     setWasteError(null);
     try {
       await recordKitchenWasteApi(token, {
         type: wasteType,
-        menuItemId: wasteType === 'MENU_ITEM' ? wasteMenuItemId! : undefined,
-        ingredientId: wasteType === 'INGREDIENT' ? wasteIngredientId! : undefined,
-        quantity: wasteQuantity,
+        menuItemId: wasteType === 'MENU_ITEM' ? selectedWasteMenuItem?.id : undefined,
+        ingredientId: wasteType === 'INGREDIENT' ? selectedIngredient?.id : undefined,
+        quantity,
         reason: wasteReason,
         note: wasteNote || undefined
       });
       showToast({
         type: 'success',
         title: 'Đã ghi nhận hao hụt! 🗑️',
-        message: `Đã lưu phiếu hao hụt ${wasteQuantity} ${wasteType === 'MENU_ITEM' ? 'phần món' : 'đơn vị nguyên liệu'}.`
+        message: `Đã lưu phiếu hao hụt ${quantity.toLocaleString('vi-VN')} ${wasteType === 'MENU_ITEM' ? 'phần món' : selectedIngredient?.unit}.`
       });
       setIsWasteModalOpen(false);
       setWasteQuantity(1);
@@ -201,6 +245,7 @@ export const KDSScreen: React.FC = () => {
       fetchLowStockAlerts();
     } catch (err: any) {
       setWasteError(err.message || 'Ghi nhận hao hụt thất bại');
+      if (wasteType === 'INGREDIENT') setIngredientReload(value => value + 1);
     } finally {
       setIsSubmittingWaste(false);
     }
@@ -240,7 +285,13 @@ export const KDSScreen: React.FC = () => {
               icon={Trash2}
               onPress={() => {
                 fetchMenu();
-                fetchLowStockAlerts();
+                setWasteMenuItemId(null);
+                setWasteQuantity(1);
+                setWasteIngredients(null);
+                setIngredientLoadError('');
+                setWasteIngredientId(null);
+                setIngredientSearch('');
+                setIngredientQuantity('');
                 setWasteError(null);
                 setIsWasteModalOpen(true);
               }}
@@ -391,15 +442,15 @@ export const KDSScreen: React.FC = () => {
       </Modal>
 
       {/* Modal Báo Hao Hụt Bếp (Kitchen Waste) */}
-      <Modal visible={isWasteModalOpen} transparent animationType="fade" onRequestClose={() => setIsWasteModalOpen(false)}>
+      <Modal visible={isWasteModalOpen} transparent animationType="fade" onRequestClose={() => { if (!isSubmittingWaste) setIsWasteModalOpen(false); }}>
         <View style={[styles.modalBackdrop, { backgroundColor: theme.overlay }]}>
-          <Surface level="raised" style={[styles.soldOutModal, { backgroundColor: theme.surfaceBase, maxWidth: 540, borderRadius: radii.md, padding: spacing.lg }]}>
+          <Surface level="raised" style={[styles.wasteModal, { backgroundColor: theme.surfaceBase, padding: isMobile ? spacing.md : spacing.lg }]}>
             <View style={[styles.alertModalHeading, { marginBottom: spacing.md }]}>
               <View style={styles.alertModalTitleGroup}>
                 <AppIcon icon={Trash2} color={theme.danger} size={22} />
-                <Text style={[styles.modalTitle, styles.alertModalTitle, { color: theme.textPrimary }]}>Ghi Nhận Hao Hụt Bếp 🗑️</Text>
+                <Text accessibilityRole="header" style={[styles.modalTitle, styles.alertModalTitle, { color: theme.textPrimary }]}>Ghi nhận hao hụt bếp</Text>
               </View>
-              <Pressable accessibilityRole="button" accessibilityLabel="Đóng" onPress={() => setIsWasteModalOpen(false)} style={styles.modalClose}>
+              <Pressable accessibilityRole="button" accessibilityLabel="Đóng" disabled={isSubmittingWaste} onPress={() => setIsWasteModalOpen(false)} style={styles.modalClose}>
                 <AppIcon icon={X} color={theme.textSecondary} size={22} />
               </Pressable>
             </View>
@@ -408,6 +459,8 @@ export const KDSScreen: React.FC = () => {
             <View style={{ flexDirection: 'row', gap: spacing.xs, marginBottom: spacing.md }}>
               <Pressable
                 accessibilityRole="button"
+                accessibilityState={{ selected: wasteType === 'MENU_ITEM' }}
+                disabled={isSubmittingWaste}
                 onPress={() => { setWasteType('MENU_ITEM'); setWasteError(null); }}
                 style={[styles.wasteTypeTab, { backgroundColor: wasteType === 'MENU_ITEM' ? theme.interactiveSecondary : theme.surfaceSunken, borderColor: wasteType === 'MENU_ITEM' ? theme.primary : theme.borderSubtle }]}
               >
@@ -417,6 +470,8 @@ export const KDSScreen: React.FC = () => {
               </Pressable>
               <Pressable
                 accessibilityRole="button"
+                accessibilityState={{ selected: wasteType === 'INGREDIENT' }}
+                disabled={isSubmittingWaste}
                 onPress={() => { setWasteType('INGREDIENT'); setWasteError(null); }}
                 style={[styles.wasteTypeTab, { backgroundColor: wasteType === 'INGREDIENT' ? theme.interactiveSecondary : theme.surfaceSunken, borderColor: wasteType === 'INGREDIENT' ? theme.primary : theme.borderSubtle }]}
               >
@@ -426,61 +481,82 @@ export const KDSScreen: React.FC = () => {
               </Pressable>
             </View>
 
-            <ScrollView style={{ maxHeight: 280, flexShrink: 1 }} keyboardShouldPersistTaps="handled">
+            <ScrollView style={styles.wasteBody} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator>
               {wasteType === 'MENU_ITEM' ? (
-                <View style={{ gap: spacing.xs, marginBottom: spacing.md }}>
-                  <Text style={{ fontFamily: typography.families.bodySemibold, color: theme.textPrimary, fontSize: typography.sizes.xs }}>Chọn món ăn bị hỏng:</Text>
-                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: spacing.xs, paddingVertical: spacing.xs }}>
-                    {categories.flatMap((c) => c.menuItems || []).map((m) => {
-                      const selected = wasteMenuItemId === m.id;
-                      return (
-                        <Pressable
-                          key={m.id}
-                          accessibilityRole="button"
-                          onPress={() => setWasteMenuItemId(m.id)}
-                          style={[styles.wasteItemCard, { borderColor: selected ? theme.primary : theme.borderSubtle, backgroundColor: selected ? theme.interactiveSecondary : theme.surfaceSunken }]}
-                        >
-                          <Text style={{ fontFamily: typography.families.bodySemibold, color: selected ? theme.primary : theme.textPrimary, fontSize: typography.sizes.xs }} numberOfLines={1}>
-                            {m.name}
-                          </Text>
-                        </Pressable>
-                      );
-                    })}
-                  </ScrollView>
-                </View>
+                isWasteModalOpen && <WasteMenuPicker items={wasteMenuItems} selectedId={wasteMenuItemId} busy={isSubmittingWaste}
+                  loading={isLoadingMenu} error={menuError} onRetry={fetchMenu}
+                  onSelect={id => {
+                    if (id !== wasteMenuItemId) setWasteQuantity(1);
+                    setWasteMenuItemId(id);
+                    setWasteError(null);
+                  }} />
               ) : (
                 <View style={{ gap: spacing.xs, marginBottom: spacing.md }}>
                   <Text style={{ fontFamily: typography.families.bodySemibold, color: theme.textPrimary, fontSize: typography.sizes.xs }}>Chọn nguyên liệu bị đổ vỡ/hỏng:</Text>
-                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: spacing.xs, paddingVertical: spacing.xs }}>
-                    {lowStockAlerts.length > 0 ? (
-                      lowStockAlerts.map((ing) => {
+                  <TextInput
+                    accessibilityLabel="Tìm nguyên liệu theo tên hoặc mã"
+                    placeholder="Tìm theo tên hoặc mã nguyên liệu"
+                    placeholderTextColor={theme.textSecondary}
+                    style={[styles.wasteInput, { backgroundColor: theme.surfaceSunken, borderColor: theme.borderSubtle, color: theme.textPrimary }]}
+                    value={ingredientSearch}
+                    onChangeText={setIngredientSearch}
+                  />
+                  {ingredientLoadError ? <>
+                    <InlineAlert message={ingredientLoadError} />
+                    <Button variant="secondary" label="Tải lại nguyên liệu" onPress={() => setIngredientReload(value => value + 1)} />
+                  </> : !ingredientMatches ? (
+                    <Text accessibilityLiveRegion="polite" style={{ color: theme.textSecondary }}>Đang tải nguyên liệu…</Text>
+                  ) : ingredientMatches.length === 0 ? (
+                    <Text style={{ color: theme.textSecondary }}>
+                      {normalizedSearch ? 'Không tìm thấy nguyên liệu phù hợp.' : 'Chưa có nguyên liệu đang hoạt động.'}
+                    </Text>
+                  ) : (
+                    <ScrollView horizontal keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: spacing.xs, paddingVertical: spacing.xs }}>
+                      {ingredientMatches.map((ing) => {
                         const selected = wasteIngredientId === ing.id;
                         return (
                           <Pressable
                             key={ing.id}
                             accessibilityRole="button"
-                            onPress={() => setWasteIngredientId(ing.id)}
+                            accessibilityState={{ selected }}
+                            disabled={isSubmittingWaste}
+                            onPress={() => {
+                              if (wasteIngredientId !== ing.id) setIngredientQuantity('');
+                              setWasteIngredientId(ing.id);
+                              setWasteError(null);
+                            }}
                             style={[styles.wasteItemCard, { borderColor: selected ? theme.primary : theme.borderSubtle, backgroundColor: selected ? theme.interactiveSecondary : theme.surfaceSunken }]}
                           >
                             <Text style={{ fontFamily: typography.families.bodySemibold, color: selected ? theme.primary : theme.textPrimary, fontSize: typography.sizes.xs }} numberOfLines={1}>
                               {ing.name}
                             </Text>
+                            <Text style={{ color: theme.textSecondary, fontSize: typography.sizes.xs }}>
+                              {ing.sku} · Tồn {ing.currentStock.toLocaleString('vi-VN', { maximumFractionDigits: 12 })} {ing.unit}
+                            </Text>
                           </Pressable>
                         );
-                      })
-                    ) : (
-                      <Text style={{ fontFamily: typography.families.body, color: theme.textSecondary, fontSize: typography.sizes.xs }}>
-                        Không có nguyên liệu cảnh báo. Mở tab Kho hàng để xem toàn bộ.
-                      </Text>
-                    )}
-                  </ScrollView>
+                      })}
+                    </ScrollView>
+                  )}
+                  {selectedIngredient && <Text style={{ color: theme.textPrimary }}>Đã chọn {selectedIngredient.name} ({selectedIngredient.unit})</Text>}
                 </View>
               )}
 
               {/* Số lượng */}
               <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginVertical: spacing.sm }}>
-                <Text style={{ fontFamily: typography.families.bodySemibold, color: theme.textPrimary, fontSize: typography.sizes.xs }}>Số lượng hỏng:</Text>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm }}>
+                <Text style={{ fontFamily: typography.families.bodySemibold, color: theme.textPrimary, fontSize: typography.sizes.sm }}>
+                  {wasteType === 'MENU_ITEM' ? 'Số phần hao hụt' : 'Số lượng hỏng:'}
+                </Text>
+                {wasteType === 'INGREDIENT' ? <TextInput
+                  accessibilityLabel="Số lượng nguyên liệu hao hụt"
+                  keyboardType="decimal-pad"
+                  placeholder={quantityUnitLabel ? `Nhập số ${quantityUnitLabel}` : 'Nhập số lượng'}
+                  placeholderTextColor={theme.textSecondary}
+                  editable={!isSubmittingWaste}
+                  value={ingredientQuantity}
+                  onChangeText={value => { setIngredientQuantity(value); setWasteError(null); }}
+                  style={[styles.wasteInput, { minWidth: 90, backgroundColor: theme.surfaceSunken, borderColor: theme.borderSubtle, color: theme.textPrimary }]}
+                /> : <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm }}>
                   <Pressable accessibilityRole="button" accessibilityLabel="Giảm số lượng" onPress={() => setWasteQuantity((q) => Math.max(1, q - 1))} style={[styles.qtyBtn, { borderColor: theme.borderSubtle }]}>
                     <Text style={{ fontSize: 16, color: theme.textPrimary }}>-</Text>
                   </Pressable>
@@ -490,7 +566,7 @@ export const KDSScreen: React.FC = () => {
                   <Pressable accessibilityRole="button" accessibilityLabel="Tăng số lượng" onPress={() => setWasteQuantity((q) => q + 1)} style={[styles.qtyBtn, { borderColor: theme.borderSubtle }]}>
                     <Text style={{ fontSize: 16, color: theme.textPrimary }}>+</Text>
                   </Pressable>
-                </View>
+                </View>}
               </View>
 
               {/* Lý do nhanh */}
@@ -540,6 +616,7 @@ export const KDSScreen: React.FC = () => {
                   label="Xác nhận hao hụt"
                   icon={Trash2}
                   loading={isSubmittingWaste}
+                  disabled={wasteType === 'INGREDIENT' ? !selectedIngredient : !selectedWasteMenuItem}
                   onPress={() => void handleSubmitWaste()}
                 />
               </View>
@@ -564,6 +641,8 @@ const styles = StyleSheet.create({
   stateText: { fontFamily: typography.families.body, fontSize: typography.sizes.sm },
   modalBackdrop: { alignItems: 'center', flex: 1, justifyContent: 'center', padding: spacing.md },
   soldOutModal: { maxHeight: '90%', maxWidth: 720, overflow: 'hidden', width: '100%' },
+  wasteModal: { maxHeight: '96%', maxWidth: 840, overflow: 'hidden', width: '100%' },
+  wasteBody: { flexGrow: 0, flexShrink: 1, minHeight: 0 },
   modalSafeArea: { flexShrink: 1 },
   modalHeader: { alignItems: 'center', borderBottomWidth: 1, flexDirection: 'row', gap: spacing.md, padding: spacing.lg },
   modalTitleGroup: { flex: 1, gap: spacing.xs },
