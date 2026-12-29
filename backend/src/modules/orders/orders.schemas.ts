@@ -99,7 +99,9 @@ export const getOrdersQuerySchema = z.object({
 });
 
 export const voidOrderSchema = z.object({
-  reason: z.string({ required_error: 'Lý do hủy đơn là bắt buộc' }).trim().min(3, 'Lý do hủy phải có ít nhất 3 ký tự')
+  reason: z.string({ required_error: 'Lý do hủy đơn là bắt buộc' }).trim().min(3, 'Lý do hủy phải có ít nhất 3 ký tự').max(1000),
+  inventoryDisposition: z.enum(['RESTOCK', 'DISCARD']).optional(),
+  inventoryDispositions: z.array(z.object({ orderItemId: z.number().int().positive(), disposition: z.enum(['RESTOCK','DISCARD']) }).strict()).min(1).max(100).optional()
 });
 
 export type CreateOrderInput = z.infer<typeof createOrderSchema>;

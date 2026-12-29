@@ -1,3 +1,6 @@
+import { downloadFile } from '../../lib/downloadFile';
+import { exportHtmlAsPdf } from '../../lib/pdfExport';
+import { createNativeReportHtml } from './nativeReportHtml';
 import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { downloadEndOfDayReportApi, EndOfDayReportApiError, type EndOfDayConcern, type EndOfDayReportFilter, type EndOfDayReportResponse } from '../../api/endOfDayReports';
@@ -44,16 +47,11 @@ export const EndOfDayReportScreen = ({ snapshot: suppliedSnapshot, initialFilter
   const exportReport = async () => {
     if (!snapshot || !report.committedFilter || exporting) return;
     setActionError(null);
-    if (Platform.OS !== 'web' || typeof window === 'undefined' || typeof document === 'undefined') { setActionError('Tải file hiện hỗ trợ trên giao diện Web.'); return; }
     setExporting(true);
     try {
       const exportFilter = { ...report.committedFilter }; delete exportFilter.page; delete exportFilter.pageSize;
       const blob = await downloadEndOfDayReportApi(token, exportFilter);
-      const url = window.URL.createObjectURL(blob);
-      try {
-        const anchor = document.createElement('a'); anchor.href = url; anchor.download = `Bao_cao_cuoi_ngay_${snapshot.metadata.date}_${snapshot.metadata.concern}.xlsx`;
-        document.body.appendChild(anchor); anchor.click(); document.body.removeChild(anchor);
-      } finally { window.URL.revokeObjectURL(url); }
+      await downloadFile(blob, `Bao_cao_cuoi_ngay_${snapshot.metadata.date}_${snapshot.metadata.concern}.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     } catch (error) {
       setActionError(error instanceof EndOfDayReportApiError && (error.status === 413 || error.code === 'REPORT_EXPORT_TOO_LARGE') ? `Báo cáo vượt giới hạn xuất${typeof error.details?.estimatedRows === 'number' ? ` (${error.details.estimatedRows} dòng)` : ''}. Vui lòng thu hẹp khoảng giờ hoặc bộ lọc rồi thử lại.` : error instanceof Error ? error.message : 'Không thể xuất báo cáo cuối ngày.');
     } finally { setExporting(false); }
@@ -61,7 +59,9 @@ export const EndOfDayReportScreen = ({ snapshot: suppliedSnapshot, initialFilter
   const printReport = () => {
     if (!snapshot) return;
     setActionError(null);
-    if (Platform.OS !== 'web' || typeof window === 'undefined' || typeof document === 'undefined') { setActionError('In báo cáo hiện hỗ trợ trên giao diện Web.'); return; }
+    if (Platform.OS !== 'web' || typeof window === 'undefined' || typeof document === 'undefined') {
+      void exportHtmlAsPdf(createNativeReportHtml(snapshot), `Bao_cao_${snapshot.metadata.date}`).catch(error => setActionError(error instanceof Error ? error.message : 'Không thể tạo bản in.')); return;
+    }
     const surface = document.querySelector('[data-testid="report-print-surface"]');
     if (!surface) { setActionError('Không tìm thấy tờ báo cáo để in.'); return; }
     const frame = document.createElement('iframe'); frame.setAttribute('title', 'In báo cáo cuối ngày'); frame.style.position = 'fixed'; frame.style.width = '0'; frame.style.height = '0'; frame.style.border = '0';

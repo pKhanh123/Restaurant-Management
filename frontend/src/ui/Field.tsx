@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useId, useState } from 'react';
 import type { TextInputProps } from 'react-native';
 import { Platform, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useTheme } from '../contexts/ThemeContext';
@@ -6,6 +6,8 @@ import { radii, spacing, typography } from '../theme';
 import { fieldState } from './tokens';
 
 export interface FieldProps extends TextInputProps {
+  'aria-invalid'?: boolean;
+  'aria-describedby'?: string;
   label: string;
   description?: string;
   error?: string;
@@ -29,6 +31,7 @@ export const Field: React.FC<FieldProps> = ({
   const [focused, setFocused] = useState(false);
   const isDisabled = inputProps.editable === false;
   const helperText = error || description;
+  const helperId = useId();
   const inputColors = isDisabled
     ? {
       backgroundColor: theme[fieldState.disabled.background],
@@ -52,6 +55,8 @@ export const Field: React.FC<FieldProps> = ({
         testID={testID}
         accessibilityLabel={accessibilityLabel || label}
         accessibilityState={{ disabled: isDisabled }}
+        {...(Platform.OS === 'web' ? { 'aria-invalid': error ? true : inputProps['aria-invalid'],
+          'aria-describedby': [inputProps['aria-describedby'], helperText ? helperId : undefined].filter(Boolean).join(' ') || undefined } : {})}
         onFocus={(event) => {
           setFocused(true);
           onFocus?.(event);
@@ -73,6 +78,7 @@ export const Field: React.FC<FieldProps> = ({
       />
       {helperText && (
         <Text
+          nativeID={helperId}
           accessibilityLiveRegion={error ? 'assertive' : 'polite'}
           style={[styles.helper, { color: error ? theme.danger : theme.textSecondary }]}
         >

@@ -193,8 +193,7 @@ function calculatePreview(input: OperationalProcurementInputs, now: Date, expect
   return { ...state, status: 'ready', items: items.sort((a, b) => a.ingredientId - b.ingredientId) };
 }
 
-// No verified operational forecast, purchase order ETA feed or supplier lead-time dataset
-// exists in this version. Do not substitute demo data, receipt drafts, or guessed defaults.
+// Safe unavailable-source fallback. The production route reads verified planning-sources instead.
 export function readCurrentProcurementPreview() {
   return buildOperationalProcurementPreview({ forecast: null, incoming: null, leadDaysByIngredient: null, positions: [], recipes: [] });
 }

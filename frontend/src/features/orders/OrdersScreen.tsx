@@ -23,6 +23,8 @@ import { DeliveryPartnersScreen } from './DeliveryPartnersScreen';
 import { OrderFulfillmentEditor } from './OrderFulfillmentEditor';
 import { createOrderInvoicePdfHtml } from '../pos/receiptPdf';
 import { exportHtmlAsPdf } from '../../lib/pdfExport';
+import { CancelPaidOrder } from './CancelPaidOrder';
+import { CancellationDisposition } from './CancellationDisposition';
 
 const orderStatuses: Array<{ value: OrderStatus; label: string }> = [
   { value: 'PENDING', label: 'Chờ xử lý' }, { value: 'PREPARING', label: 'Đang chuẩn bị' },
@@ -70,6 +72,9 @@ export const OrdersScreen: React.FC = () => {
   const [voiding, setVoiding] = useState(false);
   const [showVoidConfirm, setShowVoidConfirm] = useState(false);
   const [voidReason, setVoidReason] = useState('');
+  const [cancellationSuccess,setCancellationSuccess] = useState('');
+  const [voidDisposition, setVoidDisposition] = useState<'RESTOCK' | 'DISCARD'>();
+  const [voidChoices,setVoidChoices] = useState<Record<number,'RESTOCK'|'DISCARD'>>({});
   const [activeSection, setActiveSection] = useState<'invoices' | 'returns' | 'partners'>('invoices');
   const [filter, setFilter] = useState<OrderInvoiceFilter>(initialFilter); const [search, setSearch] = useState(''); const [from, setFrom] = useState(''); const [to, setTo] = useState('');
   const [data, setData] = useState<Awaited<ReturnType<typeof fetchOrderInvoicesApi>> | null>(null); const [detail, setDetail] = useState<OrderInvoiceDetailDto | null>(null);
@@ -146,6 +151,7 @@ export const OrdersScreen: React.FC = () => {
     wantedDetail.current = id;
     setDetail(null); setDetailStale(false); setEditingFulfillment(null);
     setMethod('CASH'); setAccountId(null); setShowVoidConfirm(false); setVoidReason('');
+    setVoidDisposition(undefined); setVoidChoices({});
     return readDetail(id, true);
   }, [readDetail]);
   const { target } = useCashDocumentLinks();
@@ -190,7 +196,7 @@ export const OrdersScreen: React.FC = () => {
     if (voidReason.trim().length < 3) { setDetailError('Lý do hủy đơn phải có ít nhất 3 ký tự.'); return; }
     setVoiding(true); setDetailError(null);
     try {
-      const result = await voidOrder(detail.id, voidReason.trim());
+      const result = await voidOrder(detail.id, voidReason.trim(), detail.status === 'PENDING' ? undefined : voidDisposition, ...(Object.keys(voidChoices).length ? [Object.entries(voidChoices).map(([id,disposition])=>({orderItemId:Number(id),disposition}))] : []));
       if (!result.success || !result.order) { setDetailError(result.error || 'Không thể hủy đơn.'); return; }
       setDetail(current => current?.id === detail.id ? { ...current, status: result.order!.status, paymentStatus: result.order!.paymentStatus, voidReason: result.order!.voidReason ?? voidReason.trim(), reconciliation: undefined } : current);
       if (detail.reconciliation) await refreshTraceAfterSave(detail.id);
@@ -205,6 +211,7 @@ export const OrdersScreen: React.FC = () => {
     {activeSection === 'invoices' && <ScreenHeader title="Hóa đơn" description="Tra cứu đơn hàng, thanh toán và tổng tiền theo bộ lọc" leading={<View style={[styles.headerMark, { backgroundColor: theme.interactiveSecondary }]}><AppIcon icon={ReceiptText} color={theme.primary} /></View>} actions={<View style={styles.headerActions}><Button variant="secondary" label="CSV" icon={Download} loading={exporting === 'csv'} onPress={() => void exportFile('csv')} /><Button variant="secondary" label="XLSX" icon={FileSpreadsheet} loading={exporting === 'xlsx'} onPress={() => void exportFile('xlsx')} /></View>} />}
     <View style={[styles.subNav, { borderBottomColor: theme.borderSubtle }]}><Pressable accessibilityRole="tab" accessibilityState={{ selected: activeSection === 'invoices' }} onPress={() => setActiveSection('invoices')} style={[styles.subNavItem, activeSection === 'invoices' && styles.subNavItemActive, activeSection === 'invoices' && { borderBottomColor: theme.primary }]}><Text style={[styles.subNavText, { color: activeSection === 'invoices' ? theme.primary : theme.textSecondary }]}>Hóa đơn</Text></Pressable><Pressable accessibilityRole="tab" accessibilityState={{ selected: activeSection === 'returns' }} onPress={() => setActiveSection('returns')} style={[styles.subNavItem, activeSection === 'returns' && styles.subNavItemActive, activeSection === 'returns' && { borderBottomColor: theme.primary }]}><Text style={[styles.subNavText, { color: activeSection === 'returns' ? theme.primary : theme.textSecondary }]}>Trả hàng</Text></Pressable><Pressable accessibilityRole="tab" accessibilityState={{ selected: activeSection === 'partners' }} onPress={() => setActiveSection('partners')} style={[styles.subNavItem, activeSection === 'partners' && styles.subNavItemActive, activeSection === 'partners' && { borderBottomColor: theme.primary }]}><Text style={[styles.subNavText, { color: activeSection === 'partners' ? theme.primary : theme.textSecondary }]}>Đối tác giao hàng</Text></Pressable></View>
     {activeSection === 'returns' ? <SalesReturnListScreen /> : activeSection === 'partners' ? <DeliveryPartnersScreen /> : <>
+    {!!cancellationSuccess && <InlineAlert tone="success" message={cancellationSuccess} />}
     {error && <InlineAlert title="Không thể tải dữ liệu" message={error} />}
     <View style={[styles.layout, compact && styles.layoutCompact]}>
       <Surface level="base" style={[styles.filters, compact && styles.filtersCompact, { borderColor: theme.borderSubtle }]}>
@@ -268,9 +275,12 @@ export const OrdersScreen: React.FC = () => {
                 setDetail(current => current?.id === approvedId && wantedDetail.current === approvedId ? { ...current, payLaterAuthorized: true } : current); void load();
               }} />
             </View>}
+            <CancelPaidOrder key={detail.id} order={detail} disabled={detailStale || detailLoading || collecting || voiding}
+              onComplete={result => { closeDetail(); setCancellationSuccess(`Đã dừng phục vụ ${detail.code}, hoàn ${formatInvoiceMoney(result.refundedAmount)}. Phiếu ${result.returnCode}.`); void load(); }} />
             {canVoidUnpaidInvoice(user?.role, detail) && <View style={{ gap: spacing.sm }}>
               {!showVoidConfirm ? <Button testID="invoice-open-void" variant="danger" label="Hủy đơn chưa thanh toán" disabled={detailStale || detailLoading || collecting || voiding} onPress={() => { setDetailError(null); setShowVoidConfirm(true); }} /> : <Surface level="sunken" style={{ gap: spacing.sm, padding: spacing.md }}>
                 <Text style={{ color: theme.textPrimary }}>Xác nhận hủy đơn {detail.code}. Thao tác sẽ lưu lý do và hoàn tác đơn chưa thanh toán.</Text>
+                {detail.status !== 'PENDING' && <CancellationDisposition value={voidDisposition} onChange={value=>{setVoidDisposition(value);setVoidChoices({});}} lines={detail.items.map(item=>({id:item.id,name:item.menuItemName}))} choices={voidChoices} onLineChange={(id,value)=>setVoidChoices(old=>({...old,[id]:value}))} disabled={voiding} />}
                 <TextInput testID="invoice-void-reason" accessibilityLabel="Lý do hủy đơn" value={voidReason} onChangeText={setVoidReason} placeholder="Lý do hủy đơn" placeholderTextColor={theme.textSecondary} style={[styles.dateInput, { color: theme.textPrimary, borderColor: theme.borderSubtle }]} />
                 <View style={styles.detailActions}><Button variant="quiet" label="Giữ đơn" disabled={voiding} onPress={() => { setShowVoidConfirm(false); setVoidReason(''); setDetailError(null); }} /><Button testID="invoice-confirm-void" variant="danger" label="Xác nhận hủy đơn" loading={voiding} disabled={detailStale || detailLoading} onPress={() => void voidUnpaidInvoice()} /></View>
               </Surface>}

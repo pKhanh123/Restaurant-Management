@@ -9,6 +9,8 @@ const actionLabels: Readonly<Record<string, string>> = {
   PRICE_LIST_ITEM_UPDATED: 'Cập nhật giá món', PRICE_LIST_ITEMS_BULK_UPDATED: 'Cập nhật hàng loạt giá món',
   PRICE_LIST_ITEMS_IMPORTED: 'Nhập bảng giá',
   USER_LOCKED: 'Khóa tài khoản', USER_UNLOCKED: 'Mở khóa tài khoản',
+  USER_CREATED: 'Cấp tài khoản', USER_ROLE_CHANGED: 'Đổi quyền tài khoản', USER_PASSWORD_CHANGED: 'Đổi mật khẩu',
+  FORECAST_SOURCES_CONFIRMED: 'Xác nhận nguồn kế hoạch mua',
   ORDER_VOIDED: 'Hủy đơn hàng', ORDER_PAY_LATER_AUTHORIZED: 'Cho phép thanh toán sau', ORDER_FULFILLMENT_CHANGED: 'Đổi hình thức phục vụ',
   ORDER_RETURN_COMPLETED: 'Hoàn tất trả hàng',
   TABLE_CREATED: 'Tạo bàn', TABLE_UPDATED: 'Cập nhật bàn', TABLE_TRANSFERRED: 'Chuyển bàn', TABLES_IMPORTED: 'Nhập danh sách bàn',

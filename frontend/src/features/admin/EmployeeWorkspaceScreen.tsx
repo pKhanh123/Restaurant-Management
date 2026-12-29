@@ -10,8 +10,9 @@ import { EmployeeAttendanceScreen } from './EmployeeAttendanceScreen';
 import { EmployeePayrollScreen } from './EmployeePayrollScreen';
 import { EmployeeCommissionScreen } from './EmployeeCommissionScreen';
 import { EmployeeSettingsScreen } from './EmployeeSettingsScreen';
+import { AccountManagementScreen } from './AccountManagementScreen';
 
-export type EmployeeWorkspaceSection = 'directory' | 'schedule' | 'attendance' | 'payroll' | 'commission' | 'settings';
+export type EmployeeWorkspaceSection = 'directory' | 'schedule' | 'attendance' | 'payroll' | 'commission' | 'settings' | 'accounts';
 
 export const EmployeeWorkspaceScreen: React.FC = () => {
   const { theme } = useTheme();
@@ -84,9 +85,12 @@ export const EmployeeWorkspaceScreen: React.FC = () => {
         <AppIcon icon={Settings} color={section === 'settings' ? theme.primary : theme.textSecondary} size={18} />
         <Text style={[styles.tabText, { color: section === 'settings' ? theme.textPrimary : theme.textSecondary }]}>Thiết lập nhân viên</Text>
       </Pressable>
+    <Pressable testID="employee-workspace-accounts" accessibilityRole="tab" accessibilityState={{ selected: section === 'accounts' }} onPress={() => setSection('accounts')} style={styles.tab}>
+      <Text style={[styles.tabText, { color: theme.textPrimary }]}>Tài khoản đăng nhập</Text>
+    </Pressable>
     </View>
     <View style={styles.content}>
-      {section === 'directory'
+      {section === 'accounts' ? <AccountManagementScreen /> : section === 'directory'
         ? <EmployeeManagementScreen />
         : section === 'schedule'
           ? <EmployeeScheduleScreen />

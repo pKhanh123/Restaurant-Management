@@ -18,6 +18,7 @@ describe('invoice view model', () => {
     expect(canVoidUnpaidInvoice('CASHIER', order)).toBe(false);
     expect(canVoidUnpaidInvoice('ADMIN', { ...order, paymentStatus: 'PAID' })).toBe(false);
     expect(canVoidUnpaidInvoice('ADMIN', { ...order, status: 'COMPLETED' })).toBe(false);
-    expect(canVoidUnpaidInvoice('ADMIN', { ...order, orderType: 'DINE_IN' })).toBe(false);
+    expect(canVoidUnpaidInvoice('ADMIN', { ...order, orderType: 'DINE_IN' })).toBe(true);
+    expect(canVoidUnpaidInvoice('ADMIN', { ...order, orderType: 'DELIVERY' })).toBe(true);
   });
 });

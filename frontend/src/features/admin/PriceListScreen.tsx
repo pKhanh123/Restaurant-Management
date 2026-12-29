@@ -1,9 +1,8 @@
+import { downloadFile } from '../../lib/downloadFile';
 import React, { useMemo, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Modal,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -127,16 +126,8 @@ export const PriceListScreen: React.FC = () => {
       showToast({ type: 'error', title: 'Không thể xuất file', message: result.error || 'Vui lòng thử lại.' });
       return;
     }
-    if (Platform.OS === 'web') {
-      const url = URL.createObjectURL(result.blob);
-      const anchor = document.createElement('a');
-      anchor.href = url;
-      anchor.download = 'bang-gia-chung.csv';
-      anchor.click();
-      URL.revokeObjectURL(url);
-    } else {
-      Alert.alert('Đã tạo file', 'API đã chuẩn bị file bảng giá. Có thể nối thêm native file saver theo môi trường phát hành.');
-    }
+    try { await downloadFile(result.blob, 'bang-gia-chung.csv', 'text/csv'); }
+    catch (error) { showToast({ type: 'error', title: 'Không thể xuất file', message: error instanceof Error ? error.message : 'Vui lòng thử lại.' }); }
   };
 
   if (isLoadingPriceList && !priceListData) {

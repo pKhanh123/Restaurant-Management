@@ -27,6 +27,7 @@ export async function fetchWeeklyForecast(token: string, signal?: AbortSignal): 
 }
 
 export type ProcurementPreview = {
+  provenance?: { model: string; confirmedAt: string; revision: number; historyThrough: string; note: string; performanceValidated: false };
   readOnly: true;
   asOf: string;
   status: 'blocked' | 'ready';
@@ -38,6 +39,24 @@ export type ProcurementPreview = {
     incoming: Array<{ id: string; eta: string | null; outstanding: number; counted: boolean; reason: string }>;
   }>;
 };
+
+export type PlanningSources = {
+  asOf: string; expectedRevision: number; menuItemIds: number[]; calendar: { date: string; open: boolean }[];
+  incoming: { id: string; ingredientId: number; eta: string; expected: number; alreadyReceived: number;
+    state: 'in-transit' | 'draft' | 'unconfirmed' | 'received' | 'cancelled' }[];
+  leadDaysByIngredient: Record<number, number>; confirmationNote: string; confirmed: true;
+};
+export type PlanningSourceData = { today: string; dates: string[]; snapshot: PlanningSources | null; revision: number; confirmedAt: string | null;
+  menus: { id:number; name:string }[]; ingredients:{ id:number; name:string; unit:string }[] };
+export async function planningSourcesRequest(token: string, input?: PlanningSources): Promise<PlanningSourceData | { revision: number }> {
+  const response = await fetch(`${getApiBaseUrl()}/api/forecasting/planning-sources`, {
+    method: input ? 'PUT' : 'GET', headers:{ Authorization:`Bearer ${token}`, 'Content-Type':'application/json' },
+    ...(input ? { body:JSON.stringify(input) } : {})
+  });
+  const payload = await response.json();
+  if (!response.ok) throw new Error(payload.error?.message || 'Không thể xác nhận nguồn lập kế hoạch.');
+  return payload.data as PlanningSourceData | { revision:number };
+}
 
 export async function fetchProcurementPreview(token: string, signal?: AbortSignal): Promise<ProcurementPreview> {
   const response = await fetch(`${getApiBaseUrl()}/api/forecasting/procurement-preview`, {

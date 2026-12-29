@@ -978,4 +978,33 @@ const options: swaggerJSDoc.Options = {
   apis: []
 };
 
+const secured = [{ bearerAuth: [] }];
+const accountResponses = { 200: { description:'Thành công; không trả passwordHash. Đổi quyền/mật khẩu thu hồi phiên cũ.' },
+  400: { description:'Dữ liệu không hợp lệ' },401:{ description:'Cần đăng nhập / mật khẩu hiện tại không đúng' },403:{ description:'Không đủ quyền' },409:{ description:'Xung đột dữ liệu' } };
+Object.assign(options.definition!.paths, {
+  '/api/auth/accounts': {
+    get:{ tags:['Authentication'],summary:'Admin: danh sách tài khoản (25/trang)',security:secured,
+      parameters:[{in:'query',name:'page',schema:{type:'integer',minimum:1}},{in:'query',name:'search',schema:{type:'string',maxLength:120}}],responses:accountResponses },
+    post:{ tags:['Authentication'],summary:'Admin: cấp tài khoản',security:secured,
+      requestBody:{required:true,content:{'application/json':{schema:{type:'object',required:['username','name','role','password'],
+        properties:{username:{type:'string',minLength:3,maxLength:60},name:{type:'string',maxLength:100},
+          role:{type:'string',enum:['ADMIN','CASHIER','KITCHEN']},password:{type:'string',format:'password',minLength:12,maxLength:72,description:'Tối đa 72 byte UTF-8'}}}}}},
+      responses:{...accountResponses,201:{description:'Đã cấp tài khoản'}} }
+  },
+  '/api/auth/accounts/{id}': { patch:{tags:['Authentication'],summary:'Admin: đổi vai trò hoặc đặt lại mật khẩu',security:secured,
+    parameters:[{in:'path',name:'id',required:true,schema:{type:'integer',minimum:1}}],
+    requestBody:{required:true,content:{'application/json':{schema:{type:'object',properties:{role:{type:'string',enum:['ADMIN','CASHIER','KITCHEN']},
+      password:{type:'string',format:'password',minLength:12,maxLength:72},currentPassword:{type:'string',format:'password',description:'Bắt buộc nếu tự đổi mật khẩu'}}}}}},responses:accountResponses } },
+  '/api/auth/password': { post:{tags:['Authentication'],summary:'Nhân viên: tự đổi mật khẩu, sau đó đăng nhập lại',security:secured,
+    requestBody:{required:true,content:{'application/json':{schema:{type:'object',required:['currentPassword','password'],properties:{
+      currentPassword:{type:'string',format:'password'},password:{type:'string',format:'password',minLength:12,maxLength:72}}}}}},responses:accountResponses } },
+  '/api/forecasting/planning-sources': {
+    get:{tags:['Forecasting'],summary:'Admin: đọc lịch, danh mục và snapshot nguồn được xác nhận',security:secured,responses:accountResponses},
+    put:{tags:['Forecasting'],summary:'Admin: xác nhận lịch 28+7 ngày, món, lead time và hàng đang về',security:secured,
+      description:'Payload gồm asOf, expectedRevision, menuItemIds, calendar[35], incoming, leadDaysByIngredient, confirmationNote và confirmed=true. Không ghi tồn hoặc phiếu nhập.',
+      responses:accountResponses}
+  },
+  '/api/forecasting/procurement-preview': { get:{tags:['Forecasting'],summary:'Admin: kế hoạch mua chỉ đọc, baseline 4 tuần từ nguồn đã đối soát',security:secured,responses:accountResponses} }
+});
+
 export const swaggerSpec = swaggerJSDoc(options);

@@ -119,10 +119,13 @@ describe('atomic order cancellation history', () => {
     await OrdersService.authorizeReservationOrderPayLater(f.order.id, { reason: 'Fixture approved pay after service' }, actorId, 'Cancellation Admin');
     await OrdersService.updateOrderStatus(f.order.id, 'PREPARING');
     if (status === 'READY') await OrdersService.updateOrderStatus(f.order.id, 'READY');
-    await OrdersService.voidOrder(f.order.id, { reason: 'Kitchen cancellation' }, actorId);
+    await expect(OrdersService.voidOrder(f.order.id, { reason: 'Kitchen cancellation' }, actorId)).rejects.toMatchObject({ statusCode: 400 });
+    await OrdersService.voidOrder(f.order.id, { reason: 'Kitchen cancellation', inventoryDisposition: 'DISCARD' }, actorId);
     const rows = await prismaTest.orderItemCancellation.findMany({ where: { orderId: f.order.id } });
     expect(rows).toHaveLength(2);
     expect(rows.every(row => row.orderStatusSnapshot === status && row.preparationStateSnapshot === status)).toBe(true);
+    expect(rows.every(row => row.inventoryEffect === 'WASTE_RECORDED' && row.inventoryWasteId !== null)).toBe(true);
+    expect((await prismaTest.menuItem.findUniqueOrThrow({ where: { id: f.tracked.id } })).stockQuantity).toBe(8);
   });
 
   it('rolls back order, table, stock, partial cancellation rows and audit with no notifications on persistence failure', async () => {

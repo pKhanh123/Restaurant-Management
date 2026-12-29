@@ -1,3 +1,4 @@
+vi.mock('../../api/salesReturns',()=>({createSalesReturnApi:vi.fn()}));
 import React from 'react';
 import { act, create } from 'react-test-renderer';
 import { beforeEach, expect, it, vi } from 'vitest';
@@ -54,7 +55,7 @@ it('lets Admin void an unpaid takeaway with a reason and never collects payment'
   expect(JSON.stringify(screen.toJSON())).toContain('Lý do hủy đơn phải có ít nhất 3 ký tự');
   await act(async () => screen.root.findByProps({ testID: 'invoice-void-reason' }).props.onChangeText('TEST - KHONG PHUC VU'));
   await act(async () => { screen.root.findByProps({ testID: 'invoice-confirm-void' }).props.onPress(); await Promise.resolve(); });
-  expect(voidOrder).toHaveBeenCalledWith(9, 'TEST - KHONG PHUC VU');
+  expect(voidOrder).toHaveBeenCalledWith(9, 'TEST - KHONG PHUC VU', undefined);
   expect(payOrder).not.toHaveBeenCalled();
   await act(async () => screen.unmount());
 });

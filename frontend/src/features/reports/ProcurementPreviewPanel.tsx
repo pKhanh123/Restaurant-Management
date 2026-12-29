@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { PlanningSourcesEditor } from './PlanningSourcesEditor';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { fetchProcurementPreview, type ProcurementPreview } from '../../api/forecasting';
 import { useAuth } from '../../contexts/AuthContext';
@@ -24,6 +25,7 @@ export function ProcurementPreviewPanel() {
   const [plan, setPlan] = useState<ProcurementPreview | null>(null);
   const [error, setError] = useState('');
   const [revision, setRevision] = useState(0);
+  const [editingSources, setEditingSources] = useState(false);
 
   useEffect(() => {
     if (!token || user?.role !== 'ADMIN') return;
@@ -42,6 +44,9 @@ export function ProcurementPreviewPanel() {
   return <View testID="procurement-preview" style={[styles.card, { borderColor: theme.borderSubtle, backgroundColor: theme.surfaceBase }]}>
     <Text accessibilityRole="header" style={[styles.title, { color: theme.textPrimary }]}>Kế hoạch mua 7 ngày · Chỉ xem trước</Text>
     <Text style={{ color: theme.textSecondary }}>Không tạo đơn mua, phiếu nhập hoặc thay đổi tồn kho. Chỉ chuyển sang quy trình mua thủ công sau khi Admin xác minh dữ liệu và duyệt.</Text>
+    <Button label={editingSources ? 'Đóng nguồn lập kế hoạch' : 'Xác nhận nguồn lập kế hoạch'} variant="secondary" onPress={()=>setEditingSources(value=>!value)} />
+    {editingSources&&<PlanningSourcesEditor token={token} onSaved={()=>{setEditingSources(false);setRevision(value=>value+1);}}/>}
+    {plan?.provenance&&<Text>Mô hình {plan.provenance.model} · dữ liệu tới {plan.provenance.historyThrough}. Chưa đánh giá độ chính xác trên doanh số thật.</Text>}
     {error ? <>
       <InlineAlert title="Không tải được kế hoạch mua" message={error} />
       <Button variant="secondary" label="Tải lại kế hoạch" onPress={() => setRevision(n => n + 1)} />

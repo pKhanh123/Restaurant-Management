@@ -4,7 +4,7 @@
 Triển khai luồng quản trị dự báo số phần từng món cho 7 ngày tới, quy đổi sang nhu cầu nguyên liệu và gợi ý nhập hàng có giải thích, kèm đánh giá ngoài mẫu có thể tái lập.
 
 ## Next Step
-Hoàn thiện trích xuất đơn hợp lệ và điều kiện ngày mở bán của Crispy Bite để nối API/UI; đánh giá trên dữ liệu bán thật khi có nguồn. Demo Docker đã chạy đơn SYN- → ML → gợi ý nhập, chưa kích hoạt ML trong ứng dụng.
+API/UI demo và kết nối kế hoạch mua từ nguồn Admin xác nhận đã có; xem plan khắc phục 29/12. Tiếp tục đánh giá bằng doanh số thật khi có nguồn, không tự kích hoạt ML từ synthetic. Demo Docker đã chạy đơn SYN- → ML → gợi ý nhập, chưa kích hoạt ML trong ứng dụng.
 
 ## Current Phase
 Phase 3: Pipeline dữ liệu và baseline (đánh giá phương pháp trên dữ liệu ngoài); mục kiểm kê dữ liệu bán thật ở Phase 1 vẫn chờ nguồn hợp lệ
@@ -62,9 +62,9 @@ Phase 3: Pipeline dữ liệu và baseline (đánh giá phương pháp trên d�
 - **Status:** pending
 
 ### Phase 6: API và giao diện quản trị
-- [ ] Thêm API admin đọc dự báo, độ tin cậy, nguồn mô hình và lý do gợi ý; kiểm tra phân quyền.
-- [ ] Thêm mục dự báo trong khu báo cáo React Native, hiển thị 7 ngày, món, nguyên liệu và trạng thái dữ liệu.
-- [ ] Hiển thị rõ fallback baseline, độ bất định và thời điểm tính dự báo.
+- [x] API Admin demo và kế hoạch mua operational baseline có nguồn/mốc dữ liệu; kiểm tra phân quyền. Hiệu năng mô hình trên dữ liệu vận hành vẫn chưa xác minh.
+- [x] Có màn Dự báo và panel kế hoạch mua 7 ngày, món/nguyên liệu và trạng thái thiếu dữ liệu.
+- [x] Hiển thị mã baseline, thời điểm/mốc dữ liệu và nguồn; không tuyên bố khoảng tin cậy chưa được kiểm chứng.
 - [ ] Kiểm thử API, giao diện và dữ liệu rỗng/lỗi mà không làm gián đoạn POS/KDS.
 - **Status:** pending
 

@@ -25,5 +25,5 @@ export function getInvoiceCustomerLabel(item: Pick<OrderInvoiceListItemDto, 'cus
 }
 
 export function canVoidUnpaidInvoice(role: string | undefined, order: Pick<OrderInvoiceListItemDto, 'orderType' | 'status' | 'paymentStatus'>): boolean {
-  return role === 'ADMIN' && order.orderType === 'TAKE_AWAY' && order.paymentStatus === 'UNPAID' && order.status !== 'CANCELLED' && order.status !== 'COMPLETED';
+  return role === 'ADMIN' && order.paymentStatus === 'UNPAID' && order.status !== 'CANCELLED' && order.status !== 'COMPLETED';
 }

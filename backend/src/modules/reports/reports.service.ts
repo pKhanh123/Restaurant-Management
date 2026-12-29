@@ -17,20 +17,20 @@ export class ReportsService {
         where: {
           OR: [
             { createdAt: dateRange },
-            { paymentStatus: 'PAID', status: { not: 'CANCELLED' }, paidAt: dateRange }
+            { paymentStatus: 'PAID', paidAt: dateRange }
           ]
         },
-        include: { items: { include: { menuItem: true } } }
+        include: { items: { include: { menuItem: true } }, returns: { where:{status:'COMPLETED'},select:{id:true} } }
       }),
       inventoryTx: await tx.inventoryTransaction.findMany({
-        where: { createdAt: dateRange, type: { in: ['AUTO_DEDUCT', 'KITCHEN_WASTE'] } }
+        where: { createdAt: dateRange, type: { in: ['AUTO_DEDUCT', 'KITCHEN_WASTE', 'VOID_RESTORE'] } }
       }),
       cashDrawer: await CashflowReportAdapter.readDailyCash(tx, window)
     }), { isolationLevel: 'RepeatableRead', timeout: 30_000 });
 
     // Keep operational counts in the created-day cohort, independently of invoice payment.
     const createdOrders = orders.filter((o) => isWithinBusinessWindow(o.createdAt, window));
-    const paidOrders = orders.filter((o) => o.paymentStatus === 'PAID' && o.status !== 'CANCELLED'
+    const paidOrders = orders.filter((o) => o.paymentStatus === 'PAID' && (o.status !== 'CANCELLED' || Boolean(o.returns?.length))
       && o.paidAt !== null && isWithinBusinessWindow(o.paidAt, window));
     const totalOrders = createdOrders.length;
     const completedOrdersList = createdOrders.filter((o) => o.status === 'COMPLETED');
@@ -115,6 +115,8 @@ export class ReportsService {
     for (const tx of inventoryTx) {
       if (tx.type === 'KITCHEN_WASTE') {
         kitchenWasteCost += Math.abs(tx.costAmount);
+      } else if (tx.type === 'VOID_RESTORE') {
+        salesCogs -= Math.abs(tx.costAmount);
       } else {
         salesCogs += Math.abs(tx.costAmount);
       }

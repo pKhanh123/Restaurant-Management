@@ -92,6 +92,7 @@ function aggregateDailyDemand(
 export async function loadDailyDemandPanel(
   verifiedDates: string[], menuItemIds: number[], asOf: Date,
   client: Pick<PrismaClient, 'order'> = prisma,
+  excludeSynthetic = false,
 ): Promise<DailyDemand[]> {
   const panel = validatePanelInput(verifiedDates, menuItemIds, asOf);
   const { from } = resolveBusinessWindow(panel.days[0]);
@@ -99,7 +100,8 @@ export async function loadDailyDemandPanel(
   // ORDER_VOID audit rows describe whole-order voids excluded by status; do not subtract them again.
   // Validated sale lines use persisted quantity, with completed returns as the separate adjustment.
   const sales = await client.order.findMany({
-    where: { status: 'COMPLETED', completedAt: { gte: from, lt: to, lte: asOf } },
+    where: { status: 'COMPLETED', completedAt: { gte: from, lt: to, lte: asOf },
+      ...(excludeSynthetic ? { NOT: { code: { startsWith:'SYN-' } } } : {}) },
     select: {
       completedAt: true,
       items: { where: { menuItemId: { in: menuItemIds } }, select: {

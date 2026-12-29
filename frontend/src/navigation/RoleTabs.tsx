@@ -40,6 +40,7 @@ import { ReservationManagementScreen } from '../features/admin/ReservationManage
 import { EmployeeWorkspaceScreen } from '../features/admin/EmployeeWorkspaceScreen';
 import { CashbookScreen } from '../features/cashbook/CashbookScreen';
 import { CashierWorkspaceScreen } from '../features/cashbook/CashierWorkspaceScreen';
+import { ChangePassword } from '../features/auth/ChangePassword';
 
 type TabKey = 'pos' | 'cashier' | 'tables' | 'kds' | 'reports' | 'menu' | 'pricing' | 'inventory' | 'orders' | 'vouchers' | 'audit' | 'customers' | 'reservations' | 'employees' | 'cashbook';
 
@@ -192,6 +193,7 @@ export const RoleTabs: React.FC = () => {
         {inlineCashierTabs && <NavigationItems tabs={tabs} activeTab={selected.key} onSelect={selectTab} command />}
         {!isMobile && inlineCashierTabs && <Text style={[styles.roleText, { color: operationBar.muted }]}>{roleLabel}</Text>}
         <View style={styles.actions}>
+          <ChangePassword />
           {hasSeparateNavigation && (
             <Pressable
               testID="workspace-navigation-toggle"

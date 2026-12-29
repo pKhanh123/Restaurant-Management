@@ -60,6 +60,10 @@ export interface ExcelPreviewResult {
   errorRows: ExcelErrorRow[];
 }
 
+export type OrderInventoryChange = { totalOrderCogs:number; ingredientIds:number[]; lowStockAlerts:Array<{
+  id:number;sku:string;name:string;unit:string;currentStock:number;minThreshold:number;isDepleted:boolean
+}> };
+
 export class InventoryService {
   /**
    * Lay danh sach nguyen vat lieu kem bo loc va trang thai canh bao
@@ -672,14 +676,23 @@ export class InventoryService {
   /**
    * Tu dong tru kho khi don hang thanh toan thanh cong (Atomic Order Payment Integration)
    */
+  static emitOrderStockAlerts(alerts:OrderInventoryChange['lowStockAlerts']) {
+    for(const alert of alerts) emitToRoom('restaurant:kds','inventory:lowStockAlert',alert);
+  }
+
   static async deductInventoryForOrder(
     tx: Prisma.TransactionClient,
     orderId: number,
-    orderItems: Array<{ menuItemId: number; quantity: number }>,
+    orderItems: Array<{ id?: number; menuItemId: number; quantity: number }>,
     publicOrder = false
-  ): Promise<{ totalOrderCogs: number; ingredientIds: number[] }> {
+  ): Promise<OrderInventoryChange> {
+    // Every caller holds the order lock; payment after kitchen admission must not debit twice.
+    const order = await tx.order.findUnique({ where: { id: orderId }, select: { ingredientsDeductedAt: true } });
+    if (!order) throw ApiError.notFound('Không tìm thấy đơn hàng để xuất nguyên liệu.');
+    if (order.ingredientsDeductedAt) return { totalOrderCogs: 0, ingredientIds: [], lowStockAlerts: [] };
     const plan = await checkOrderIngredientStock(tx, orderItems, { forDeduction: true, publicOrder });
     let totalOrderCogs = 0;
+    const lowStockAlerts:OrderInventoryChange['lowStockAlerts'] = [];
 
     for (const ingredientId of plan.ingredientIds) {
       const updatedIng = await tx.ingredient.update({
@@ -687,7 +700,7 @@ export class InventoryService {
         data: { currentStock: plan.remaining.get(ingredientId)! }
       });
       if (updatedIng.minThreshold > 0 && updatedIng.currentStock <= updatedIng.minThreshold) {
-        emitToRoom('restaurant:kds', 'inventory:lowStockAlert', {
+        lowStockAlerts.push({
           id: updatedIng.id, sku: updatedIng.sku, name: updatedIng.name, unit: updatedIng.unit,
           currentStock: updatedIng.currentStock, minThreshold: updatedIng.minThreshold,
           isDepleted: updatedIng.currentStock <= 0
@@ -700,13 +713,14 @@ export class InventoryService {
       totalOrderCogs += itemCogs;
       await tx.inventoryTransaction.create({
         data: {
-          ingredientId: use.ingredientId, type: 'AUTO_DEDUCT', quantity: -use.quantity,
+          ingredientId: use.ingredientId, orderItemId: use.orderItemId, type: 'AUTO_DEDUCT', quantity: -use.quantity,
           costAmount: itemCogs, orderId, note: `Tự động trừ kho cho Đơn #${orderId}`
         }
       });
     }
 
-    return { totalOrderCogs, ingredientIds: plan.ingredientIds };
+    await tx.order.update({ where: { id: orderId }, data: { ingredientsDeductedAt: new Date() } });
+    return { totalOrderCogs, ingredientIds: plan.ingredientIds, lowStockAlerts };
   }
 
   /**

@@ -1,3 +1,5 @@
+vi.mock('../../lib/downloadFile', () => ({ downloadFile: vi.fn() }));
+import { downloadFile } from '../../lib/downloadFile';
 import React from 'react';
 import { act, create } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -28,7 +30,15 @@ const snapshot: EndOfDayReportResponse = {
   summary: { completedInvoiceCount: 1, grossInvoiceValue: 0, salesReturnValue: 0, netInvoiceValue: 0, goodsAmount: 0, discountAmount: 0, vatAmount: 0, deliveryFee: 0, invariantCounters: { totalRows: 51, legacyPaymentMethodFallbackRows: 1 } }
 };
 const flatten = (s: any): any => Object.assign({}, ...([s].flat(Infinity).filter(Boolean)));
-beforeEach(() => { vi.mocked(fetchEndOfDayReportApi).mockResolvedValue(snapshot); });
+beforeEach(() => {
+  vi.mocked(fetchEndOfDayReportApi).mockResolvedValue(snapshot);
+  vi.mocked(downloadEndOfDayReportApi).mockResolvedValue(new Blob(['xlsx']));
+  vi.mocked(downloadFile).mockImplementation(async (...args) => {
+    if (Platform.OS !== 'web') return;
+    const actual = await vi.importActual<typeof import('../../lib/downloadFile')>('../../lib/downloadFile');
+    return actual.downloadFile(...args);
+  });
+});
 afterEach(() => { vi.resetAllMocks(); vi.unstubAllGlobals(); Platform.OS = 'web'; });
 describe('end-of-day report interface', () => {
   it.each([
@@ -215,14 +225,16 @@ describe('report refresh, export and print', () => {
     expect(click).toHaveBeenCalledOnce(); expect(anchor.download).toContain('2026-10-03'); expect(revoke).toHaveBeenCalledWith('blob:report');
     await act(async () => screen.unmount());
   });
-  it('shows 413 narrowing guidance and the existing non-Web download limitation', async () => {
+  it('shows 413 narrowing guidance and routes native downloads to the platform file helper', async () => {
     vi.mocked(downloadEndOfDayReportApi).mockRejectedValueOnce(new EndOfDayReportApiError('Too large', 'REPORT_EXPORT_TOO_LARGE', 413, { estimatedRows: 50001 }));
     vi.stubGlobal('window', {}); vi.stubGlobal('document', {}); let screen: any;
     await act(async () => { screen = create(<EndOfDayReportScreen snapshot={snapshot} />); });
     await act(async () => { await screen.root.findByProps({ testID: 'report-export' }).props.onPress(); });
     expect(JSON.stringify(screen.toJSON())).toContain('thu hẹp'); expect(JSON.stringify(screen.toJSON())).toContain('50001');
     Platform.OS = 'android'; await act(async () => { await screen.root.findByProps({ testID: 'report-export' }).props.onPress(); });
-    expect(JSON.stringify(screen.toJSON())).toContain('hỗ trợ trên giao diện Web'); expect(downloadEndOfDayReportApi).toHaveBeenCalledOnce();
+    expect(downloadEndOfDayReportApi).toHaveBeenCalledTimes(2);
+    expect(downloadFile).toHaveBeenCalledWith(expect.any(Blob), expect.stringContaining('.xlsx'), expect.stringContaining('spreadsheetml'));
+    Platform.OS = 'web';
     await act(async () => screen.unmount());
   });
   it('prints the current report sheet and its metadata without filters or unloaded rows', async () => {

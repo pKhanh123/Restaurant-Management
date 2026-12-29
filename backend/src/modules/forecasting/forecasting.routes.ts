@@ -4,7 +4,7 @@ import { authorize } from '../../middlewares/authorize';
 import { readWeeklyDemoForecast } from './weekly-forecast';
 import { readSyntheticComparison } from './synthetic-comparison';
 import { readSyntheticWorkflow } from './synthetic-workflow';
-import { readCurrentProcurementPreview } from './operational-procurement';
+import { planningSourcesSchema, readOperationalPlan, readPlanningSources, savePlanningSources } from './planning-sources';
 
 export const forecastingRouter = Router();
 
@@ -17,9 +17,16 @@ forecastingRouter.get('/weekly', authenticate, authorize('ADMIN'), async (_req, 
   }
 });
 
-forecastingRouter.get('/procurement-preview', authenticate, authorize('ADMIN'), (_req, res) => {
+forecastingRouter.get('/procurement-preview', authenticate, authorize('ADMIN'), async (_req, res, next) => {
   res.setHeader('Cache-Control', 'no-store');
-  res.json({ data: readCurrentProcurementPreview() });
+  try { res.json({ data: await readOperationalPlan() }); } catch (error) { next(error); }
+});
+
+forecastingRouter.get('/planning-sources', authenticate, authorize('ADMIN'), async (_req,res,next) => {
+  try { res.setHeader('Cache-Control','no-store'); res.json({ data:await readPlanningSources() }); } catch(error) { next(error); }
+});
+forecastingRouter.put('/planning-sources', authenticate, authorize('ADMIN'), async (req,res,next) => {
+  try { res.json({ data:await savePlanningSources(planningSourcesSchema.parse(req.body),req.user!) }); } catch(error) { next(error); }
 });
 
 // Fixed synthetic replay only. Never use this as a procurement or operational forecast.

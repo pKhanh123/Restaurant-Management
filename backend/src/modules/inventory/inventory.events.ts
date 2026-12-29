@@ -7,6 +7,7 @@ export type InventoryChangedReason =
   | 'PURCHASE_RECEIPT_POSTED'
   | 'PURCHASE_RETURN_CHANGED'
   | 'ORDER_PAID'
+  | 'ORDER_PREPARING'
   | 'ORDER_VOIDED'
   | 'MANUAL_ADJUST'
   | 'KITCHEN_WASTE'

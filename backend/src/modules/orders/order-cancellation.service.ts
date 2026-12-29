@@ -19,6 +19,8 @@ type VoidCancellationContext = {
   cancelledByUserId: number | null;
   restoredMenuItemIds: number[];
   restoredFinishedStockByLine?: ReadonlyMap<number, number | null>;
+  inventoryWasteId?: number;
+  wastedOrderItemIds?: number[];
 };
 
 /** Append-only facts: retrying an ORDER_VOID source never changes its original snapshot. */
@@ -50,11 +52,11 @@ export async function recordOrderVoidCancellations(
         cancelledByUserId: context.cancelledByUserId,
         orderStatusSnapshot: order.status,
         preparationStateSnapshot: preparationState,
-        inventoryEffect: (context.restoredFinishedStockByLine
+        inventoryEffect: context.inventoryWasteId && (!context.wastedOrderItemIds || context.wastedOrderItemIds.includes(item.id)) ? 'WASTE_RECORDED' : (context.restoredFinishedStockByLine
           ? (context.restoredFinishedStockByLine.get(item.id) ?? 0) > 0
           : restored.has(item.menuItemId)) ? 'RESTORED' : 'NONE',
         finishedStockRestoredQuantity: context.restoredFinishedStockByLine?.get(item.id) ?? null,
-        inventoryWasteId: null,
+        inventoryWasteId: !context.wastedOrderItemIds || context.wastedOrderItemIds.includes(item.id) ? context.inventoryWasteId ?? null : null,
         source: 'ORDER_VOID',
         sourceKey
       } });

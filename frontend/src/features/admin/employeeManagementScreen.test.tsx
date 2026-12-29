@@ -1,3 +1,4 @@
+vi.mock('./AccountManagementScreen',()=>({AccountManagementScreen:()=>null}));
 import React from 'react';
 import { act, create } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';

@@ -8,6 +8,7 @@ const manualReasons = [
 type ManualReason = typeof manualReasons[number];
 
 export type InventoryReversalDecision =
+  | { status: 'CANCELLATION_SETTLED'; disposition: 'RESTOCK' | 'DISCARD' | 'MIXED'; inventoryWasteId: number | null }
   | { status: 'APPLIED'; sourceTransactionIds: number[] }
   | { status: 'MANUAL_REVIEW'; reason: ManualReason };
 
@@ -16,6 +17,10 @@ export const manualInventoryReview = (reason: ManualReason): InventoryReversalDe
 
 export function readInventoryDecision(value: unknown): InventoryReversalDecision {
   const decision = value as Partial<InventoryReversalDecision> | null | undefined;
+  if (decision?.status === 'CANCELLATION_SETTLED' && ['RESTOCK','DISCARD','MIXED'].includes(decision.disposition ?? '') &&
+    (decision.inventoryWasteId === null || Number.isSafeInteger(decision.inventoryWasteId))) {
+    return decision as InventoryReversalDecision;
+  }
   if (decision?.status === 'APPLIED' && Array.isArray(decision.sourceTransactionIds) &&
     decision.sourceTransactionIds.length && decision.sourceTransactionIds.every(id => Number.isSafeInteger(id) && id > 0)) {
     return { status: 'APPLIED', sourceTransactionIds: decision.sourceTransactionIds };

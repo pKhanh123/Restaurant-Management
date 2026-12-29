@@ -12,7 +12,7 @@ import {
 } from './orders.schemas';
 import { OrderStatus, PaymentMethod, PriceListScopeType, type Prisma, type TableStatus } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
-import { InventoryService } from '../inventory/inventory.service';
+import { InventoryService, type OrderInventoryChange } from '../inventory/inventory.service';
 import { checkOrderIngredientStock } from '../inventory/order-ingredient-stock';
 import type { OrderPricingSnapshot } from './order-pricing-snapshot';
 import { VouchersService } from '../vouchers/vouchers.service';
@@ -31,6 +31,7 @@ import { depositBalance } from '../reservations/reservation-deposit-balance';
 import type { StaffPaymentQuote } from './orders.schemas';
 import { isKitchenReady, kitchenVisibleOrders, syncOrderTable } from './order-workflow';
 import { recordOrderVoidCancellations } from './order-cancellation.service';
+import { settleCancellationInventory } from './cancellation-inventory';
 import { addFinishedStock, finishedUnitsToReturn, type FinishedStockLine } from './order-finished-stock';
 
 function canonicalize(value: unknown): unknown {
@@ -676,8 +677,9 @@ export class OrdersService {
     return stockChanges;
   }
 
-  private static emitPrepaidOrder(order: any, stockChanges: MenuStockChange[], ingredientIds: number[] = []) {
+  private static emitPrepaidOrder(order: any, stockChanges: MenuStockChange[], ingredientIds: number[] = [], lowStockAlerts:OrderInventoryChange['lowStockAlerts'] = []) {
     emitMenuStockChanged(stockChanges);
+    InventoryService.emitOrderStockAlerts(lowStockAlerts);
     emitInventoryChanged({
       sourceType: 'INGREDIENT',
       sourceIds: ingredientIds,
@@ -764,7 +766,7 @@ export class OrdersService {
       return { order, amountDue: 0, changed: true, settled: { stockChanges, inventoryChange, commissionChanged: commission.changed } };
     });
     if (result.settled) {
-      this.emitPrepaidOrder(result.order, result.settled.stockChanges, result.settled.inventoryChange.ingredientIds);
+      this.emitPrepaidOrder(result.order, result.settled.stockChanges, result.settled.inventoryChange.ingredientIds, result.settled.inventoryChange.lowStockAlerts);
       if (result.settled.commissionChanged) emitToAll('employee-commission:changed', { revision: Date.now(), branchId: 1, reason: 'PAYMENT_RECOGNIZED', affectedPlanIds: [], affectedEmployeeIds: [], affectedOrderItemIds: result.order.items.map((item: { id: number }) => item.id), updatedAt: new Date().toISOString() });
     }
     if (result.changed) {
@@ -835,7 +837,7 @@ export class OrdersService {
         const commission = await EmployeeCommissionRecognitionService.recognizePaidOrder(tx, order.id, now, { id: actorId, name: actorName });
         return { order, stockChanges, inventoryChange, voucher, commissionChanged: commission.changed };
       });
-      this.emitPrepaidOrder(result.order, result.stockChanges, result.inventoryChange.ingredientIds);
+      this.emitPrepaidOrder(result.order, result.stockChanges, result.inventoryChange.ingredientIds, result.inventoryChange.lowStockAlerts);
       emitToAll('reservations:changed', { ids: [result.order.reservationId], updatedAt: new Date().toISOString() });
       if (result.voucher) emitToAll('cashbook:changed', cashbookChangedEvent(result.voucher));
       if (result.commissionChanged) emitToAll('employee-commission:changed', { revision: Date.now(), branchId: 1, reason: 'PAYMENT_RECOGNIZED', affectedPlanIds: [], affectedEmployeeIds: [], affectedOrderItemIds: result.order.items.map((item: { id: number }) => item.id), updatedAt: new Date().toISOString() });
@@ -1047,6 +1049,7 @@ export class OrdersService {
       reason: 'ORDER_PAID',
       updatedAt: new Date().toISOString()
     });
+    InventoryService.emitOrderStockAlerts(inventoryChange.lowStockAlerts);
     if (voucher) emitToAll('cashbook:changed', cashbookChangedEvent(voucher));
 
     // Phat su kien WebSocket realtime
@@ -1125,7 +1128,7 @@ export class OrdersService {
   static async updateOrderStatus(orderId: number, nextStatus: 'PREPARING' | 'READY' | 'COMPLETED', userId?: number) {
     const initial = await prisma.order.findUnique({ where: { id: orderId }, select: { tableId: true } });
     if (!initial) throw ApiError.notFound('Không tìm thấy đơn hàng');
-    const { updatedOrder, tableState } = await prisma.$transaction(async tx => {
+    const { updatedOrder, tableState, ingredientIds, lowStockAlerts } = await prisma.$transaction(async tx => {
       if (initial.tableId) await tx.$queryRaw`SELECT id FROM DiningTable WHERE id = ${initial.tableId} FOR UPDATE`;
       await tx.$queryRaw`SELECT id FROM \`Order\` WHERE id = ${orderId} FOR UPDATE`;
       const order = await tx.order.findUnique({
@@ -1174,6 +1177,9 @@ export class OrdersService {
         }
       }
 
+      const inventory = nextStatus === 'PREPARING'
+        ? await InventoryService.deductInventoryForOrder(tx, order.id, order.items)
+        : { ingredientIds: [] as number[], lowStockAlerts: [] };
       await claimInitialOrderReceiver(tx, orderId, userId);
       const updatedOrder = await tx.order.update({
         where: { id: orderId },
@@ -1184,9 +1190,12 @@ export class OrdersService {
         }
       });
       const tableState = nextStatus === 'COMPLETED' && order.tableId ? await syncOrderTable(tx, order.tableId) : null;
-      return { updatedOrder, tableState };
+      return { updatedOrder, tableState, ingredientIds: inventory.ingredientIds, lowStockAlerts:inventory.lowStockAlerts };
     });
 
+    InventoryService.emitOrderStockAlerts(lowStockAlerts);
+    if (ingredientIds.length) emitInventoryChanged({ sourceType: 'INGREDIENT', sourceIds: ingredientIds,
+      reason: 'ORDER_PREPARING', updatedAt: new Date().toISOString() });
     const orderDto = formatOrderDto(updatedOrder);
 
     // Phat su kien Socket toi room restaurant:kds va toan he thong
@@ -1315,7 +1324,7 @@ export class OrdersService {
       throw ApiError.orderStateInvalid('Không thể hủy đơn hàng đã thanh toán');
     }
 
-    const { order, tableState, stockChanges } = await prisma.$transaction(async (tx) => {
+    const { order, tableState, stockChanges, ingredientIds } = await prisma.$transaction(async (tx) => {
       if (existingOrder.tableId) {
         await tx.$queryRaw`SELECT id FROM DiningTable WHERE id = ${existingOrder.tableId} FOR UPDATE`;
       }
@@ -1339,9 +1348,8 @@ export class OrdersService {
         throw ApiError.orderStateInvalid('Chỉ hủy đơn chưa thanh toán; cần đối soát giao dịch đang chờ trước khi hủy');
       }
 
-      const { stockChanges: restoredStock, restoredFinishedStockByLine } = await restoreMenuStockForOrder(
-        tx, lockedOrder.items, hasReservedMenuStock(lockedOrder),
-      );
+      const { stockChanges: restoredStock, restoredFinishedStockByLine, inventoryWasteId, ingredientIds, wastedOrderItemIds } =
+        await settleCancellationInventory(tx, lockedOrder, input.inventoryDisposition, input.reason, voidedByUserId, input.inventoryDispositions);
       const now = new Date();
       const updatedOrder = await tx.order.update({
         where: { id: orderId },
@@ -1368,7 +1376,7 @@ export class OrdersService {
         cancelledAt: now,
         cancelledByUserId: voidedByUserId ?? null,
         restoredMenuItemIds: restoredStock.map(change => change.menuItemId),
-        restoredFinishedStockByLine
+        restoredFinishedStockByLine, inventoryWasteId, wastedOrderItemIds
       });
       await AuditService.logInTransaction(tx, {
         action: 'ORDER_VOIDED',
@@ -1387,16 +1395,18 @@ export class OrdersService {
       });
 
       // Only this committed result may be used to publish inventory/KDS/order/table notifications.
-      return { order: updatedOrder, tableState: nextTableState, stockChanges: restoredStock };
+      return { order: updatedOrder, tableState: nextTableState, stockChanges: restoredStock, ingredientIds };
     });
 
     emitInventoryChanged({
       sourceType: 'MENU_ITEM',
-      sourceIds: stockChanges.map(change => change.menuItemId),
+      sourceIds: [...new Set(order.items.map(item => item.menuItemId))],
       reason: 'ORDER_VOIDED',
       updatedAt: new Date().toISOString()
     });
     emitMenuStockChanged(stockChanges);
+    if (ingredientIds.length) emitInventoryChanged({ sourceType: 'INGREDIENT', sourceIds: ingredientIds,
+      reason: 'ORDER_VOIDED', updatedAt: new Date().toISOString() });
     const orderDto = formatOrderDto(order);
 
     const socketPayload = {
@@ -1423,12 +1433,17 @@ export class OrdersService {
    * voi ly do qua gio, kem cap nhat giai phong ban va phat su kien Socket.io
    */
   static async autoCancelExpiredOrders(timeoutMinutes: number = 60) {
+    if (!Number.isSafeInteger(timeoutMinutes) || timeoutMinutes < 1 || timeoutMinutes > 1440) {
+      throw ApiError.badRequest('Thời gian hết hạn phải là số nguyên từ 1 đến 1440 phút');
+    }
     const cutoffDate = new Date(Date.now() - timeoutMinutes * 60 * 1000);
 
     const expiredOrders = await prisma.order.findMany({
       where: {
         status: 'PENDING',
         paymentStatus: 'UNPAID',
+        payLaterAuthorized: false,
+        orderType: { in: ['DINE_IN', 'TAKE_AWAY'] },
         createdAt: { lte: cutoffDate }
       },
       include: {
@@ -1465,6 +1480,7 @@ export class OrdersService {
           if (!lockedOrder || lockedOrder.status !== 'PENDING' || lockedOrder.paymentStatus !== 'UNPAID') {
             return null;
           }
+          if (lockedOrder.payLaterAuthorized || lockedOrder.orderType === 'DELIVERY' || lockedOrder.createdAt > cutoffDate) return null;
 
           const { stockChanges: restoredStock, restoredFinishedStockByLine } = await restoreMenuStockForOrder(
             tx, lockedOrder.items, hasReservedMenuStock(lockedOrder),

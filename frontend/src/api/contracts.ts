@@ -598,6 +598,9 @@ export interface SalesReturnCandidateDataDto {
 
 export interface SalesReturnCreateInput {
   orderId: number;
+  cancelUnserved?: boolean;
+  inventoryDisposition?: 'RESTOCK' | 'DISCARD';
+  inventoryDispositions?: Array<{ orderItemId: number; disposition: 'RESTOCK' | 'DISCARD' }>;
   lines: Array<{ orderItemId: number; quantity: number; expectedRemainingQuantity?: number }>;
   refundMethod?: PaymentMethod;
   financialAccountId?: number | null;
@@ -748,6 +751,7 @@ export interface SocketPriceListBulkChangedPayload {
 // 9. AUDIT LOG DTOs
 // ==========================================
 export type AuditAction =
+  | 'USER_CREATED' | 'USER_ROLE_CHANGED' | 'USER_PASSWORD_CHANGED' | 'USER_LOCKED' | 'USER_UNLOCKED' | 'FORECAST_SOURCES_CONFIRMED'
   | 'MENU_ITEM_CREATED'
   | 'MENU_ITEM_UPDATED'
   | 'MENU_ITEM_AVAILABILITY_CHANGED'
@@ -1395,6 +1399,7 @@ export interface SocketInventoryChangedPayload {
     | 'STOCK_IN'
     | 'PURCHASE_RECEIPT_POSTED'
     | 'ORDER_PAID'
+    | 'ORDER_PREPARING'
     | 'ORDER_VOIDED'
     | 'MANUAL_ADJUST'
     | 'KITCHEN_WASTE'

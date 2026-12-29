@@ -1,3 +1,4 @@
+import { readCurrentProcurementPreview } from './operational-procurement';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import request from 'supertest';
 import { describe, expect, it, vi } from 'vitest';
@@ -13,6 +14,8 @@ vi.mock('../../middlewares/authenticate', () => ({
     next();
   }
 }));
+vi.mock('./planning-sources', () => ({ readOperationalPlan: () => Promise.resolve(readCurrentProcurementPreview()),
+  readPlanningSources: vi.fn(), savePlanningSources: vi.fn(), planningSourcesSchema: { parse: vi.fn() } }));
 const app = express();
 app.use('/api/forecasting', forecastingRouter);
 app.use((error: Error, _req: Request, res: Response, _next: NextFunction) =>

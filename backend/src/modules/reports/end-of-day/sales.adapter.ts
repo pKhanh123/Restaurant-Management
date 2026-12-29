@@ -117,7 +117,9 @@ function source(query: EndOfDayReportQuery, omitted?: EndOfDayFilter): Prisma.Sq
       o.discountAmount, o.vatAmount, o.deliveryFee, ${dimensions}
     FROM \`Order\` o
     ${dimensionJoins}
-    WHERE o.paymentStatus = 'PAID' AND o.status <> 'CANCELLED' AND o.paidAt >= ${query.from} AND o.paidAt < ${query.to}
+    WHERE o.paymentStatus = 'PAID' AND (o.status <> 'CANCELLED' OR EXISTS (
+      SELECT 1 FROM OrderReturn cr WHERE cr.orderId = o.id AND cr.status = 'COMPLETED'
+    )) AND o.paidAt >= ${query.from} AND o.paidAt < ${query.to}
     ${filters(query, Prisma.sql`o.code`, omitted)}
     UNION ALL
     SELECT 1 AS rowKind, r.id AS sourceId, r.id AS orderReturnId,

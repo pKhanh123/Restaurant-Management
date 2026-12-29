@@ -1,3 +1,4 @@
+import { CancellationDisposition } from '../orders/CancellationDisposition';
 import { useCashDocumentLinks } from '../../navigation/CashDocumentLinks';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -112,6 +113,8 @@ export const TableScreen: React.FC = () => {
   const [paySuccessMsg, setPaySuccessMsg] = useState<string | null>(null);
   const [isVoidModalOpen, setIsVoidModalOpen] = useState(false);
   const [voidReason, setVoidReason] = useState('');
+  const [voidDisposition, setVoidDisposition] = useState<'RESTOCK' | 'DISCARD'>();
+  const [voidChoices,setVoidChoices] = useState<Record<number,'RESTOCK'|'DISCARD'>>({});
   const [isProcessingVoid, setIsProcessingVoid] = useState(false);
   const [voidError, setVoidError] = useState<string | null>(null);
   const [isProcessingClean, setIsProcessingClean] = useState(false);
@@ -304,6 +307,8 @@ export const TableScreen: React.FC = () => {
 
   const handleOpenVoidModal = () => {
     setVoidReason('');
+    setVoidDisposition(undefined);
+    setVoidChoices({});
     setVoidError(null);
     setIsVoidModalOpen(true);
   };
@@ -353,7 +358,7 @@ export const TableScreen: React.FC = () => {
 
     setIsProcessingVoid(true);
     setVoidError(null);
-    const result = await voidOrder(activeOrder.id, voidReason.trim());
+    const result = await voidOrder(activeOrder.id, voidReason.trim(), activeOrder.status === 'PENDING' ? undefined : voidDisposition, ...(Object.keys(voidChoices).length ? [Object.entries(voidChoices).map(([id,disposition])=>({orderItemId:Number(id),disposition}))] : []));
     setIsProcessingVoid(false);
     if (!result.success) {
       setVoidError(result.error || 'Hủy đơn hàng thất bại');
@@ -927,6 +932,7 @@ export const TableScreen: React.FC = () => {
               <Text style={[styles.fieldHint, { color: theme.textSecondary }]}>Tối thiểu 3 ký tự.</Text>
             </View>
 
+            {activeOrder && activeOrder.status !== 'PENDING' && <CancellationDisposition value={voidDisposition} onChange={value=>{setVoidDisposition(value);setVoidChoices({});}} lines={activeOrder.items.map(item=>({id:item.id,name:item.menuItemName}))} choices={voidChoices} onLineChange={(id,value)=>setVoidChoices(old=>({...old,[id]:value}))} disabled={isProcessingVoid} />}
             {voidError && <InlineAlert message={voidError} />}
 
             <View style={[styles.voidActions, isNarrow && styles.voidActionsNarrow]}>

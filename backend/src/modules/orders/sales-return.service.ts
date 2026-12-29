@@ -14,6 +14,11 @@ import { voucherSourceId } from '../cashbook/sales-reconciliation.domain';
 import { collectInvoiceCredits } from '../cashbook/sales-reconciliation.service';
 import { cashbookChangedEvent } from '../cashbook/cashbook.events';
 import { EmployeeCommissionRecognitionService } from '../employee-commissions/employee-commission.recognition.service';
+import { settleCancellationInventory } from './cancellation-inventory';
+import { recordOrderVoidCancellations } from './order-cancellation.service';
+import { syncOrderTable } from './order-workflow';
+import { AuditService } from '../audit/audit.service';
+import { VouchersService } from '../vouchers/vouchers.service';
 
 async function getPrisma(): Promise<PrismaClient> { return (await import('../../config/prisma')).prisma; }
 const returnInclude = { lines: { orderBy: { id: 'asc' as const } }, order: { select: { id: true, code: true, table: { select: { tableNumber: true } } } } } satisfies Prisma.OrderReturnInclude;
@@ -76,9 +81,10 @@ type RefundInvoice = {
 
 // Allocate the collected value of merchandise across the immutable invoice lines.
 // Cumulative division assigns every last VND once, in stable invoice-line order.
-function invoiceRefundAllocation(invoice: RefundInvoice): Map<number, number> | null {
+function invoiceRefundAllocation(invoice: RefundInvoice, includeDelivery = false): Map<number, number> | null {
   const { totalAmount, discountAmount, vatAmount, deliveryFee, finalAmount } = invoice;
   const merchandise = totalAmount - discountAmount + vatAmount;
+  const refundable = merchandise + (includeDelivery ? deliveryFee : 0);
   const amounts = [totalAmount, discountAmount, vatAmount, deliveryFee, finalAmount];
   if (amounts.some(amount => !Number.isSafeInteger(amount) || amount < 0) ||
       discountAmount > totalAmount || merchandise + deliveryFee !== finalAmount ||
@@ -88,9 +94,10 @@ function invoiceRefundAllocation(invoice: RefundInvoice): Map<number, number> | 
 
   const allocation = new Map<number, number>();
   let previous = 0; let prefix = 0;
+  const weight = totalAmount || invoice.items.reduce((sum,item) => sum+item.quantity,0);
   for (const item of [...invoice.items].sort((a, b) => a.id - b.id)) {
-    prefix += item.subtotal;
-    const cumulative = totalAmount ? Number(BigInt(merchandise) * BigInt(prefix) / BigInt(totalAmount)) : 0;
+    prefix += totalAmount ? item.subtotal : item.quantity;
+    const cumulative = weight ? Number(BigInt(refundable) * BigInt(prefix) / BigInt(weight)) : 0;
     allocation.set(item.id, cumulative - previous);
     previous = cumulative;
   }
@@ -198,15 +205,21 @@ export class SalesReturnService {
 
   static async create(input: SalesReturnCreateInput, actor: Actor, idempotencyKey: string) {
     const prisma = await getPrisma();
+    const cancelUnserved = input.cancelUnserved === true;
+    if (cancelUnserved && actor.role !== 'ADMIN') throw ApiError.forbidden('Chỉ quản trị viên được dừng phục vụ và hoàn tiền.');
+    if (cancelUnserved && (!input.note || input.note.trim().length < 3)) throw ApiError.badRequest('Cần ghi lý do dừng phục vụ.');
+    const initial = cancelUnserved ? await prisma.order.findUnique({ where: { id: input.orderId }, select: { tableId: true } }) : null;
     const requestDigest = createHash('sha256').update(JSON.stringify({
       orderId: input.orderId,
       lines: [...input.lines].sort((a, b) => a.orderItemId - b.orderItemId),
       refundMethod: input.refundMethod,
       financialAccountId: input.financialAccountId ?? null,
       refundedAmount: input.refundedAmount ?? null,
+      ...(cancelUnserved ? { cancelUnserved, inventoryDisposition: input.inventoryDisposition ?? null, inventoryDispositions: input.inventoryDispositions ? [...input.inventoryDispositions].sort((a,b)=>a.orderItemId-b.orderItemId) : null } : {}),
       note: input.note ?? null
     }), 'utf8').digest('hex');
     const outcome = await prisma.$transaction(async tx => {
+      if (initial?.tableId) await tx.$queryRaw`SELECT id FROM DiningTable WHERE id = ${initial.tableId} FOR UPDATE`;
       await tx.$queryRaw`SELECT id FROM \`Order\` WHERE id = ${input.orderId} FOR UPDATE`;
       const replay = await tx.orderReturn.findFirst({ where: { createdByUserId: actor.id, idempotencyKey }, include: returnInclude });
       if (replay) {
@@ -218,11 +231,18 @@ export class SalesReturnService {
       }
       const order = await tx.order.findUnique({ where: { id: input.orderId }, include: { items: { include: { menuItem: true } }, returns: { where: { status: OrderReturnStatus.COMPLETED }, include: { lines: true } }, table: true } });
       if (!order) throw ApiError.notFound('Hóa đơn không tồn tại');
-      if (order.status !== OrderStatus.COMPLETED || order.paymentStatus !== PaymentStatus.PAID) throw ApiError.conflict('Chỉ hóa đơn đã hoàn thành và đã thanh toán mới được trả hàng');
+      if (order.paymentStatus !== PaymentStatus.PAID || (cancelUnserved
+        ? !['PENDING', 'PREPARING', 'READY'].includes(order.status)
+        : order.status !== OrderStatus.COMPLETED)) throw ApiError.conflict('Đơn không đủ điều kiện hoàn tiền hoặc đã dừng phục vụ.');
+      if (cancelUnserved && order.tableId !== initial?.tableId) throw ApiError.conflict('Đơn đã chuyển bàn, vui lòng tải lại.');
+      if (cancelUnserved && (order.returns.length || input.lines.length !== order.items.length ||
+        order.items.some(item => !input.lines.some(line => line.orderItemId === item.id && line.quantity === item.quantity)))) {
+        throw ApiError.conflict('Dừng phục vụ cần hoàn toàn bộ đơn chưa có phiếu trả trước đó.');
+      }
       const itemIds = input.lines.map(line => line.orderItemId);
       const sourceItems = order.items.filter(item => itemIds.includes(item.id));
       if (sourceItems.length !== itemIds.length) throw ApiError.badRequest('Có dòng món không thuộc hóa đơn được chọn');
-      const allocation = invoiceRefundAllocation(order);
+      const allocation = invoiceRefundAllocation(order, cancelUnserved);
       const history = collectRefundHistory(order.returns);
       if (!allocation || !history || !isRefundHistoryConsistent(order, allocation, history)) throw reconciliationRequired();
       const lines = input.lines.map(inputLine => {
@@ -238,7 +258,8 @@ export class SalesReturnService {
           finishedStockRestoredQuantity: finishedUnitsToReturn(item, inputLine.quantity) };
       });
       const totalRefundDue = lines.reduce((sum, line) => sum + line.lineAmount, 0); const refundedAmount = input.refundedAmount ?? totalRefundDue;
-      if (order.returns.reduce((sum, row) => sum + row.refundedAmount, refundedAmount) > order.finalAmount - order.deliveryFee) throw reconciliationRequired();
+      if (cancelUnserved && totalRefundDue !== order.finalAmount) throw reconciliationRequired();
+      if (order.returns.reduce((sum, row) => sum + row.refundedAmount, refundedAmount) > order.finalAmount - (cancelUnserved ? 0 : order.deliveryFee)) throw reconciliationRequired();
       if (refundedAmount !== totalRefundDue) throw ApiError.badRequest('Số tiền đã trả phải bằng số tiền hệ thống tính trong MVP');
       // A PAID flag is not a money source. For traceable sales never disburse more
       // than actual successful receipts + this invoice's allocated deposit less prior refunds.
@@ -250,6 +271,7 @@ export class SalesReturnService {
         ]);
         const credit = credits.get(order.id)!;
         const remaining = refundableEvidence(order,credit,setting?.activatedAt ?? null);
+        if (cancelUnserved && (!setting?.activatedAt || remaining === null)) throw ApiError.conflict('Cần kích hoạt Sổ quỹ và đối soát đủ chứng từ thu trước khi hoàn đơn chưa phục vụ.');
         if (remaining !== null && refundedAmount > remaining) {
           throw ApiError.conflict('Tiền hoàn vượt số đã thu có chứng từ sau khi trừ các lần hoàn trước. Cần đối soát hóa đơn.', 'SALES_RETURN_EXCEEDS_VERIFIED_CREDIT');
         }
@@ -275,7 +297,7 @@ export class SalesReturnService {
       // line consumed an ingredient in a multi-line legacy order from today's recipe.
       let inventoryReversal = manualInventoryReview('UNATTRIBUTED_ORDER');
       const ingredientIds: number[] = [];
-      if (order.items.length === 1) {
+      if (!cancelUnserved && order.items.length === 1) {
         const [deductions, priorReversals] = await Promise.all([
           tx.inventoryTransaction.findMany({
             where: { orderId: order.id, type: 'AUTO_DEDUCT' },
@@ -304,14 +326,33 @@ export class SalesReturnService {
           ingredientIds.push(adjustment.ingredientId);
         }
       }
-      const menuChanges = await addFinishedStock(tx, lines.map(line => ({ menuItemId: line.menuItemId, quantity: line.finishedStockRestoredQuantity })));
+      const cancellation = cancelUnserved ? await settleCancellationInventory(tx, order, input.inventoryDisposition, input.note!, actor.id, input.inventoryDispositions) : null;
+      const menuChanges = cancellation?.stockChanges ?? await addFinishedStock(tx, lines.map(line => ({ menuItemId: line.menuItemId, quantity: line.finishedStockRestoredQuantity })));
+      if (cancellation) {
+        ingredientIds.push(...cancellation.ingredientIds);
+        inventoryReversal = { status:'CANCELLATION_SETTLED', disposition:cancellation.disposition, inventoryWasteId:cancellation.inventoryWasteId ?? null };
+        for (const line of saved.lines) await tx.orderReturnLine.update({ where: { id: line.id }, data: {
+          finishedStockRestoredQuantity: cancellation.restoredFinishedStockByLine.get(line.orderItemId) ?? null
+        } });
+        await recordOrderVoidCancellations(tx, order, { reason: input.note!, cancelledAt: completedAt, cancelledByUserId: actor.id,
+          restoredMenuItemIds: menuChanges.map(change => change.menuItemId),
+          restoredFinishedStockByLine: cancellation.restoredFinishedStockByLine, inventoryWasteId: cancellation.inventoryWasteId, wastedOrderItemIds: cancellation.wastedOrderItemIds });
+      }
       await tx.auditLog.create({ data: {
         action: 'ORDER_RETURN_COMPLETED', targetType: 'OrderReturn', targetId: saved.id,
         actorId: actor.id, actorName: actor.name,
         metadata: { returnCode: saved.returnCode, orderId: order.id, totalRefundDue, lineCount: lines.length, inventoryReversal }
       } });
       const commission = await EmployeeCommissionRecognitionService.reverseReturn(tx, saved.id, actor);
-      return { row: saved, ingredientIds, menuChanges, voucher, commission, inventoryReversal, replayed: false };
+      if (cancelUnserved) {
+        await VouchersService.releaseOrderQuota(tx, order.voucherId);
+        await tx.order.update({ where: { id: order.id }, data: { status: 'CANCELLED', cancelledAt: completedAt,
+          voidedAt: completedAt, voidedByUserId: actor.id, voidReason: input.note } });
+        if (order.tableId) await syncOrderTable(tx, order.tableId);
+        await AuditService.logInTransaction(tx, { action: 'ORDER_VOIDED', targetType: 'Order', targetId: order.id,
+          actorId: actor.id, actorName: actor.name, metadata: { reason: input.note, returnId: saved.id, refundedAmount, cancelUnserved: true } });
+      }
+      return { row: cancelUnserved ? await tx.orderReturn.findUniqueOrThrow({ where:{id:saved.id},include:returnInclude }) : saved, ingredientIds, menuChanges, voucher, commission, inventoryReversal, replayed: false };
     }, txOptions).catch(async error => {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
         const replay = await prisma.orderReturn.findFirst({ where: { createdByUserId: actor.id, idempotencyKey }, include: returnInclude });
@@ -328,6 +369,13 @@ export class SalesReturnService {
     if (!outcome.replayed && outcome.ingredientIds.length) emitInventoryChanged({ sourceType: 'INGREDIENT', sourceIds: outcome.ingredientIds, reason: 'SALES_RETURN', updatedAt: outcome.row.updatedAt.toISOString() });
     if (!outcome.replayed && outcome.menuChanges.length) emitToAll('menu:stockChanged', { items: outcome.menuChanges });
     if (!outcome.replayed) emitToRoom('restaurant:cash-documents', 'order:returnCompleted', { returnId: outcome.row.id, orderId: outcome.row.orderId });
+    if (!outcome.replayed && cancelUnserved) {
+      emitInventoryChanged({ sourceType:'MENU_ITEM', sourceIds:[...new Set(outcome.row.lines.map(line=>line.menuItemId))], reason:'ORDER_VOIDED',updatedAt:new Date().toISOString() });
+      emitToAll('order:statusChanged', { orderId: input.orderId, status: 'CANCELLED' });
+      const updatedTable = initial?.tableId ? await prisma.diningTable.findUnique({ where: { id: initial.tableId } }) : null;
+      if (updatedTable) emitToAll('table:statusChanged', { tableId: updatedTable.id, tableNumber: updatedTable.tableNumber,
+        status: updatedTable.status, currentOrderId: updatedTable.currentOrderId });
+    }
     if (!outcome.replayed && outcome.voucher) emitToAll('cashbook:changed', cashbookChangedEvent(outcome.voucher));
     if (!outcome.replayed && outcome.commission?.changed) emitToAll('employee-commission:changed', {
       revision: Date.now(), branchId: 1, reason: 'RETURN_REVERSED', affectedPlanIds: [], affectedEmployeeIds: [],

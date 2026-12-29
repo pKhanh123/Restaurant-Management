@@ -237,4 +237,20 @@ Sau khi mở Dev Container và MySQL healthy, chạy một lệnh từ PowerShel
 
 Script tạo riêng database `crispy_bite_forecast_demo`, áp dụng migration, sinh đơn `SYN-` nếu database còn trống, audit nguồn, chạy hai baseline và Random Forest trên cùng 20 fold development + 8 fold test, rồi quy đổi 49 dự báo món/ngày ra gợi ý nhập từ công thức và tồn kho mô phỏng. Chạy lại không nhân đôi đơn. Kết quả nằm trong `.local-tools/forecast-results/`, gồm `synthetic-docker-ml-summary.json`, `synthetic-docker-ml-predictions.csv` và `synthetic-docker-ml-procurement.json`.
 
-Dataset cố định 224 ngày từ 2026-04-21 đến 2026-11-30; dự báo 2026-12-01 đến 2026-12-07 là **kịch bản phát lại**, không phải 7 ngày sắp tới ở thời điểm hiện tại. Lần chạy đã kiểm chứng có 3.344 đơn hoàn tất, 21 đơn hủy và 14 dòng trả; ML WAPE test 0,42450 so với baseline 4 tuần 0,43926 trên **dữ liệu do script tạo**. Gợi ý chỉ để quản lý xem, không tạo phiếu nhập. Chưa có API/UI dự báo hoặc hiệu quả được xác nhận trên doanh số thật.
+Dataset cố định 224 ngày từ 2026-04-21 đến 2026-11-30; dự báo 2026-12-01 đến 2026-12-07 là **kịch bản phát lại**, không phải 7 ngày sắp tới ở thời điểm hiện tại. Lần chạy đã kiểm chứng có 3.344 đơn hoàn tất, 21 đơn hủy và 14 dòng trả; ML WAPE test 0,42450 so với baseline 4 tuần 0,43926 trên **dữ liệu do script tạo**. API/UI demo đã có, tách khỏi kế hoạch mua vận hành. Không dùng các chỉ số này để tuyên bố hiệu quả trên doanh số thật.
+
+## 13. Luồng vận hành và quản trị tài khoản
+
+- Nguyên liệu được xuất một lần khi thu trước hoặc khi Bếp bấm bắt đầu làm. Thu sau chế biến không xuất kho lại. Chạy migration và tạo Prisma Client tương ứng trước khi chạy backend mới.
+- Admin có thể hủy đơn chưa thu ở Hóa đơn cho mọi hình thức phục vụ. Với món đã làm, xác nhận nhập lại/hao hụt cho toàn đơn hoặc theo từng dòng. Chỉ nhập lại phần thực sự còn dùng được.
+- Với đơn đã thu nhưng chưa phục vụ xong, mở Hóa đơn → **Dừng phục vụ và hoàn tiền**, chọn tình trạng món, phương thức/quỹ hoàn và lý do. Luồng hoàn toàn bộ gồm phí giao, bắt buộc chứng từ thu đã đối soát và Sổ quỹ đã kích hoạt; gửi lại cùng yêu cầu không chi lần hai. Các chứng từ gốc vẫn được giữ.
+- Nhân viên → **Tài khoản đăng nhập** cho Admin cấp tài khoản, đổi quyền và đặt lại mật khẩu. Liên kết tài khoản mới với hồ sơ nhân viên bằng chức năng liên kết hiện có. Biểu tượng chìa khóa trên thanh chung cho phép tự đổi mật khẩu; sau đổi phải đăng nhập lại. Mật khẩu mới ít nhất 12 ký tự, tối đa 72 byte UTF-8; không ghi mật khẩu trong nhật ký.
+- Báo cáo XLSX và bảng giá CSV có lưu/chia sẻ tệp trên Expo native. Báo cáo native xuất PDF trang đang xem, kèm summary và mốc dữ liệu. Cần kiểm chứng trên thiết bị đích khi phát hành; kiểm thử bằng mock native không thay thế nghiệm thu thiết bị.
+
+## 14. Kế hoạch mua từ dữ liệu vận hành
+
+Trong Báo cáo → Dự báo 7 ngày → **Xem kế hoạch mua**, chọn **Xác nhận nguồn lập kế hoạch**. Đối chiếu phạm vi món, 28 ngày lịch sử đã chốt, 7 ngày kế hoạch, thời gian giao theo nguyên liệu và các dòng đặt mua có ETA/lượng đã nhận. Xác nhận danh sách rỗng chỉ khi thực tế không có hàng đang về; phiếu nhập nháp không được coi là hàng đã đặt.
+
+Hệ thống lấy bán ròng từ đơn hoàn tất và trả hàng có hiệu lực tại mốc dữ liệu, bỏ mã `SYN-`, tính baseline trung bình cùng thứ bốn tuần rồi quy đổi BOM/yield với tồn hiện hành. Ngày đóng cửa, ngày thiếu xác minh và ngày bán 0 được phân biệt; không đủ ngày so sánh thì không đoán thành 0. Snapshot nguồn có revision chống ghi đè và nhật ký người xác nhận; sang ngày mới hoặc phát sinh nhập hàng phải đối chiếu lại. Đây là kết nối nguồn được quản lý xác nhận thủ công, không phải tích hợp tự động tới nhà cung cấp.
+
+`GET/PUT /api/forecasting/planning-sources` và `GET /api/forecasting/procurement-preview` chỉ dành cho Admin. Kế hoạch chỉ đọc, không lập phiếu nhập hay thay đổi tồn. Kết quả có mã baseline, mốc lịch sử và thời điểm xác nhận; chưa xác nhận độ chính xác trên doanh số thật, không tự chuyển sang ML demo.

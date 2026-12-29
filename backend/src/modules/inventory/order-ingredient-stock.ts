@@ -3,7 +3,7 @@ import { ApiError } from '../../lib/api-error';
 import { lockCurrentIngredients } from './ingredient-stock-lock';
 import { grossQuantityRequired } from './inventory.math';
 
-export type RecipeOrderLine = { menuItemId: number; quantity: number };
+export type RecipeOrderLine = { id?: number; menuItemId: number; quantity: number };
 
 const formatStock = new Intl.NumberFormat('vi-VN', { maximumSignificantDigits: 12 });
 
@@ -27,6 +27,7 @@ export async function checkOrderIngredientStock(
 
   // Preserve one ledger entry per existing order line × recipe entry.
   const uses = lines.flatMap(line => (byMenu.get(line.menuItemId) ?? []).map(recipe => ({
+    orderItemId: line.id,
     ingredientId: recipe.ingredientId,
     quantity: grossQuantityRequired(recipe.quantityRequired, recipe.yieldPercent) * line.quantity
   })));

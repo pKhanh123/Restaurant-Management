@@ -8,6 +8,14 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+model OperationalPlanningSnapshot {
+  id Int @id
+  data Json
+  revision Int @default(1)
+  confirmedAt DateTime @default(now())
+  confirmedByUserId Int
+}
+
 enum Role {
   CASHIER
   KITCHEN
@@ -1224,6 +1232,7 @@ model Order {
   paymentStatus      PaymentStatus  @default(UNPAID)
   payLaterAuthorized Boolean        @default(false)
   paidAt             DateTime?
+  ingredientsDeductedAt DateTime?
   notes              String?
 
   // Audit fields
@@ -1741,6 +1750,7 @@ model InventoryTransaction {
   quantity          Float // + khi nhap kho, - khi xuat/hao hut
   costAmount        Int                      @default(0) // Gia tri VND giao dich
   orderId           Int? // Don hang lien quan (khi auto-deduct)
+  orderItemId       Int?
   purchaseReceiptId Int? // Chung tu nhap; null cho ledger cu
   inventoryCheckId  Int? // Chung tu kiem kho; null cho ledger khac
   inventoryWasteId  Int? // Chung tu xuat huy; null cho ledger khac
@@ -1760,6 +1770,7 @@ model InventoryTransaction {
 
   @@unique([purchaseReturnId, ingredientId])
   @@unique([orderReturnId, ingredientId])
+  @@index([orderId, orderItemId])
   @@index([ingredientId])
   @@index([type])
   @@index([createdAt])

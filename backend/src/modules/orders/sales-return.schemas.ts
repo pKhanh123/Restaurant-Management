@@ -37,6 +37,9 @@ export const salesReturnCreateSchema = z.object({
   refundMethod: z.enum(['CASH', 'BANK_TRANSFER', 'CREDIT_CARD', 'E_WALLET']).default('CASH'),
   financialAccountId: z.number().int().positive().nullable().optional(),
   refundedAmount: z.number().int().nonnegative().optional(),
+  cancelUnserved: z.boolean().optional(),
+  inventoryDisposition: z.enum(['RESTOCK', 'DISCARD']).optional(),
+  inventoryDispositions: z.array(z.object({ orderItemId: z.number().int().positive(), disposition: z.enum(['RESTOCK','DISCARD']) }).strict()).min(1).max(100).optional(),
   note: z.string().trim().max(1000).optional()
 });
 

@@ -123,7 +123,7 @@ interface RestaurantContextType {
   payOrder: (orderId: number, paymentMethod?: PaymentMethod, financialAccountId?: number | null, expectedQuote?: StaffPaymentQuote, expectedInvoiceTotal?: number) => Promise<{ success: boolean; order?: OrderDto; error?: string }>;
   updateTableStatus: (tableId: number, status: 'AVAILABLE' | 'DIRTY' | 'NEED_CLEANING') => Promise<{ success: boolean; table?: DiningTableDto; error?: string }>;
   transferTable: (fromTableId: number, toTableId: number) => Promise<{ success: boolean; data?: { fromTable: DiningTableDto; toTable: DiningTableDto }; error?: string }>;
-  voidOrder: (orderId: number, reason: string) => Promise<{ success: boolean; order?: OrderDto; error?: string }>;
+  voidOrder: (orderId: number, reason: string, inventoryDisposition?: 'RESTOCK' | 'DISCARD', inventoryDispositions?: Array<{orderItemId:number;disposition:'RESTOCK'|'DISCARD'}>) => Promise<{ success: boolean; order?: OrderDto; error?: string }>;
 
   // Real-time Updates
   latestOrderStatusChanged?: SocketOrderStatusChangedPayload | null;
@@ -1147,7 +1147,9 @@ export const RestaurantProvider: React.FC<{ children: ReactNode }> = ({ children
 
   const voidOrder = async (
     orderId: number,
-    reason: string
+    reason: string,
+    inventoryDisposition?: 'RESTOCK' | 'DISCARD',
+    inventoryDispositions?: Array<{orderItemId:number;disposition:'RESTOCK'|'DISCARD'}>
   ): Promise<{ success: boolean; order?: OrderDto; error?: string }> => {
     try {
       const response = await fetch(`${getApiBaseUrl()}/api/orders/${orderId}/void`, {
@@ -1156,7 +1158,7 @@ export const RestaurantProvider: React.FC<{ children: ReactNode }> = ({ children
           'Content-Type': 'application/json',
           ...(token ? { Authorization: `Bearer ${token}` } : {})
         },
-        body: JSON.stringify({ reason })
+        body: JSON.stringify({ reason, inventoryDisposition, inventoryDispositions })
       });
 
       if (response.status === 401) {

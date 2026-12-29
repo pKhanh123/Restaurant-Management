@@ -1,3 +1,4 @@
+vi.mock('./AccountManagementScreen',()=>({AccountManagementScreen:()=>null}));
 import React from 'react';
 import { act, create } from 'react-test-renderer';
 import { describe, expect, it, vi } from 'vitest';
@@ -23,7 +24,7 @@ describe('employee workspace', () => {
     const tabIds = screen.root.findByProps({ accessibilityRole: 'tablist' }).findAllByProps({ accessibilityRole: 'tab' })
       .map((tab: any) => tab.props.testID).filter((id: string, index: number, values: string[]) => index === 0 || values[index - 1] !== id);
     expect(tabIds).toEqual([
-      'employee-workspace-directory', 'employee-workspace-schedule', 'employee-workspace-attendance', 'employee-workspace-payroll', 'employee-workspace-commission', 'employee-workspace-settings'
+      'employee-workspace-directory', 'employee-workspace-schedule', 'employee-workspace-attendance', 'employee-workspace-payroll', 'employee-workspace-commission', 'employee-workspace-settings', 'employee-workspace-accounts'
     ]);
     expect(screen.root.findByProps({ testID: 'employee-directory-screen' })).toBeDefined();
     await act(async () => { screen.root.findByProps({ testID: 'employee-workspace-schedule' }).props.onPress(); });

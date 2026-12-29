@@ -12,6 +12,7 @@ import {
   voidOrderSchema
 } from './orders.schemas';
 import { ApiError } from '../../lib/api-error';
+import { z } from 'zod';
 
 export class OrdersController {
   static async getReservationPaymentConfirmations(_req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -173,7 +174,7 @@ export class OrdersController {
 
   static async autoCancelExpired(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const timeoutMinutes = req.query.timeoutMinutes ? parseInt(req.query.timeoutMinutes as string, 10) : 60;
+      const timeoutMinutes = z.coerce.number().int().min(1).max(1440).default(60).parse(req.query.timeoutMinutes);
       const result = await OrdersService.autoCancelExpiredOrders(timeoutMinutes);
       res.status(200).json({
         success: true,
