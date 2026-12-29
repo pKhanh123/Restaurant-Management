@@ -51,4 +51,6 @@ export const fetchCustomersApi = (token: string | null, filter: CustomerFilter =
 export const fetchCustomerGroupsApi = (token: string | null) => request<CustomerGroupDto[]>(token, 'groups');
 export const fetchSelectableCustomersApi = (token: string | null, search = '') => request<SelectableCustomerDto[]>(token, `selectable${search ? `?search=${encodeURIComponent(search)}` : ''}`);
 export const createCustomerApi = (token: string | null, input: CustomerInput) => request<CustomerDto>(token, '', 'POST', input);
+export const createPosCustomerApi = (token: string | null, input: { name: string; phone: string }) =>
+  request<{ customer: SelectableCustomerDto; created: boolean }>(token, 'pos', 'POST', input);
 export const createCustomerGroupApi = (token: string | null, input: Pick<CustomerGroupDto, 'code' | 'name'>) => request<CustomerGroupDto>(token, 'groups', 'POST', input);

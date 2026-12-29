@@ -10,6 +10,10 @@ const normalizePhone = (phone?: string | null) => {
   return normalized || null;
 };
 
+const selectableCustomer = {
+  id: true, code: true, name: true, phone: true, groupId: true, group: { select: { id: true, name: true } }
+} satisfies Prisma.CustomerSelect;
+
 const toDto = (customer: any, stats = { totalSales: 0, netSales: 0, outstandingDebt: 0, lastTransactionAt: null as Date | null }) => ({
   ...customer,
   totalSales: stats.totalSales,
@@ -19,6 +23,29 @@ const toDto = (customer: any, stats = { totalSales: 0, netSales: 0, outstandingD
 });
 
 export class CustomersService {
+  static async createForPos(input: { name: string; phone: string }, actorId?: number, actorName?: string) {
+    const findExisting = async () => {
+      const existing = await prisma.customer.findUnique({ where: { phone: input.phone }, select: { ...selectableCustomer, isActive: true } });
+      if (!existing) return null;
+      const { isActive, ...customer } = existing;
+      if (!isActive) throw ApiError.conflict('Số điện thoại thuộc hồ sơ khách đã ngừng hoạt động. Liên hệ quản trị viên để kiểm tra.');
+      return { customer, created: false };
+    };
+
+    const existing = await findExisting();
+    if (existing) return existing;
+    try {
+      const { id, code, name, phone, groupId, group } = await this.create(input, actorId, actorName);
+      return { customer: { id, code, name, phone, groupId, group: group ? { id: group.id, name: group.name } : null }, created: true };
+    } catch (error) {
+      if (!(error instanceof ApiError) || error.code !== 'CONFLICT') throw error;
+      // Another checkout may have saved the same number since the first lookup.
+      const duplicate = await findExisting();
+      if (duplicate) return duplicate;
+      throw error;
+    }
+  }
+
   static async createGroup(input: CustomerGroupInput, actorId?: number, actorName?: string) {
     try {
       const group = await prisma.$transaction(async tx => {
@@ -124,6 +151,6 @@ export class CustomersService {
 
   static async selectable(search?: string) {
     const normalized = normalizePhone(search);
-    return prisma.customer.findMany({ where: { isActive: true, ...(search ? { OR: [{ code: { contains: search } }, { name: { contains: search } }, { phone: { contains: normalized ?? search } }] } : {}) }, select: { id: true, code: true, name: true, phone: true, groupId: true, group: { select: { id: true, name: true } } }, orderBy: { name: 'asc' }, take: 30 });
+    return prisma.customer.findMany({ where: { isActive: true, ...(search ? { OR: [{ code: { contains: search } }, { name: { contains: search } }, { phone: { contains: normalized ?? search } }] } : {}) }, select: selectableCustomer, orderBy: { name: 'asc' }, take: 30 });
   }
 }

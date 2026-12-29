@@ -9,7 +9,7 @@ const actionLabels: Readonly<Record<string, string>> = {
   PRICE_LIST_ITEM_UPDATED: 'Cập nhật giá món', PRICE_LIST_ITEMS_BULK_UPDATED: 'Cập nhật hàng loạt giá món',
   PRICE_LIST_ITEMS_IMPORTED: 'Nhập bảng giá',
   USER_LOCKED: 'Khóa tài khoản', USER_UNLOCKED: 'Mở khóa tài khoản',
-  ORDER_VOIDED: 'Hủy đơn hàng', ORDER_PAY_LATER_AUTHORIZED: 'Cho phép thanh toán sau',
+  ORDER_VOIDED: 'Hủy đơn hàng', ORDER_PAY_LATER_AUTHORIZED: 'Cho phép thanh toán sau', ORDER_FULFILLMENT_CHANGED: 'Đổi hình thức phục vụ',
   ORDER_RETURN_COMPLETED: 'Hoàn tất trả hàng',
   TABLE_CREATED: 'Tạo bàn', TABLE_UPDATED: 'Cập nhật bàn', TABLE_TRANSFERRED: 'Chuyển bàn', TABLES_IMPORTED: 'Nhập danh sách bàn',
   CASHBOOK_ACTIVATED: 'Kích hoạt sổ quỹ', CASHBOOK_ACCOUNT_CREATED: 'Tạo tài khoản quỹ',
@@ -119,7 +119,7 @@ export function auditTimestamp(dateIso: string): string {
 // Only display operational notes for events we know actually store a reason.
 // Do not render raw payloads, snapshots, references, or credentials on unknown events.
 const reasonActions = new Set([
-  'ORDER_VOIDED', 'ORDER_PAY_LATER_AUTHORIZED', 'RESERVATION_ORDER_PAY_LATER_AUTHORIZED',
+  'ORDER_VOIDED', 'ORDER_PAY_LATER_AUTHORIZED', 'ORDER_FULFILLMENT_CHANGED', 'RESERVATION_ORDER_PAY_LATER_AUTHORIZED',
   'RESERVATION_ORDER_PREPAYMENT_REJECTED', 'RESERVATION_DEPOSIT_REJECTED',
   'RESERVATION_CANCELLED_BY_RESTAURANT', 'RESERVATION_CANCELLED_BY_CUSTOMER',
   'CASHBOOK_DRAWER_CLOSED', 'INVENTORY_WASTE_CANCELLED', 'EMPLOYEE_ATTENDANCE_MANUAL_CREATED',

@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useMemo } from 'react';
-import { ArrowDown, ArrowUp, Check, Download, Eye, FileSpreadsheet, ImageIcon, Pencil, Plus, Search, Sparkles, Trash2, Upload, X } from 'lucide-react-native';
+import { ArrowDown, ArrowUp, Check, Download, Ellipsis, Eye, FileSpreadsheet, ImageIcon, Pencil, Plus, Search, SlidersHorizontal, Sparkles, Trash2, Upload, X } from 'lucide-react-native';
 import {
   StyleSheet,
   Text,
@@ -182,7 +182,9 @@ export const MenuManagementScreen: React.FC = () => {
   const [isCategorySaving, setIsCategorySaving] = useState(false);
   const [isCategoryReordering, setIsCategoryReordering] = useState(false);
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
-  const isMobile = width < 1000;
+  const isMobile = width < 1080;
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+  const [mobileActionsOpen, setMobileActionsOpen] = useState(false);
   const switchAppearance = {
     style: styles.switchTarget,
     thumbColor: theme.surfaceBase,
@@ -749,21 +751,28 @@ export const MenuManagementScreen: React.FC = () => {
   const renderCheckbox = (checked: boolean, onPress: () => void, label: string) => (
     <Pressable
       accessibilityRole="checkbox"
+      aria-checked={checked}
       accessibilityState={{ checked }}
       accessibilityLabel={label}
       onPress={onPress}
-      style={({ pressed }) => [
-        styles.checkbox,
-        {
+      style={styles.checkboxTarget}
+    >
+      {({ pressed }) => <View style={[styles.checkbox, {
           backgroundColor: checked ? theme.interactivePrimary : theme.surfaceBase,
           borderColor: checked ? theme.interactivePrimary : theme.borderStrong,
           opacity: pressed ? 0.76 : 1
-        }
-      ]}
-    >
-      {checked && <AppIcon icon={Check} color={theme.textInverse} size={14} />}
+        }]}>
+        {checked && <AppIcon icon={Check} color={theme.textInverse} size={14} />}
+      </View>}
     </Pressable>
   );
+
+  const secondaryActions = <>
+    <Button testID="admin-btn-manage-categories" variant="secondary" label="Nhóm món" icon={Pencil} onPress={() => { setMobileActionsOpen(false); openCategoryManagement(); }} />
+    <Button testID="admin-btn-import-menu" variant="secondary" label="Import menu" icon={Upload} onPress={() => { setMobileActionsOpen(false); setIsImportModalOpen(true); }} />
+    <Button testID="admin-btn-export-csv" variant="secondary" label="Export CSV" icon={Download} onPress={() => { setMobileActionsOpen(false); void downloadMenu('csv'); }} />
+    <Button testID="admin-btn-export-xlsx" variant="secondary" label="Export Excel" icon={FileSpreadsheet} onPress={() => { setMobileActionsOpen(false); void downloadMenu('xlsx'); }} />
+  </>;
 
   return (
     <View style={[styles.container, { backgroundColor: theme.surfaceCanvas }]}>
@@ -773,10 +782,7 @@ export const MenuManagementScreen: React.FC = () => {
           description={`${filteredItems.length} / ${allMenuItems.length} món đang hiển thị${selectedItemIds.length > 0 ? ` · đã chọn ${selectedItemIds.length}` : ''}`}
           actions={(
             <View style={styles.headerActions}>
-              <Button testID="admin-btn-manage-categories" variant="secondary" label="Nhóm món" icon={Pencil} onPress={openCategoryManagement} />
-              <Button testID="admin-btn-import-menu" variant="secondary" label="Import menu" icon={Upload} onPress={() => setIsImportModalOpen(true)} />
-              <Button testID="admin-btn-export-csv" variant="secondary" label="Export CSV" icon={Download} onPress={() => void downloadMenu('csv')} />
-              <Button testID="admin-btn-export-xlsx" variant="secondary" label="Export Excel" icon={FileSpreadsheet} onPress={() => void downloadMenu('xlsx')} />
+              {!isMobile && secondaryActions}
               <Button testID="admin-btn-add-item" variant="primary" label="Món mới" icon={Plus} onPress={openCreateModal} />
             </View>
           )}
@@ -787,7 +793,7 @@ export const MenuManagementScreen: React.FC = () => {
             <TextInput
               accessibilityLabel="Tìm món"
               style={[styles.searchInput, { color: theme.textPrimary }]}
-              placeholder="Theo mã, tên, nhóm hoặc vị trí"
+              placeholder={isMobile ? 'Theo mã hoặc tên món' : 'Theo mã, tên, nhóm hoặc vị trí'}
               placeholderTextColor={theme.textSecondary}
               value={searchQuery}
               onChangeText={setSearchQuery}
@@ -800,8 +806,14 @@ export const MenuManagementScreen: React.FC = () => {
           </View>
           <View style={styles.toolbarActions}>
             <Button variant="secondary" label="Xóa lọc" onPress={clearFilters} />
+            {isMobile && <Pressable accessibilityRole="button" aria-expanded={mobileActionsOpen}
+              accessibilityLabel={mobileActionsOpen ? 'Thu gọn thao tác thực đơn' : 'Mở thao tác thực đơn'} onPress={() => setMobileActionsOpen(value => !value)}
+              style={({ pressed }) => [styles.iconButton, { backgroundColor: pressed || mobileActionsOpen ? theme.interactiveSecondaryPressed : theme.interactiveSecondary }]}>
+              <AppIcon icon={Ellipsis} color={theme.textPrimary} size={20} />
+            </Pressable>}
           </View>
         </View>
+        {isMobile && mobileActionsOpen && <View style={styles.headerActions}>{secondaryActions}</View>}
         {selectedItemIds.length > 0 && (
           <MenuBulkActions
             selectedIds={selectedItemIds}
@@ -972,78 +984,80 @@ export const MenuManagementScreen: React.FC = () => {
         <View style={styles.managementMain}>
           {isMobile && (
             <Surface level="raised" style={styles.mobileFilters}>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.categoryPills}>
-                {categoryFilters.map((category) => {
-                  const selected = selectedCategoryId === category.id;
-                  return (
-                    <Pressable
-                      key={category.id ?? 'all'}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected }}
-                      onPress={() => setSelectedCategoryId(category.id)}
-                      style={[styles.pill, { backgroundColor: selected ? theme.interactivePrimary : theme.interactiveQuiet }]}
-                    >
-                      <Text style={[styles.pillText, { color: selected ? theme.textInverse : theme.textPrimary }]}>{category.name} ({category.count})</Text>
+              <View style={styles.mobileFilterToolbar}>
+                <ScrollView horizontal style={styles.mobileCategories} showsHorizontalScrollIndicator={false} contentContainerStyle={styles.categoryPills}>
+                  {categoryFilters.map((category) => {
+                    const selected = selectedCategoryId === category.id;
+                    return (
+                      <Pressable
+                        key={category.id ?? 'all'}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected }}
+                        onPress={() => setSelectedCategoryId(category.id)}
+                        style={[styles.pill, { backgroundColor: selected ? theme.interactivePrimary : theme.interactiveQuiet }]}
+                      >
+                        <Text style={[styles.pillText, { color: selected ? theme.textInverse : theme.textPrimary }]}>{category.name} ({category.count})</Text>
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+                <Pressable accessibilityRole="button" accessibilityState={{ expanded: mobileFiltersOpen }}
+                  accessibilityLabel={mobileFiltersOpen ? 'Thu gọn bộ lọc món' : 'Mở bộ lọc món'} onPress={() => setMobileFiltersOpen(value => !value)}
+                  style={({ pressed }) => [styles.iconButton, { backgroundColor: pressed || mobileFiltersOpen ? theme.interactiveSecondary : theme.interactiveQuiet }]}>
+                  <AppIcon icon={SlidersHorizontal} color={mobileFiltersOpen ? theme.primary : theme.textPrimary} size={19} />
+                </Pressable>
+              </View>
+              {mobileFiltersOpen && <ScrollView nestedScrollEnabled style={styles.mobileFilterDetails} contentContainerStyle={styles.mobileFilterDetailsContent}>
+                <View style={styles.mobileFilterGroup}>
+                  <Text style={[styles.filterTitle, { color: theme.textPrimary }]}>Loại thực đơn</Text>
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.categoryPills}>
+                    <Pressable accessibilityRole="button" accessibilityState={{ selected: menuTypeFilter === 'all' }} onPress={() => setMenuTypeFilter('all')} style={[styles.pill, { backgroundColor: menuTypeFilter === 'all' ? theme.interactivePrimary : theme.interactiveQuiet }]}>
+                      <Text style={[styles.pillText, { color: menuTypeFilter === 'all' ? theme.textInverse : theme.textPrimary }]}>Tất cả</Text>
                     </Pressable>
-                  );
-                })}
-              </ScrollView>
-              <View style={styles.mobileFilterGroup}>
-                <Text style={[styles.filterTitle, { color: theme.textPrimary }]}>Loại thực đơn</Text>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.categoryPills}>
-                  <Pressable accessibilityRole="button" accessibilityState={{ selected: menuTypeFilter === 'all' }} onPress={() => setMenuTypeFilter('all')} style={[styles.pill, { backgroundColor: menuTypeFilter === 'all' ? theme.interactivePrimary : theme.interactiveQuiet }]}>
-                    <Text style={[styles.pillText, { color: menuTypeFilter === 'all' ? theme.textInverse : theme.textPrimary }]}>Tất cả</Text>
-                  </Pressable>
-                  {MENU_TYPE_OPTIONS.map((option) => {
-                    const selected = menuTypeFilter === option.value;
-                    return (
-                      <Pressable key={option.value} accessibilityRole="button" accessibilityState={{ selected }} onPress={() => setMenuTypeFilter(option.value)} style={[styles.pill, { backgroundColor: selected ? theme.interactivePrimary : theme.interactiveQuiet }]}>
-                        <Text style={[styles.pillText, { color: selected ? theme.textInverse : theme.textPrimary }]}>{option.label}</Text>
-                      </Pressable>
-                    );
-                  })}
-                </ScrollView>
-              </View>
-              <View style={styles.mobileFilterGroup}>
-                <Text style={[styles.filterTitle, { color: theme.textPrimary }]}>Loại món</Text>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.categoryPills}>
-                  {([{ value: 'all', label: 'Tất cả' }, ...ITEM_TYPE_OPTIONS] as Array<{ value: MenuItemTypeFilter; label: string }>).map((option) => {
-                    const selected = itemTypeFilter === option.value;
-                    return (
-                      <Pressable key={option.value} accessibilityRole="button" accessibilityState={{ selected }} onPress={() => setItemTypeFilter(option.value)} style={[styles.pill, { backgroundColor: selected ? theme.interactivePrimary : theme.interactiveQuiet }]}>
-                        <Text style={[styles.pillText, { color: selected ? theme.textInverse : theme.textPrimary }]}>{option.label}</Text>
-                      </Pressable>
-                    );
-                  })}
-                </ScrollView>
-              </View>
-              <View style={styles.mobileFilterGroup}>
-                <Text style={[styles.filterTitle, { color: theme.textPrimary }]}>Tồn kho</Text>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.categoryPills}>
-                  {[
-                    { value: 'all', label: 'Tất cả' },
-                    { value: 'tracked', label: 'Theo dõi tồn' },
-                    { value: 'inStock', label: 'Còn tồn' },
-                    { value: 'outOfStock', label: 'Hết tồn' }
-                  ].map((option) => {
-                    const selected = stockStatusFilter === option.value;
-                    return (
-                      <Pressable key={option.value} accessibilityRole="button" accessibilityState={{ selected }} onPress={() => setStockStatusFilter(option.value as MenuStockFilter)} style={[styles.pill, { backgroundColor: selected ? theme.interactivePrimary : theme.interactiveQuiet }]}>
-                        <Text style={[styles.pillText, { color: selected ? theme.textInverse : theme.textPrimary }]}>{option.label}</Text>
-                      </Pressable>
-                    );
-                  })}
-                </ScrollView>
-              </View>
+                    {MENU_TYPE_OPTIONS.map((option) => {
+                      const selected = menuTypeFilter === option.value;
+                      return (
+                        <Pressable key={option.value} accessibilityRole="button" accessibilityState={{ selected }} onPress={() => setMenuTypeFilter(option.value)} style={[styles.pill, { backgroundColor: selected ? theme.interactivePrimary : theme.interactiveQuiet }]}>
+                          <Text style={[styles.pillText, { color: selected ? theme.textInverse : theme.textPrimary }]}>{option.label}</Text>
+                        </Pressable>
+                      );
+                    })}
+                  </ScrollView>
+                </View>
+                <View style={styles.mobileFilterGroup}>
+                  <Text style={[styles.filterTitle, { color: theme.textPrimary }]}>Loại món</Text>
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.categoryPills}>
+                    {([{ value: 'all', label: 'Tất cả' }, ...ITEM_TYPE_OPTIONS] as Array<{ value: MenuItemTypeFilter; label: string }>).map((option) => {
+                      const selected = itemTypeFilter === option.value;
+                      return (
+                        <Pressable key={option.value} accessibilityRole="button" accessibilityState={{ selected }} onPress={() => setItemTypeFilter(option.value)} style={[styles.pill, { backgroundColor: selected ? theme.interactivePrimary : theme.interactiveQuiet }]}>
+                          <Text style={[styles.pillText, { color: selected ? theme.textInverse : theme.textPrimary }]}>{option.label}</Text>
+                        </Pressable>
+                      );
+                    })}
+                  </ScrollView>
+                </View>
+                <View style={styles.mobileFilterGroup}>
+                  <Text style={[styles.filterTitle, { color: theme.textPrimary }]}>Tồn kho</Text>
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.categoryPills}>
+                    {[
+                      { value: 'all', label: 'Tất cả' },
+                      { value: 'tracked', label: 'Theo dõi tồn' },
+                      { value: 'inStock', label: 'Còn tồn' },
+                      { value: 'outOfStock', label: 'Hết tồn' }
+                    ].map((option) => {
+                      const selected = stockStatusFilter === option.value;
+                      return (
+                        <Pressable key={option.value} accessibilityRole="button" accessibilityState={{ selected }} onPress={() => setStockStatusFilter(option.value as MenuStockFilter)} style={[styles.pill, { backgroundColor: selected ? theme.interactivePrimary : theme.interactiveQuiet }]}>
+                          <Text style={[styles.pillText, { color: selected ? theme.textInverse : theme.textPrimary }]}>{option.label}</Text>
+                        </Pressable>
+                      );
+                    })}
+                  </ScrollView>
+                </View>
+              </ScrollView>}
             </Surface>
           )}
-
-          <View style={[styles.noticeBar, { backgroundColor: theme.interactiveQuiet }]}>
-            <Text style={[styles.noticeBadge, { backgroundColor: theme.interactivePrimary, color: theme.textInverse }]}>Tính năng mới</Text>
-            <Text style={[styles.noticeText, { color: theme.textPrimary }]} numberOfLines={2}>
-              Quản lý nhóm tùy chọn, trạng thái bán và giá món trong một bảng thao tác nhanh.
-            </Text>
-          </View>
 
           {isLoadingMenu ? (
             <View style={styles.centerContainer}>
@@ -1057,25 +1071,25 @@ export const MenuManagementScreen: React.FC = () => {
               action={<Button variant="secondary" label="Thêm món" icon={Plus} onPress={openCreateModal} />}
             />
           ) : isMobile ? (
-            <ScrollView contentContainerStyle={styles.mobileList}>
+            <ScrollView testID="admin-menu-cards" style={styles.tableScroller} contentContainerStyle={styles.mobileList}>
               {filteredItems.map((item) => {
                 const isToggling = togglingItemId === item.id;
                 const selected = selectedItemIds.includes(item.id);
                 return (
-                  <Surface key={item.id} level="raised" style={[styles.mobileItemCard, !item.isAvailable && styles.itemUnavailable]}>
+                  <Surface key={item.id} level="raised" style={[styles.mobileItemCard, selected && { borderColor: theme.primary }, !item.isAvailable && styles.itemUnavailable]}>
                     <View style={styles.mobileItemHeader}>
-                      {renderCheckbox(selected, () => toggleItemSelection(item.id), `Chọn món ${item.name}`)}
                       <View style={[styles.thumbnailContainer, { backgroundColor: theme.surfaceSunken }]}>
                         {item.imageUrl ? <Image source={{ uri: resolveImageUrl(item.imageUrl) || '' }} style={styles.thumbnail} resizeMode="cover" /> : <AppIcon icon={ImageIcon} color={theme.textSecondary} size={22} />}
                       </View>
                       <View style={styles.itemInfo}>
-                        <Text style={[styles.itemCode, { color: theme.textSecondary }]}>{item.sku || formatMenuItemCode(item.id)}</Text>
                         <Text style={[styles.itemName, { color: theme.textPrimary }]} numberOfLines={2}>{item.name}</Text>
+                        <Text style={[styles.itemCode, { color: theme.textSecondary }]}>{item.sku || formatMenuItemCode(item.id)}</Text>
                         <Text style={[styles.itemMeta, { color: theme.textSecondary }]} numberOfLines={1}>{getCategoryName(item.categoryId)} · {menuTypeLabel(item.menuType)} · {itemTypeLabel(item.itemType)}</Text>
                       </View>
+                      {renderCheckbox(selected, () => toggleItemSelection(item.id), `Chọn món ${item.name}`)}
                     </View>
                     {item.description ? <Text style={[styles.itemDescription, { color: theme.textSecondary }]} numberOfLines={2}>{item.description}</Text> : null}
-                    <View style={styles.mobileItemFooter}>
+                    <View style={[styles.mobileItemFooter, styles.mobilePriceRow, { borderTopColor: theme.borderSubtle }]}>
                       <Text style={[styles.itemPrice, { color: theme.textPrimary }]}>{item.basePrice.toLocaleString('vi-VN')} đ</Text>
                       <StatusBadge tone={item.isAvailable ? 'success' : 'danger'} label={item.isAvailable ? 'Đang bán' : 'Ngừng bán'} />
                     </View>
@@ -1085,6 +1099,9 @@ export const MenuManagementScreen: React.FC = () => {
                         tone={!item.trackStock ? 'neutral' : item.stockQuantity > 0 ? 'success' : 'danger'}
                         label={!item.trackStock ? 'Không theo dõi tồn' : item.stockQuantity > 0 ? `${item.stockQuantity} tồn` : 'Hết tồn'}
                       />
+                    </View>
+                    <View style={styles.mobileItemActions}>
+                      <View style={styles.mobileEditAction}><Button variant="secondary" label="Chỉnh sửa" icon={Pencil} onPress={() => openEditModal(item)} /></View>
                       {isToggling ? (
                         <ActivityIndicator size="small" color={theme.primary} />
                       ) : (
@@ -1099,60 +1116,64 @@ export const MenuManagementScreen: React.FC = () => {
                         />
                       )}
                     </View>
-                    <Button variant="secondary" label="Chỉnh sửa" icon={Pencil} onPress={() => openEditModal(item)} />
                   </Surface>
                 );
               })}
             </ScrollView>
           ) : (
             <Surface level="raised" style={styles.menuTable}>
-              <View style={[styles.tableHeader, { backgroundColor: theme.surfaceSunken, borderBottomColor: theme.borderSubtle }]}>
-                <View style={styles.selectColumn}>{renderCheckbox(allVisibleSelected, toggleVisibleSelection, 'Chọn tất cả món đang hiển thị')}</View>
-                <Text style={[styles.headerItem, styles.codeColumn, { color: theme.textSecondary }]}>Mã món</Text>
-                <Text style={[styles.headerItem, styles.nameColumn, { color: theme.textSecondary }]}>Tên món</Text>
-                <Text style={[styles.headerItem, styles.groupColumn, { color: theme.textSecondary }]}>Nhóm món</Text>
-                <Text style={[styles.headerItem, styles.optionColumn, { color: theme.textSecondary }]}>Tùy chọn</Text>
-                <Text style={[styles.headerItem, styles.statusColumn, { color: theme.textSecondary }]}>Trạng thái</Text>
-                <Text style={[styles.headerItem, styles.priceColumn, { color: theme.textSecondary }]}>Giá bán</Text>
-                <Text style={[styles.headerItem, styles.actionHeaderColumn, { color: theme.textSecondary }]}>Thao tác</Text>
-              </View>
+              <ScrollView testID="admin-menu-table" style={styles.tableScroller} stickyHeaderIndices={[0]} showsVerticalScrollIndicator>
+                <View testID="admin-menu-table-header" style={[styles.tableColumns, styles.tableHeader, { backgroundColor: theme.surfaceSunken, borderBottomColor: theme.borderSubtle }]}>
+                  <View style={styles.selectColumn}>{renderCheckbox(allVisibleSelected, toggleVisibleSelection, 'Chọn tất cả món đang hiển thị')}</View>
+                  <Text style={[styles.headerItem, styles.codeColumn, { color: theme.textSecondary }]}>Mã món</Text>
+                  <View style={styles.nameColumn}>
+                    <Text style={[styles.headerItem, styles.nameHeader, { color: theme.textSecondary }]}>Tên món</Text>
+                  </View>
+                  <Text style={[styles.headerItem, styles.groupColumn, { color: theme.textSecondary }]}>Nhóm món</Text>
+                  <Text style={[styles.headerItem, styles.optionColumn, { color: theme.textSecondary }]}>Tùy chọn</Text>
+                  <Text style={[styles.headerItem, styles.statusColumn, { color: theme.textSecondary }]}>Trạng thái</Text>
+                  <Text style={[styles.headerItem, styles.priceColumn, { color: theme.textSecondary }]}>Giá bán</Text>
+                  <Text style={[styles.headerItem, styles.actionColumn, styles.actionHeader, { color: theme.textSecondary }]}>Thao tác</Text>
+                </View>
 
-              <ScrollView style={styles.tableScroller} showsVerticalScrollIndicator>
                 {filteredItems.map((item, index) => {
                   const isToggling = togglingItemId === item.id;
                   const selected = selectedItemIds.includes(item.id);
                   return (
                     <View
                       key={item.id}
+                      testID={`admin-menu-row-${item.id}`}
                       style={[
+                        styles.tableColumns,
                         styles.itemRow,
                         index < filteredItems.length - 1 && { borderBottomColor: theme.borderSubtle, borderBottomWidth: 1 },
+                        selected && { backgroundColor: theme.interactiveSecondary },
                         !item.isAvailable && styles.itemUnavailable
                       ]}
                     >
                       <View style={styles.selectColumn}>{renderCheckbox(selected, () => toggleItemSelection(item.id), `Chọn món ${item.name}`)}</View>
-                      <View style={[styles.codeColumn, styles.codeCell]}>
+                      <Text style={[styles.codeColumn, styles.itemCode, { color: theme.textPrimary }]} numberOfLines={1}>{item.sku || formatMenuItemCode(item.id)}</Text>
+                      <View style={[styles.nameColumn, styles.nameCell]}>
                         <View style={[styles.thumbnailContainer, { backgroundColor: theme.surfaceSunken }]}>
                           {item.imageUrl ? <Image source={{ uri: resolveImageUrl(item.imageUrl) || '' }} style={styles.thumbnail} resizeMode="cover" /> : <AppIcon icon={ImageIcon} color={theme.textSecondary} size={20} />}
                         </View>
-                        <Text style={[styles.itemCode, { color: theme.textPrimary }]}>{item.sku || formatMenuItemCode(item.id)}</Text>
+                        <View style={styles.itemInfo}>
+                          <Text style={[styles.itemName, { color: theme.textPrimary }]} numberOfLines={2}>{item.name}</Text>
+                          {item.description ? <Text style={[styles.itemDescription, { color: theme.textSecondary }]} numberOfLines={1}>{item.description}</Text> : null}
+                          <Text style={[styles.itemMeta, { color: theme.textSecondary }]} numberOfLines={1}>{menuTypeLabel(item.menuType)} · {itemTypeLabel(item.itemType)}{item.position ? ` · ${item.position}` : ''}</Text>
+                        </View>
                       </View>
-                      <View style={styles.nameColumn}>
-                        <Text style={[styles.itemName, { color: theme.textPrimary }]} numberOfLines={1}>{item.name}</Text>
-                        {item.description ? <Text style={[styles.itemDescription, { color: theme.textSecondary }]} numberOfLines={1}>{item.description}</Text> : null}
-                        <Text style={[styles.itemMeta, { color: theme.textSecondary }]} numberOfLines={1}>{menuTypeLabel(item.menuType)} · {itemTypeLabel(item.itemType)}{item.position ? ` · ${item.position}` : ''}</Text>
-                      </View>
-                      <Text style={[styles.groupColumn, styles.tableText, { color: theme.textPrimary }]} numberOfLines={1}>{getCategoryName(item.categoryId)}</Text>
-                      <Text style={[styles.optionColumn, styles.tableText, { color: theme.textSecondary }]} numberOfLines={1}>{getModifierSummary(item)}</Text>
-                      <View style={styles.statusColumn}>
+                      <Text style={[styles.groupColumn, styles.tableText, { color: theme.textPrimary }]} numberOfLines={2}>{getCategoryName(item.categoryId)}</Text>
+                      <Text style={[styles.optionColumn, styles.tableText, { color: theme.textSecondary }]} numberOfLines={2}>{getModifierSummary(item)}</Text>
+                      <View style={[styles.statusColumn, styles.statusCell]}>
                         <StatusBadge tone={item.isAvailable ? 'success' : 'danger'} label={item.isAvailable ? 'Đang bán' : 'Ngừng bán'} />
                         <StatusBadge
                           tone={!item.trackStock ? 'neutral' : item.stockQuantity > 0 ? 'success' : 'danger'}
                           label={!item.trackStock ? 'Không theo dõi' : item.stockQuantity > 0 ? `${item.stockQuantity} tồn` : 'Hết tồn'}
                         />
                       </View>
-                      <Text style={[styles.itemPrice, styles.priceColumn, { color: theme.textPrimary }]}>{item.basePrice.toLocaleString('vi-VN')}</Text>
-                      <View style={styles.actionColumn}>
+                      <Text style={[styles.itemPrice, styles.priceColumn, { color: theme.textPrimary }]} numberOfLines={1}>{item.basePrice.toLocaleString('vi-VN')} đ</Text>
+                      <View style={[styles.actionColumn, styles.actionCell]}>
                         {isToggling ? (
                           <ActivityIndicator size="small" color={theme.primary} />
                         ) : (
@@ -1616,16 +1637,16 @@ const styles = StyleSheet.create({
   toolbar: { borderBottomWidth: 1, gap: spacing.md, padding: spacing.lg, paddingBottom: spacing.md },
   toolbarMobile: { padding: spacing.md },
   commandBar: { alignItems: 'center', flexDirection: 'row', gap: spacing.md },
-  commandBarMobile: { alignItems: 'stretch', flexDirection: 'column' },
+  commandBarMobile: { gap: spacing.sm },
   headerActions: { alignItems: 'center', flexDirection: 'row', flexShrink: 1, flexWrap: 'wrap', gap: spacing.sm, minWidth: 0 },
   searchBox: { alignItems: 'center', borderRadius: radii.md, borderWidth: 1, flex: 1, flexDirection: 'row', gap: spacing.sm, minHeight: spacing.touchTargetMobile, maxWidth: 560, paddingLeft: spacing.md, paddingRight: spacing.xs },
   searchInput: { flex: 1, fontFamily: typography.families.body, fontSize: typography.sizes.sm, minHeight: spacing.touchTargetMobile, minWidth: 0 },
   iconButton: { alignItems: 'center', borderRadius: radii.md, height: spacing.touchTargetMobile, justifyContent: 'center', width: spacing.touchTargetMobile },
   toolbarActions: { alignItems: 'center', flexDirection: 'row', gap: spacing.sm },
-  managementBody: { flex: 1, flexDirection: 'row', gap: spacing.md, padding: spacing.md },
+  managementBody: { flex: 1, flexDirection: 'row', gap: spacing.lg, minHeight: 0, padding: spacing.md },
   managementBodyMobile: { flexDirection: 'column', padding: spacing.sm },
-  filterSidebar: { flexShrink: 0, overflow: 'hidden', width: 252 },
-  filterContent: { gap: spacing.lg, padding: spacing.md },
+  filterSidebar: { flexShrink: 0, overflow: 'hidden', width: 216 },
+  filterContent: { gap: spacing.xl, padding: spacing.lg },
   filterSection: { gap: spacing.sm },
   filterSectionHeader: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' },
   filterTitle: { fontFamily: typography.families.bodySemibold, fontSize: typography.sizes.sm },
@@ -1636,49 +1657,58 @@ const styles = StyleSheet.create({
   radioRow: { alignItems: 'center', flexDirection: 'row', gap: spacing.sm, minHeight: 32 },
   radioDot: { alignItems: 'center', borderRadius: 8, borderWidth: 1.5, height: 16, justifyContent: 'center', width: 16 },
   radioDotInner: { borderRadius: 4, height: 8, width: 8 },
-  managementMain: { flex: 1, gap: spacing.md, minWidth: 0 },
-  mobileFilters: { padding: spacing.sm },
+  managementMain: { flex: 1, gap: spacing.md, minHeight: 0, minWidth: 0 },
+  mobileFilters: { flexShrink: 0, padding: spacing.sm },
+  mobileFilterToolbar: { alignItems: 'center', flexDirection: 'row', gap: spacing.sm },
+  mobileCategories: { flex: 1, minWidth: 0 },
+  mobileFilterDetails: { maxHeight: 160, marginTop: spacing.sm },
+  mobileFilterDetailsContent: { gap: spacing.md, paddingBottom: spacing.sm },
   categoryPills: { flexDirection: 'row', gap: spacing.sm },
   pill: { borderRadius: radii.pill, justifyContent: 'center', minHeight: spacing.touchTargetMobile, paddingHorizontal: spacing.md },
   pillText: { fontFamily: typography.families.bodySemibold, fontSize: typography.sizes.sm },
-  noticeBar: { alignItems: 'center', borderRadius: radii.md, flexDirection: 'row', gap: spacing.sm, minHeight: 52, paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
-  noticeBadge: { borderRadius: radii.pill, flexShrink: 0, fontFamily: typography.families.bodySemibold, fontSize: typography.sizes.xs, overflow: 'hidden', paddingHorizontal: spacing.sm, paddingVertical: 4 },
-  noticeText: { flex: 1, fontFamily: typography.families.bodySemibold, fontSize: typography.sizes.sm },
   centerContainer: { alignItems: 'center', flex: 1, justifyContent: 'center', padding: spacing.xl },
   loadingText: { fontFamily: typography.families.body, fontSize: typography.sizes.sm, marginTop: spacing.md },
-  menuTable: { flex: 1, overflow: 'hidden' },
-  tableScroller: { flex: 1 },
-  mobileFilterGroup: { gap: spacing.xs, marginTop: spacing.sm },
-  tableHeader: { alignItems: 'center', borderBottomWidth: 1, flexDirection: 'row', minHeight: 44, paddingHorizontal: spacing.sm },
-  headerItem: { fontFamily: typography.families.bodySemibold, fontSize: typography.sizes.xs },
-  itemRow: { alignItems: 'center', flexDirection: 'row', minHeight: 72, paddingHorizontal: spacing.sm, paddingVertical: spacing.sm },
+  menuTable: { flex: 1, minHeight: 0, overflow: 'hidden' },
+  tableScroller: { flex: 1, minHeight: 0 },
+  mobileFilterGroup: { gap: spacing.xs },
+  tableColumns: { alignItems: 'center', flexDirection: 'row', gap: spacing.md, paddingHorizontal: spacing.lg },
+  tableHeader: { borderBottomWidth: 1, minHeight: 48 },
+  headerItem: { fontFamily: typography.families.bodySemibold, fontSize: typography.sizes.sm },
+  itemRow: { minHeight: 82, paddingVertical: spacing.md },
   itemUnavailable: { opacity: 0.72 },
-  selectColumn: { alignItems: 'center', flexShrink: 0, justifyContent: 'center', width: 30 },
-  codeColumn: { flexShrink: 0, width: 112 },
-  nameColumn: { flex: 1.4, minWidth: 0, paddingRight: spacing.xs },
-  groupColumn: { flexShrink: 0, paddingRight: spacing.xs, width: 102 },
-  optionColumn: { flexShrink: 0, paddingRight: spacing.xs, width: 104 },
-  statusColumn: { alignItems: 'flex-start', flexShrink: 0, width: 92 },
-  priceColumn: { flexShrink: 0, textAlign: 'right', width: 82 },
-  actionHeaderColumn: { flexShrink: 0, textAlign: 'center', width: 104 },
-  actionColumn: { alignItems: 'center', flexDirection: 'row', flexShrink: 0, gap: 2, justifyContent: 'flex-end', width: 104 },
-  codeCell: { alignItems: 'center', flexDirection: 'row', gap: spacing.sm },
-  thumbnailContainer: { alignItems: 'center', borderRadius: radii.sm, height: 36, justifyContent: 'center', overflow: 'hidden', width: 36 },
+  selectColumn: { alignItems: 'center', flexShrink: 0, justifyContent: 'center', width: spacing.touchTargetMobile },
+  codeColumn: { flexShrink: 0, width: 86 },
+  nameColumn: { flex: 2.6, minWidth: 0 },
+  nameHeader: { paddingLeft: 40 + spacing.md },
+  nameCell: { alignItems: 'center', flexDirection: 'row', gap: spacing.md },
+  groupColumn: { flex: 1.15, minWidth: 0 },
+  optionColumn: { flex: 1.1, minWidth: 0 },
+  statusColumn: { flexShrink: 0, width: 118 },
+  statusCell: { alignItems: 'flex-start', gap: spacing.xs },
+  priceColumn: { flexShrink: 0, textAlign: 'right', width: 92 },
+  actionColumn: { flexShrink: 0, width: 100 },
+  actionHeader: { textAlign: 'right' },
+  actionCell: { alignItems: 'center', flexDirection: 'row', gap: spacing.sm, justifyContent: 'flex-end' },
+  thumbnailContainer: { alignItems: 'center', borderRadius: radii.md, flexShrink: 0, height: 40, justifyContent: 'center', overflow: 'hidden', width: 40 },
   thumbnail: { height: '100%', width: '100%' },
-  itemInfo: { flex: 1, gap: 2 },
+  itemInfo: { flex: 1, gap: 2, minWidth: 0 },
   itemCode: { fontFamily: typography.families.bodySemibold, fontSize: typography.sizes.xs, fontVariant: ['tabular-nums'] },
   itemName: { fontFamily: typography.families.bodySemibold, fontSize: typography.sizes.md, lineHeight: typography.lineHeights.md },
   itemMeta: { fontFamily: typography.families.bodyMedium, fontSize: typography.sizes.xs, lineHeight: typography.lineHeights.xs },
   itemDescription: { fontFamily: typography.families.body, fontSize: typography.sizes.xs, lineHeight: typography.lineHeights.xs },
-  tableText: { fontFamily: typography.families.body, fontSize: typography.sizes.sm },
-  itemPrice: { fontFamily: typography.families.operationalBold, fontSize: typography.sizes.sm, fontVariant: ['tabular-nums'] },
+  tableText: { fontFamily: typography.families.body, fontSize: typography.sizes.sm, lineHeight: typography.lineHeights.sm },
+  itemPrice: { fontFamily: typography.families.operationalBold, fontSize: typography.sizes.md, fontVariant: ['tabular-nums'] },
   switchTarget: { justifyContent: 'center', minHeight: spacing.touchTargetMobile, minWidth: spacing.touchTargetMobile },
+  checkboxTarget: { alignItems: 'center', height: spacing.touchTargetMobile, justifyContent: 'center', width: spacing.touchTargetMobile },
   checkbox: { alignItems: 'center', borderRadius: radii.xs, borderWidth: 1.5, height: 18, justifyContent: 'center', width: 18 },
   iconEditButton: { alignItems: 'center', borderRadius: radii.md, height: spacing.touchTargetMobile, justifyContent: 'center', width: spacing.touchTargetMobile },
   mobileList: { gap: spacing.md, paddingBottom: spacing.lg },
-  mobileItemCard: { gap: spacing.md, padding: spacing.md },
-  mobileItemHeader: { alignItems: 'center', flexDirection: 'row', gap: spacing.sm },
-  mobileItemFooter: { alignItems: 'center', flexDirection: 'row', gap: spacing.sm, justifyContent: 'space-between' },
+  mobileItemCard: { gap: spacing.md, padding: spacing.lg },
+  mobileItemHeader: { alignItems: 'flex-start', flexDirection: 'row', gap: spacing.md },
+  mobileItemFooter: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, justifyContent: 'space-between' },
+  mobilePriceRow: { borderTopWidth: 1, paddingTop: spacing.md },
+  mobileItemActions: { alignItems: 'center', flexDirection: 'row', gap: spacing.lg },
+  mobileEditAction: { flex: 1, minWidth: 0 },
   modalOverlay: { alignItems: 'center', flex: 1, justifyContent: 'center', padding: spacing.md },
   modalCard: { borderRadius: radii.md, borderWidth: 1, maxHeight: '94%', maxWidth: 760, overflow: 'hidden', width: '100%' },
   modalHeader: { alignItems: 'center', borderBottomWidth: 1, flexDirection: 'row', gap: spacing.md, justifyContent: 'space-between', paddingHorizontal: spacing.lg, paddingVertical: spacing.md },

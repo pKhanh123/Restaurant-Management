@@ -1,5 +1,5 @@
 import { getApiBaseUrl } from './config';
-import { ApiErrorResponse, OrderInvoiceDetailDto, OrderInvoiceFilter, OrderInvoiceListDataDto } from './contracts';
+import { ApiErrorResponse, OrderInvoiceDetailDto, OrderInvoiceFilter, OrderInvoiceListDataDto, UpdateOrderFulfillmentDto } from './contracts';
 
 function authHeaders(token?: string | null): Record<string, string> {
   return token ? { Authorization: 'Bearer ' + token } : {};
@@ -34,6 +34,13 @@ export async function fetchOrderInvoiceDetailApi(token: string | null, id: numbe
   const response = await fetch(`${getApiBaseUrl()}/api/orders/invoices/${id}`, { headers: authHeaders(token) });
   if (!response.ok) await throwApiError(response, 'Lỗi tải chi tiết hóa đơn');
   return (await response.json() as { data: { invoice: OrderInvoiceDetailDto } }).data.invoice;
+}
+
+export async function updateOrderFulfillmentApi(token: string | null, id: number, input: UpdateOrderFulfillmentDto): Promise<void> {
+  const response = await fetch(`${getApiBaseUrl()}/api/orders/${id}/fulfillment`, {
+    method: 'PATCH', headers: { ...authHeaders(token), 'Content-Type': 'application/json' }, body: JSON.stringify(input)
+  });
+  if (!response.ok) await throwApiError(response, 'Không thể cập nhật hình thức phục vụ');
 }
 
 export async function downloadOrderInvoiceExportApi(token: string | null, filter: OrderInvoiceFilter = {}, format: 'csv' | 'xlsx' = 'xlsx'): Promise<Blob> {

@@ -82,6 +82,18 @@ export const updateOrderStatusSchema = z.object({
   })
 });
 
+const fulfillmentRevision = { expectedUpdatedAt: z.string().datetime() };
+const fulfillmentId = z.number().int().positive().max(2_147_483_647);
+export const updateOrderFulfillmentSchema = z.discriminatedUnion('orderType', [
+  z.object({ ...fulfillmentRevision, orderType: z.literal('DINE_IN'), tableId: fulfillmentId }).strict(),
+  z.object({ ...fulfillmentRevision, orderType: z.literal('TAKE_AWAY') }).strict(),
+  z.object({
+    ...fulfillmentRevision, orderType: z.literal('DELIVERY'), deliveryPartnerId: fulfillmentId,
+    deliveryAddress: z.string().trim().min(3).max(255), deliveryFee: z.number().int().min(0).max(2_147_483_647)
+  }).strict()
+]);
+export type UpdateOrderFulfillmentInput = z.infer<typeof updateOrderFulfillmentSchema>;
+
 export const getOrdersQuerySchema = z.object({
   status: z.string().optional()
 });

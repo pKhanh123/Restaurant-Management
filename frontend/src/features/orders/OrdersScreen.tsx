@@ -20,6 +20,7 @@ import { AppIcon, Button, EmptyState, InlineAlert, ScreenHeader, StatusBadge, Su
 import { canVoidUnpaidInvoice, formatInvoiceDate, formatInvoiceMoney, getInvoiceCustomerLabel, getOrderStatusPresentation, getPaymentStatusLabel } from './invoiceViewModel';
 import { SalesReturnListScreen } from './SalesReturnListScreen';
 import { DeliveryPartnersScreen } from './DeliveryPartnersScreen';
+import { OrderFulfillmentEditor } from './OrderFulfillmentEditor';
 import { createOrderInvoicePdfHtml } from '../pos/receiptPdf';
 import { exportHtmlAsPdf } from '../../lib/pdfExport';
 
@@ -61,7 +62,7 @@ function InvoiceRow({ item, onPress }: { item: OrderInvoiceListItemDto; onPress:
 }
 
 export const OrdersScreen: React.FC = () => {
-  const { theme } = useTheme(); const { token, user } = useAuth(); const { latestOrderStatusChanged, latestOrderPaymentChanged, latestReturnChange, documentReconnectRevision, payOrder, voidOrder } = useRestaurant(); const { width } = useWindowDimensions();
+  const { theme } = useTheme(); const { token, user } = useAuth(); const { latestOrderStatusChanged, latestOrderPaymentChanged, latestOrderFulfillmentChange, latestReturnChange, documentReconnectRevision, payOrder, voidOrder } = useRestaurant(); const { width } = useWindowDimensions();
   const compact = width < 980;
   const [method, setMethod] = useState<PaymentMethod>('CASH');
   const [accountId, setAccountId] = useState<number | null>(null);
@@ -72,10 +73,21 @@ export const OrdersScreen: React.FC = () => {
   const [activeSection, setActiveSection] = useState<'invoices' | 'returns' | 'partners'>('invoices');
   const [filter, setFilter] = useState<OrderInvoiceFilter>(initialFilter); const [search, setSearch] = useState(''); const [from, setFrom] = useState(''); const [to, setTo] = useState('');
   const [data, setData] = useState<Awaited<ReturnType<typeof fetchOrderInvoicesApi>> | null>(null); const [detail, setDetail] = useState<OrderInvoiceDetailDto | null>(null);
+  const [editingFulfillment, setEditingFulfillment] = useState<OrderInvoiceDetailDto | null>(null);
   const [loading, setLoading] = useState(true); const [error, setError] = useState<string | null>(null); const [detailError, setDetailError] = useState<string | null>(null); const [exporting, setExporting] = useState<'csv' | 'xlsx' | 'pdf' | null>(null);
   const query = useMemo(() => ({ ...filter, search, from: from || undefined, to: to || undefined }), [filter, from, search, to]);
-  const load = useCallback(async () => { setLoading(true); setError(null); try { setData(await fetchOrderInvoicesApi(token, query)); } catch (e: any) { setError(e.message || 'Không thể tải danh sách hóa đơn'); } finally { setLoading(false); } }, [query, token]);
-  useEffect(() => { void load(); }, [load, latestOrderStatusChanged, latestOrderPaymentChanged]);
+  const listRequest = useRef(0);
+  const load = useCallback(async () => {
+    const request = ++listRequest.current;
+    setLoading(true); setError(null);
+    try {
+      const result = await fetchOrderInvoicesApi(token, query);
+      if (request === listRequest.current) setData(result);
+    } catch (e: unknown) {
+      if (request === listRequest.current) setError(e instanceof Error ? e.message : 'Không thể tải danh sách hóa đơn');
+    } finally { if (request === listRequest.current) setLoading(false); }
+  }, [query, token]);
+  useEffect(() => { void load(); }, [load, latestOrderStatusChanged, latestOrderPaymentChanged, latestOrderFulfillmentChange, documentReconnectRevision]);
   const setFilterPatch = (patch: Partial<OrderInvoiceFilter>) => setFilter(current => ({ ...current, page: 1, ...patch }));
   const toggle = <T extends string>(field: 'statuses' | 'paymentStatuses', value: T) => {
     const selected = (filter[field] || []) as T[]; setFilterPatch({ [field]: selected.includes(value) ? selected.filter(item => item !== value) : [...selected, value] } as Partial<OrderInvoiceFilter>);
@@ -83,7 +95,7 @@ export const OrdersScreen: React.FC = () => {
   const wantedDetail = useRef<number | null>(null);
   const requestVersion = useRef(0);
   const changeVersion = useRef(0);
-  const previouslySeen = useRef({ status: latestOrderStatusChanged, payment: latestOrderPaymentChanged, returned: latestReturnChange, reconnect: documentReconnectRevision });
+  const previouslySeen = useRef({ status: latestOrderStatusChanged, payment: latestOrderPaymentChanged, fulfillment: latestOrderFulfillmentChange, returned: latestReturnChange, reconnect: documentReconnectRevision });
   const [detailStale, setDetailStale] = useState(false);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailRevision, setDetailRevision] = useState(0);
@@ -93,13 +105,14 @@ export const OrdersScreen: React.FC = () => {
   }, []);
   useEffect(() => {
     const prev = previouslySeen.current;
-    previouslySeen.current = { status: latestOrderStatusChanged, payment: latestOrderPaymentChanged, returned: latestReturnChange, reconnect: documentReconnectRevision };
+    previouslySeen.current = { status: latestOrderStatusChanged, payment: latestOrderPaymentChanged, fulfillment: latestOrderFulfillmentChange, returned: latestReturnChange, reconnect: documentReconnectRevision };
     const id = wantedDetail.current;
     if (id !== null && ((prev.reconnect !== documentReconnectRevision) || (prev.returned !== latestReturnChange && latestReturnChange?.orderId === id) || (prev.status !== latestOrderStatusChanged && latestOrderStatusChanged?.orderId === id) ||
-                       (prev.payment !== latestOrderPaymentChanged && latestOrderPaymentChanged?.orderId === id))) {
+                       (prev.payment !== latestOrderPaymentChanged && latestOrderPaymentChanged?.orderId === id) ||
+                       (prev.fulfillment !== latestOrderFulfillmentChange && latestOrderFulfillmentChange?.orderIds.includes(id)))) {
       invalidateDetail();
     }
-  }, [documentReconnectRevision, invalidateDetail, latestOrderPaymentChanged, latestOrderStatusChanged, latestReturnChange]);
+  }, [documentReconnectRevision, invalidateDetail, latestOrderPaymentChanged, latestOrderFulfillmentChange, latestOrderStatusChanged, latestReturnChange]);
   const readDetail = useCallback(async (id: number, opening: boolean) => {
     const seq = ++requestVersion.current;
     const changesAtStart = changeVersion.current;
@@ -121,13 +134,17 @@ export const OrdersScreen: React.FC = () => {
       if (seq === requestVersion.current) setDetailLoading(false);
     }
   }, [token]);
+  useEffect(() => {
+    const id = wantedDetail.current;
+    if (id !== null && latestOrderFulfillmentChange?.orderIds.includes(id)) void readDetail(id, false);
+  }, [latestOrderFulfillmentChange, readDetail]);
   const closeDetail = useCallback(() => {
     wantedDetail.current = null; ++requestVersion.current;
-    setDetail(null); setDetailStale(false); setDetailLoading(false);
+    setDetail(null); setDetailStale(false); setDetailLoading(false); setEditingFulfillment(null);
   }, []);
   const openDetail = useCallback((id: number) => {
     wantedDetail.current = id;
-    setDetail(null); setDetailStale(false);
+    setDetail(null); setDetailStale(false); setEditingFulfillment(null);
     setMethod('CASH'); setAccountId(null); setShowVoidConfirm(false); setVoidReason('');
     return readDetail(id, true);
   }, [readDetail]);
@@ -144,7 +161,7 @@ export const OrdersScreen: React.FC = () => {
   };
   const exportFile = async (format: 'csv' | 'xlsx') => { setExporting(format); try { const blob = await downloadOrderInvoiceExportApi(token, query, format); if (!triggerDownload(blob, `Hoa_don_${new Date().toISOString().slice(0, 10)}.${format}`)) setError('File đã được tạo. Tải file hiện hỗ trợ trên giao diện Web.'); } catch (e: any) { setError(e.message || 'Không thể xuất hóa đơn'); } finally { setExporting(null); } };
   const canCollectInvoice = !!detail && canCollectOrderPayment(user?.role, detail.status, detail.paymentStatus) &&
-    (detail.orderType === 'TAKE_AWAY' || (detail.orderType === 'DINE_IN' && !!detail.reservationId &&
+    (detail.orderType === 'TAKE_AWAY' || detail.orderType === 'DELIVERY' || (detail.orderType === 'DINE_IN' && !!detail.reservationId &&
       (detail.createdByUser != null || detail.payLaterAuthorized === true)));
   const deposit = useStaffDepositQuote(token, detail, canCollectInvoice);
   const depositOnly = deposit.quote?.amountDue === 0;
@@ -210,20 +227,28 @@ export const OrdersScreen: React.FC = () => {
         </View></ScrollView>}
       </Surface>
     </View>
-    <Modal visible={Boolean(detail)} transparent animationType="slide" onRequestClose={closeDetail}>
+    <Modal visible={Boolean(detail)} transparent animationType="slide" onRequestClose={editingFulfillment ? () => setEditingFulfillment(null) : closeDetail}>
       <View style={[styles.modalBackdrop, { backgroundColor: theme.overlay }]}>
         <Surface level="raised" style={styles.detailCard}>
-          <View style={[styles.detailHeader, { borderBottomColor: theme.borderSubtle }]}>
+          {!editingFulfillment && <View style={[styles.detailHeader, { borderBottomColor: theme.borderSubtle }]}>
             <View style={styles.detailHeaderCopy}>
               <Text style={[styles.detailTitle, { color: theme.textPrimary }]}>{detail?.code}</Text>
               <Text style={[styles.muted, { color: theme.textSecondary }]}>{detail ? formatInvoiceDate(detail.createdAt) : ''}</Text>
             </View>
             <Pressable accessibilityRole="button" style={styles.closeButton} accessibilityLabel="Đóng chi tiết hóa đơn" onPress={closeDetail}><AppIcon icon={X} color={theme.textPrimary} /></Pressable>
-          </View>
-          {detail && <ScrollView style={styles.detailScroll} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.detailContent}>
+          </View>}
+          {editingFulfillment ? <ScrollView style={styles.detailScroll} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.detailContent}>
+            <OrderFulfillmentEditor order={editingFulfillment} onCancel={() => setEditingFulfillment(null)} onReload={() => {
+              setEditingFulfillment(null); void readDetail(editingFulfillment.id, false);
+            }} onUpdated={() => {
+              setEditingFulfillment(null); void refreshTraceAfterSave(editingFulfillment.id); void load();
+            }} />
+          </ScrollView> : detail && <ScrollView style={styles.detailScroll} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.detailContent}>
             {detailStale && <View testID="invoice-detail-stale"><InlineAlert tone="warning" message="Dữ liệu đã đổi ở máy khác. Tải lại hóa đơn trước khi thao tác; nội dung đang nhập được giữ." /><Button variant="quiet" loading={detailLoading} label="Tải lại hóa đơn" onPress={() => { if (detail) { if (deposit.required) deposit.invalidate(); const id = detail.id; const request = readDetail(id, false); const seq = requestVersion.current; void request.then(current => { if (current && wantedDetail.current === id && requestVersion.current === seq && deposit.required) void deposit.refresh(); }); } }} /></View>}
 
             {detailError ? <InlineAlert title="Không thể xử lý hóa đơn" message={detailError} /> : null}
+            {detail.fulfillmentEdit && <Button testID="invoice-edit-order-fulfillment" variant="secondary" label="Đổi hình thức phục vụ"
+              disabled={detailStale || detailLoading || collecting || voiding || showVoidConfirm} onPress={() => setEditingFulfillment(detail)} />}
                         {canCollectInvoice && <View style={{ gap: spacing.sm }}>
               <Text style={{ color: theme.textPrimary }}>{orderWorkflowLabel(detail.status, detail.paymentStatus, detail.payLaterAuthorized)}</Text>
               <StaffDepositQuote state={deposit} busy={collecting} />
@@ -235,7 +260,7 @@ export const OrdersScreen: React.FC = () => {
               </View>
               <CashbookAccountChoice token={token} paymentMethod={method} value={accountId} onChange={setAccountId} />
               </>}
-              <Button testID={detail.reservationId ? 'invoice-collect-booking' : 'invoice-collect-takeaway'}
+              <Button testID={detail.reservationId ? 'invoice-collect-booking' : detail.orderType === 'DELIVERY' ? 'invoice-collect-delivery' : 'invoice-collect-takeaway'}
                 label={depositOnly ? 'Xác nhận áp cọc' : 'Xác nhận đã nhận tiền'} loading={collecting}
                 disabled={detailStale || detailLoading || voiding || showVoidConfirm || (deposit.required && !deposit.quote)} onPress={() => void collectInvoice()} />
               <PayLaterApproval key={detail.id} order={detail} disabled={collecting || detailStale || detailLoading} onApproved={() => {
@@ -281,10 +306,10 @@ export const OrdersScreen: React.FC = () => {
             <InvoiceTracePanel invoiceId={detail.id} data={detail.reconciliation} />
             <OrderKitchenStockTrace key={detail.id} orderId={detail.id} token={token} revision={String(detailRevision)} />
           </ScrollView>}
-          <View style={[styles.detailActions, { borderTopColor: theme.borderSubtle }]}>
-            <Button variant="secondary" label="Đóng" onPress={() => setDetail(null)} />
+          {!editingFulfillment && <View style={[styles.detailActions, { borderTopColor: theme.borderSubtle }]}>
+            <Button variant="secondary" label="Đóng" onPress={closeDetail} />
             <Button variant="primary" label="In / lưu PDF" icon={Printer} loading={exporting === 'pdf'} disabled={!detail} onPress={() => void exportDetailPdf()} />
-          </View>
+          </View>}
         </Surface>
       </View>
     </Modal>

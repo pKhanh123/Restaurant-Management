@@ -7,6 +7,7 @@ import { authorize } from '../../middlewares/authorize';
 import { OrderInvoiceController } from './order-invoice.controller';
 import { SalesReturnController } from './sales-return.controller';
 import { DeliveryPartnerController } from './delivery-partner.controller';
+import { updateOrderFulfillmentSchema } from './orders.schemas';
 
 export const ordersRouter = Router();
 
@@ -52,6 +53,14 @@ ordersRouter.post('/', optionalAuthenticate, OrdersController.createOrder);
 
 // PATCH /api/orders/:id/status (Chuyen trang thai bep FSM: Chi KITCHEN va ADMIN)
 ordersRouter.patch('/:id/status', authenticate, authorize('KITCHEN', 'ADMIN'), OrdersController.updateOrderStatus);
+ordersRouter.patch('/:id/fulfillment', authenticate, authorize('CASHIER', 'ADMIN'), async (req, res, next) => {
+  try {
+    const id = z.coerce.number().int().positive().max(2_147_483_647).parse(req.params.id);
+    const input = updateOrderFulfillmentSchema.parse(req.body);
+    const { OrderFulfillmentService } = await import('./order-fulfillment.service');
+    res.json({ data: await OrderFulfillmentService.update(id, input, req.user!) });
+  } catch (error) { next(error); }
+});
 
 // POST /api/orders/:id/pay (Thanh toan don hang: Chi CASHIER va ADMIN duoc thu tien)
 ordersRouter.get('/:id/staff-payment-quote', authenticate, authorize('CASHIER', 'ADMIN'), OrdersController.staffPaymentQuote);

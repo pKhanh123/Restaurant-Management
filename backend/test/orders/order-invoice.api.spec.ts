@@ -115,4 +115,15 @@ describe('Order invoices read model API', () => {
     expect(invalid.status).toBe(400);
     expect(invalid.body.error.code).toBe('VALIDATION_ERROR');
   });
+
+  it('filters delivery invoices by order type, kitchen progress and payment independently', async () => {
+    const delivery = await prismaTest.order.create({ data: {
+      code: 'HD-DELIVERY-001', orderType: 'DELIVERY', status: 'READY', paymentStatus: 'UNPAID',
+      totalAmount: 70000, vatAmount: 5600, finalAmount: 75600
+    } });
+    const result = await request(app).get('/api/orders/invoices?orderTypes=DELIVERY&statuses=READY&paymentStatuses=UNPAID')
+      .set('Authorization', `Bearer ${cashierToken}`);
+    expect(result.status).toBe(200);
+    expect(result.body.data.items).toEqual([expect.objectContaining({ id: delivery.id, status: 'READY', paymentStatus: 'UNPAID' })]);
+  });
 });

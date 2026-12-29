@@ -14,7 +14,7 @@ const orderInvoiceQueryBaseSchema = z.object({
   to: dateOnly.optional(),
   statuses: csvEnum(['PENDING', 'PREPARING', 'READY', 'COMPLETED', 'CANCELLED']).optional(),
   paymentStatuses: csvEnum(['UNPAID', 'PAID', 'VOIDED']).optional(),
-  orderTypes: csvEnum(['DINE_IN', 'TAKE_AWAY']).optional(),
+  orderTypes: csvEnum(['DINE_IN', 'TAKE_AWAY', 'DELIVERY']).optional(),
   page: z.coerce.number().int().min(1).max(1_000_000).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(50)
 });

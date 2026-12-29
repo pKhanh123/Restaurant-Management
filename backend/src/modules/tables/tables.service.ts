@@ -1,4 +1,4 @@
-import { activeTableOrders } from '../orders/order-workflow';
+import { activeTableOrders, tableBlockingOrders } from '../orders/order-workflow';
 import { prisma } from '../../config/prisma';
 import { ApiError } from '../../lib/api-error';
 import { emitToAll, emitToRoom } from '../../lib/socket';
@@ -224,7 +224,7 @@ export class TablesService {
       const table = await tx.diningTable.findUnique({ where: { id } });
       if (!table) throw ApiError.notFound('Không tìm thấy bàn');
       const active = await tx.order.findFirst({
-        where: { tableId: id, status: { not: 'CANCELLED' }, OR: [activeTableOrders, { paymentStatus: { in: ['UNPAID', 'WAITING_CONFIRMATION'] } }] },
+        where: { tableId: id, ...tableBlockingOrders },
         select: { id: true }
       });
       if (active) {
@@ -413,6 +413,7 @@ export class TablesService {
       fromTableNumber: result.fromTableNumber,
       toTableNumber: result.toTableNumber
     });
+    emitToRoom('restaurant:staff', 'order:fulfillmentChanged', { orderIds: result.activeOrderIds });
 
     // Ghi nhận Audit Log
     await AuditService.log({

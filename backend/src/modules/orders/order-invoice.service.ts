@@ -5,6 +5,7 @@ import { ApiError } from '../../lib/api-error';
 import { collectInvoiceCredits, reconcileInvoice } from '../cashbook/sales-reconciliation.service';
 import { OrderInvoiceQuery } from './order-invoice.schemas';
 import { OrderInvoiceExportRow } from './order-invoice.export';
+import { orderFulfillmentCapabilities } from './order-workflow';
 
 const invoiceInclude = Prisma.validator<Prisma.OrderInclude>()({
   items: { include: { menuItem: { select: { sku: true, name: true } } }, orderBy: { id: 'asc' } },
@@ -31,6 +32,7 @@ export type OrderInvoiceDetail = OrderInvoiceListItem & {
   pricingSnapshot: OrderPricingSnapshot | null;
   reconciliation: Awaited<ReturnType<typeof reconcileInvoice>>;
   reservationId: number | null;
+  fulfillmentEdit: (ReturnType<typeof orderFulfillmentCapabilities> & { updatedAt: Date; tableId: number | null; deliveryPartnerId: number | null }) | null;
   deliveryFee: number; deliveryAddress: string | null; deliveryPartnerName: string | null; buzzerNumber: number | null;
   voucherCode: string | null; voidReason: string | null;
   paidAt: Date | null; notes: string | null; createdByUser: { id: number; name: string } | null;
@@ -82,11 +84,15 @@ function mapListItem(order: InvoiceRecord, paidAmount: number): OrderInvoiceList
 }
 
 function mapDetail(order: InvoiceRecord, reconciliation: OrderInvoiceDetail['reconciliation'], evidence: unknown): OrderInvoiceDetail {
+  const capabilities = orderFulfillmentCapabilities(order);
   return {
     ...mapListItem(order, reconciliation.totals.directReceived + reconciliation.totals.depositApplied), reconciliation, deliveryFee: order.deliveryFee, deliveryAddress: order.deliveryAddress,
     deliveryPartnerName: order.deliveryPartner?.name ?? null, buzzerNumber: order.buzzerNumber,
     pricingSnapshot: readOrderPricingSnapshot(evidence),
     voucherCode: order.voucherCode, voidReason: order.voidReason, reservationId: order.reservationId,
+    fulfillmentEdit: capabilities.canChangeType || capabilities.canMoveTable ? {
+      ...capabilities, updatedAt: order.updatedAt, tableId: order.tableId, deliveryPartnerId: order.deliveryPartnerId
+    } : null,
     paidAt: order.paidAt, notes: order.notes, createdByUser: order.createdByUser,
     items: order.items.map((item) => ({
       id: item.id, menuItemId: item.menuItemId, sku: item.menuItem.sku, menuItemName: item.menuItem.name,

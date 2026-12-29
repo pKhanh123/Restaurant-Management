@@ -18,6 +18,7 @@ import {
 import {
   CheckCircle2,
   FileText,
+  LayoutGrid,
   Minus,
   Plus,
   Search,
@@ -26,13 +27,12 @@ import {
   Trash2,
   Truck,
   Utensils,
-  UserRound,
   X
 } from 'lucide-react-native';
-import { MenuItemDto, OrderDto, OrderType, VoucherValidationResultDto } from '../../api/contracts';
+import { DiningTableDto, MenuItemDto, OrderDto, OrderType, VoucherValidationResultDto } from '../../api/contracts';
 import { DeliveryPartnerDto, fetchSelectableDeliveryPartnersApi } from '../../api/deliveryPartners';
 import { fetchCommissionAssigneesApi, type CommissionAssigneeDto } from '../../api/employeeCommissions';
-import { fetchSelectableCustomersApi, SelectableCustomerDto } from '../../api/customers';
+import type { SelectableCustomerDto } from '../../api/customers';
 import { orderWorkflowLabel } from '../../lib/orderWorkflow';
 import { CashbookAccountChoice } from '../cashbook/CashbookAccountChoice';
 import { PayLaterApproval } from './PayLaterApproval';
@@ -52,7 +52,9 @@ import { validateDeliveryDraft } from '../orders/deliveryPartnerViewModel';
 import { CommissionAssigneePicker } from './CommissionAssigneePicker';
 import { matchesPosMenuQuery, posWorkspaceLayout } from './posWorkspaceLayout';
 import { useCartVoucher } from './useCartVoucher';
-import { posCartTotal, posCheckoutTotal } from './posTotals';
+import { posCheckoutTotal } from './posTotals';
+import { PosCustomerField } from './PosCustomerField';
+import { PosDeliveryPane, PosOrderDetail, PosTablesPane, posTableName } from './PosWorkspacePanes';
 
 const formatVND = (amount: number) =>
   new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(amount);
@@ -62,7 +64,10 @@ interface CartPanelProps {
   cartItemCount: number;
   cartSubtotal: number;
   cartVat: number;
-  cartTotal: number;
+  checkoutTotal: number;
+  orderContext: string;
+  customer: SelectableCustomerDto | null;
+  onCustomer: (customer: SelectableCustomerDto | null) => void;
   appliedVoucher: VoucherValidationResultDto | null;
   voucherPending: boolean;
   voucherError: string | null;
@@ -83,7 +88,10 @@ const CartPanel: React.FC<CartPanelProps> = ({
   cartItemCount,
   cartSubtotal,
   cartVat,
-  cartTotal,
+  checkoutTotal,
+  orderContext,
+  customer,
+  onCustomer,
   appliedVoucher,
   voucherPending,
   voucherError,
@@ -110,24 +118,9 @@ const CartPanel: React.FC<CartPanelProps> = ({
   const checkoutButton = (
     <Button testID="btn-open-checkout" variant="primary" label="Xác nhận đơn" disabled={cart.length === 0 || voucherPending} onPress={onCheckout} />
   );
-  // On a short viewport only the action belongs in the fixed footer. Voucher
-  // details and totals must be able to scroll instead of displacing that action.
-  const renderCartBody = (content: React.ReactNode) => width ? (
-    <View style={styles.cartItems}>{content}</View>
-  ) : (
-    <ScrollView keyboardShouldPersistTaps="handled" style={styles.cartItems}>{content}</ScrollView>
-  );
-  const renderCartRows = (rows: React.ReactNode) => width ? (
-    <ScrollView keyboardShouldPersistTaps="handled" style={styles.cartItems} contentContainerStyle={styles.cartItemsContent}>
-      {rows}
-    </ScrollView>
-  ) : (
-    <View style={styles.cartItemsContent}>{rows}</View>
-  );
-
+  const customerField = <PosCustomerField customer={customer} onSelect={onCustomer} />;
   return (
     <Surface level="base" style={[styles.cartPanel, width ? { width, borderLeftColor: theme.borderSubtle, backgroundColor: theme.surfaceCanvas } : styles.cartPanelMobile]}>
-      {renderCartBody(<>
       {backToCatalog && <View style={styles.cartBack}><Button testID="pos-return-to-menu" variant="quiet" label="Về thực đơn" onPress={backToCatalog} /></View>}
       <View testID="pos-cart-summary" style={[styles.cartHeader, { borderBottomColor: theme.borderSubtle }]}>
         <View style={styles.cartHeadingCopy}>
@@ -135,14 +128,18 @@ const CartPanel: React.FC<CartPanelProps> = ({
             <AppIcon icon={ShoppingCart} color={theme.primary} size={20} />
             <Text accessibilityRole="header" style={[styles.cartTitle, { color: theme.textPrimary }]}>Giỏ hàng</Text>
           </View>
+          <Text testID="pos-order-context" style={[styles.cartCount, { color: theme.textSecondary }]}>{orderContext}</Text>
           <Text style={[styles.cartCount, { color: theme.textSecondary }]}>{cartItemCount} món đã chọn</Text>
         </View>
         {cart.length > 0 && <Button variant="quiet" label="Xóa giỏ" onPress={onClear} />}
       </View>
 
+      {width ? customerField : null}
+      <ScrollView keyboardShouldPersistTaps="handled" style={styles.cartItems}>
+      {width ? null : customerField}
       {cart.length === 0 ? (
         <EmptyState title="Giỏ hàng trống" description="Chọn một món trong thực đơn để bắt đầu tạo đơn." />
-      ) : renderCartRows(cart.map((item, index) => (
+      ) : <View style={styles.cartItemsContent}>{cart.map((item, index) => (
             <View key={`${item.menuItem.id}-${index}`} style={[styles.cartItem, { borderBottomColor: theme.borderSubtle }]}>
               <View style={styles.cartItemTop}>
                 <View style={styles.cartItemCopy}>
@@ -187,9 +184,9 @@ const CartPanel: React.FC<CartPanelProps> = ({
                 <Text style={[styles.cartItemPrice, { color: theme.textPrimary }]}>{formatVND(item.subtotal)}</Text>
               </View>
             </View>
-      )))}
+      ))}</View>}
 
-      <View style={[styles.cartTotals, { borderTopColor: theme.borderSubtle }]}>
+      {cart.length > 0 && <View style={[styles.cartTotals, { borderTopColor: theme.borderSubtle }]}>
         {/* Voucher Section */}
         {appliedVoucher ? (
           <View style={[styles.posVoucherBadge, { backgroundColor: theme.interactiveSecondary, borderColor: theme.primary }]}>
@@ -267,33 +264,44 @@ const CartPanel: React.FC<CartPanelProps> = ({
             {voucherPending ? 'Đang tính...' : formatVND(appliedVoucher ? appliedVoucher.vatAmount : cartVat)}
           </Text>
         </View>
+      </View>}
+      </ScrollView>
+      <View style={[styles.mobileCartFooter, { borderTopColor: theme.borderSubtle }]}>
         <View style={styles.grandTotalRow}>
           <Text style={[styles.grandTotalLabel, { color: theme.textPrimary }]}>Tổng thanh toán</Text>
           <Text testID="pos-cart-total" accessibilityLiveRegion="polite" style={[styles.grandTotalValue, { color: theme.primary }]}>
-            {voucherPending ? 'Đang tính...' : formatVND(posCartTotal(cartTotal, appliedVoucher))}
+            {voucherPending ? 'Đang tính...' : formatVND(checkoutTotal)}
           </Text>
         </View>
-        {width ? checkoutButton : null}
+        {checkoutButton}
       </View>
-      </>)}
-      {!width && (
-        <View style={[styles.mobileCartFooter, { borderTopColor: theme.borderSubtle }]}>
-          {checkoutButton}
-        </View>
-      )}
     </Surface>
   );
 };
+
+const workspaceTabs = [
+  { id: 'floor', label: 'Sơ đồ bàn', icon: LayoutGrid },
+  { id: 'menu', label: 'Thực đơn', icon: Utensils },
+  { id: 'delivery', label: 'Đơn giao', icon: Truck }
+] as const;
+
+const orderTypeNames: Record<OrderType, string> = { DINE_IN: 'Tại bàn', TAKE_AWAY: 'Mang đi', DELIVERY: 'Giao hàng' };
 
 export const POSScreen: React.FC = () => {
   const { theme } = useTheme();
   const { token } = useAuth();
   const { showToast } = useToast();
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
   const [workspaceWidth, setWorkspaceWidth] = useState<number | null>(null);
   const { split: isSplitLayout, menuColumns, cartWidth } = posWorkspaceLayout(workspaceWidth ?? width);
+  const compactHeight = !isSplitLayout && height < 550;
   const [menuQuery, setMenuQuery] = useState('');
   const [showMobileCart, setShowMobileCart] = useState(false);
+  const [workspaceTab, setWorkspaceTab] = useState<typeof workspaceTabs[number]['id']>('menu');
+  const [floorArea, setFloorArea] = useState('all');
+  const [floorStatus, setFloorStatus] = useState<'all' | 'AVAILABLE' | 'OCCUPIED' | 'cleaning'>('all');
+  const [viewedOrder, setViewedOrder] = useState<{ id: number; type: OrderType } | null>(null);
+  const [draftChange, setDraftChange] = useState<{ type: OrderType; table?: DiningTableDto } | null>(null);
   const {
     categories,
     allMenuItems,
@@ -317,8 +325,8 @@ export const POSScreen: React.FC = () => {
     updateCartCommissionEmployee,
     removeFromCart,
     clearCart,
-    tables,
-    createOrder, payOrder
+    tables, fetchTables, isLoadingTables,
+    createOrder, payOrder, latestOrderFulfillmentChange
   } = useRestaurant();
 
   const [isConfirmModalOpen, setIsConfirmModalOpen] = useState(false);
@@ -330,24 +338,28 @@ export const POSScreen: React.FC = () => {
   const [selectedDeliveryPartnerId, setSelectedDeliveryPartnerId] = useState<number | null>(null);
   const [deliveryAddress, setDeliveryAddress] = useState('');
   const [deliveryFeeText, setDeliveryFeeText] = useState('0');
-  const [customerSearch, setCustomerSearch] = useState('');
-  const [customerSuggestions, setCustomerSuggestions] = useState<SelectableCustomerDto[]>([]);
   const [selectedCustomer, setSelectedCustomer] = useState<SelectableCustomerDto | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [successOrderCode, setSuccessOrderCode] = useState<string | null>(null);
   const [createdOrder, setCreatedOrder] = useState<OrderDto | null>(null);
+  const [createdFulfillmentStale, setCreatedFulfillmentStale] = useState(false);
   const [collectionMethod, setCollectionMethod] = useState<PaymentMethod>('CASH');
   const [collectionAccountId, setCollectionAccountId] = useState<number | null>(null);
   const [isCollecting, setIsCollecting] = useState(false);
   const deposit = useStaffDepositQuote(token, createdOrder, isConfirmModalOpen && createdOrder?.paymentStatus === 'UNPAID');
   const depositOnly = deposit.quote?.amountDue === 0;
+  const fulfillmentStale = createdFulfillmentStale || !!(createdOrder && latestOrderFulfillmentChange?.orderIds.includes(createdOrder.id));
+
+  useEffect(() => {
+    if (createdOrder && latestOrderFulfillmentChange?.orderIds.includes(createdOrder.id)) setCreatedFulfillmentStale(true);
+  }, [createdOrder, latestOrderFulfillmentChange]);
 
   const collectCreatedOrder = async () => {
-    if (!createdOrder || createdOrder.paymentStatus !== 'UNPAID' || isCollecting || (deposit.required && !deposit.quote)) return;
+    if (!createdOrder || createdOrder.paymentStatus !== 'UNPAID' || fulfillmentStale || isCollecting || (deposit.required && !deposit.quote)) return;
     setIsCollecting(true); setSubmitError(null);
     try {
-      const result = await payOrder(createdOrder.id, depositOnly ? undefined : collectionMethod, depositOnly ? undefined : collectionAccountId, deposit.quote ?? undefined);
+      const result = await payOrder(createdOrder.id, depositOnly ? undefined : collectionMethod, depositOnly ? undefined : collectionAccountId, deposit.quote ?? undefined, createdOrder.finalAmount);
       if (!result.success || !result.order) {
         if (deposit.required) deposit.invalidate();
         setSubmitError(result.error || 'Không thể ghi nhận thanh toán.');
@@ -362,6 +374,7 @@ export const POSScreen: React.FC = () => {
     } finally { setIsCollecting(false); }
   };
   const [isReceiptModalOpen, setIsReceiptModalOpen] = useState(false);
+  useEffect(() => { if (fulfillmentStale) setIsReceiptModalOpen(false); }, [fulfillmentStale]);
   const [commissionAssignees, setCommissionAssignees] = useState<CommissionAssigneeDto[]>([]);
   const [safeDefaultCommissionEmployeeId, setSafeDefaultCommissionEmployeeId] = useState<number | null>(null);
 
@@ -391,8 +404,12 @@ export const POSScreen: React.FC = () => {
     }
   };
 
-  const selectableTables = tables.filter(table => table.status !== 'NEED_CLEANING' && table.status !== 'DIRTY');
-  const selectableVisits = selectableTables.find(table => table.id === selectedTableId)?.reservations ?? [];
+  const selectableTables = tables.filter(table => table.isActive !== false && table.status !== 'NEED_CLEANING' && table.status !== 'DIRTY');
+  const selectedTable = selectableTables.find(table => table.id === selectedTableId);
+  const selectableVisits = selectedTable?.reservations ?? [];
+  const orderContext = orderType === 'DINE_IN'
+    ? selectedTable ? `Tại bàn · ${posTableName(selectedTable)}` : 'Tại bàn · Chưa chọn bàn'
+    : orderTypeNames[orderType];
   const deliveryFee = Number(deliveryFeeText || 0);
   const checkoutTotal = posCheckoutTotal(cartTotal, appliedVoucher, orderType, deliveryFee);
 
@@ -401,23 +418,48 @@ export const POSScreen: React.FC = () => {
     void fetchSelectableDeliveryPartnersApi(token).then(setDeliveryPartners).catch(error => setSubmitError(error.message || 'Không thể tải đối tác giao hàng.'));
   }, [isConfirmModalOpen, orderType, token]);
 
-  useEffect(() => {
-    const search = customerSearch.trim();
-    if (!isConfirmModalOpen || search.length < 2) { setCustomerSuggestions([]); return; }
-    let active = true;
-    const timer = setTimeout(() => {
-      void fetchSelectableCustomersApi(token, search).then(result => { if (active) setCustomerSuggestions(result); }).catch(error => { if (active) setSubmitError(error.message || 'Không thể tra cứu khách hàng.'); });
-    }, 220);
-    return () => { active = false; clearTimeout(timer); };
-  }, [customerSearch, isConfirmModalOpen, token]);
+  const selectCustomer = (customer: SelectableCustomerDto | null) => {
+    setSelectedReservationId(null);
+    setSelectedCustomer(customer);
+  };
+
+  const changeDraftContext = (type: OrderType, table?: DiningTableDto) => {
+    setOrderType(type);
+    setSelectedTableId(table?.id ?? null);
+    setSelectedReservationId(null);
+    setSubmitError(null);
+    setDraftChange(null);
+    setViewedOrder(null);
+    setWorkspaceTab('menu');
+  };
+
+  const openDraftContext = (type: OrderType, table?: DiningTableDto) => {
+    if (type === orderType && (table?.id ?? null) === selectedTableId) {
+      setViewedOrder(null);
+      setWorkspaceTab('menu');
+      return;
+    }
+    if ((cart.length || selectedCustomer || selectedReservationId || deliveryAddress.trim()) &&
+      (orderType !== 'DINE_IN' || selectedTableId !== null || type !== 'DINE_IN')) {
+      setDraftChange({ type, table });
+      return;
+    }
+    changeDraftContext(type, table);
+  };
+
+  const openTable = (table: DiningTableDto) => {
+    const orderId = table.currentOrderId ?? table.orders?.[0]?.id;
+    if (table.status === 'OCCUPIED' && orderId) setViewedOrder({ id: orderId, type: 'DINE_IN' });
+    else if (table.status === 'AVAILABLE') openDraftContext('DINE_IN', table);
+  };
 
   const handleOpenConfirmModal = () => {
     if (cart.length === 0 || voucherPending) return;
     setSubmitError(null);
     setSuccessOrderCode(null);
-    const firstAvailable = selectableTables.find((table) => table.status === 'AVAILABLE');
-    setSelectedReservationId(null);
-    setSelectedTableId(firstAvailable ? firstAvailable.id : selectableTables[0]?.id ?? null);
+    if (orderType === 'DINE_IN' && selectedTableId === null) {
+      setSelectedTableId(selectableTables.find(table => table.status === 'AVAILABLE')?.id ?? null);
+    }
     setIsConfirmModalOpen(true);
   };
 
@@ -426,7 +468,7 @@ export const POSScreen: React.FC = () => {
       setSubmitError('Vui lòng chờ tính lại voucher trước khi xác nhận đơn.');
       return;
     }
-    if (orderType === 'DINE_IN' && !selectedTableId) {
+    if (orderType === 'DINE_IN' && !selectedTable) {
       setSubmitError('Vui lòng chọn bàn ăn cho đơn phục vụ tại chỗ.');
       return;
     }
@@ -458,8 +500,9 @@ export const POSScreen: React.FC = () => {
       setCollectionAccountId(null);
       setSuccessOrderCode(result.order.code);
       setCreatedOrder(result.order);
+      setCreatedFulfillmentStale(false);
       clearVoucher();
-      setSelectedCustomer(null); setCustomerSearch('');
+      setSelectedCustomer(null);
       showToast({
         type: 'success',
         title: 'Tạo đơn thành công! 🎉',
@@ -480,9 +523,17 @@ export const POSScreen: React.FC = () => {
     setIsConfirmModalOpen(false);
     setSuccessOrderCode(null);
     setSubmitError(null);
+    if (successOrderCode) {
+      setOrderType('DINE_IN');
+      setSelectedTableId(null);
+      setSelectedReservationId(null);
+      setSelectedDeliveryPartnerId(null);
+      setDeliveryAddress('');
+      setDeliveryFeeText('0');
+    }
   };
 
-  const isMobileBasket = !isSplitLayout && showMobileCart;
+  const isMobileBasket = !isSplitLayout && (showMobileCart || viewedOrder !== null);
   const visibleItems = filteredMenuItems.filter(item => matchesPosMenuQuery(item.name, menuQuery));
   const quantities = new Map<number, number>();
   for (const line of cart) quantities.set(line.menuItem.id, (quantities.get(line.menuItem.id) ?? 0) + line.quantity);
@@ -490,12 +541,28 @@ export const POSScreen: React.FC = () => {
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: theme.surfaceCanvas }]}>
       <View style={styles.workspace} onLayout={event => setWorkspaceWidth(event.nativeEvent.layout.width)}>
-        {!isMobileBasket && <View testID="pos-catalog-pane" style={[styles.catalogPane, { backgroundColor: theme.surfaceBase }]}>
-          <View style={styles.catalogHeader}>
-            <ScreenHeader
-              title="Thực đơn"
-              description="Chọn món để thêm vào đơn"
-            />
+        <View style={[styles.catalogPane, { backgroundColor: theme.surfaceBase }, isMobileBasket && styles.hidden]}>
+          <View accessibilityRole="tablist" accessibilityLabel="Không gian bán hàng" style={[styles.workspaceTabs, { borderBottomColor: theme.borderSubtle }]}>
+            {workspaceTabs.map(tab => {
+              const selected = workspaceTab === tab.id;
+              return <Pressable key={tab.id} testID={`pos-workspace-${tab.id}`} accessibilityRole="tab" aria-selected={selected} accessibilityState={{ selected }}
+                onPress={() => { setWorkspaceTab(tab.id); if (tab.id === 'menu') setViewedOrder(null); }}
+                style={({ pressed }) => [styles.workspaceTab, !isSplitLayout && styles.workspaceTabCompact, { backgroundColor: selected || pressed ? theme.interactiveSecondary : theme.surfaceBase }]}>
+                <AppIcon icon={tab.icon} size={16} color={selected ? theme.primary : theme.textSecondary} />
+                <Text numberOfLines={1} style={[styles.workspaceTabLabel, { color: selected ? theme.primary : theme.textPrimary }]}>{tab.label}</Text>
+              </Pressable>;
+            })}
+          </View>
+          {workspaceTab === 'floor' && <PosTablesPane tables={tables} loading={isLoadingTables} area={floorArea} status={floorStatus}
+            selectedId={orderType === 'DINE_IN' ? selectedTableId : null} onArea={setFloorArea} onStatus={setFloorStatus}
+            onTable={openTable} onTakeaway={() => openDraftContext('TAKE_AWAY')} onDelivery={() => openDraftContext('DELIVERY')}
+            onRefresh={() => void fetchTables()} />}
+          {workspaceTab === 'delivery' && <PosDeliveryPane selectedId={viewedOrder?.type === 'DELIVERY' ? viewedOrder.id : null}
+            newOrderId={createdOrder?.orderType === 'DELIVERY' ? createdOrder.id : undefined} onSelect={id => setViewedOrder({ id, type: 'DELIVERY' })}
+            onCreate={() => openDraftContext('DELIVERY')} />}
+          {workspaceTab === 'menu' && <View testID="pos-catalog-pane" style={styles.catalogPane}>
+          <View style={[styles.catalogHeader, compactHeight && styles.catalogHeaderCompact]}>
+            {!compactHeight && <ScreenHeader title="Thực đơn" />}
             <View style={[styles.menuSearch, { borderColor: theme.borderSubtle, backgroundColor: theme.surfaceCanvas }]}>
               <AppIcon icon={Search} size={18} color={theme.textSecondary} />
               <TextInput
@@ -536,15 +603,20 @@ export const POSScreen: React.FC = () => {
               data={visibleItems}
               keyExtractor={(item) => item.id.toString()}
               numColumns={menuColumns}
+              style={styles.cartItems}
               keyboardShouldPersistTaps="handled"
               contentContainerStyle={styles.listContent}
               columnWrapperStyle={menuColumns > 1 ? styles.menuRow : undefined}
               renderItem={({ item }) => <MenuItemCard item={item} variant="compact" selectedQuantity={quantities.get(item.id)} onPress={handleCardPress} />}
             />
           )}
-        </View>}
+          </View>}
+        </View>
 
-        {(isSplitLayout || isMobileBasket) && (
+        {viewedOrder && <PosOrderDetail key={viewedOrder.id} id={viewedOrder.id} width={isSplitLayout ? cartWidth : undefined}
+          onBack={() => { setViewedOrder(null); if (!isSplitLayout) setShowMobileCart(true); }}
+          onFulfillmentChanged={type => setViewedOrder(current => current?.id === viewedOrder.id ? { ...current, type } : current)} />}
+        {!viewedOrder && (isSplitLayout || isMobileBasket) && (
           <CartPanel
             width={isSplitLayout ? cartWidth : undefined}
             backToCatalog={isMobileBasket ? () => setShowMobileCart(false) : undefined}
@@ -552,7 +624,10 @@ export const POSScreen: React.FC = () => {
             cartItemCount={cartItemCount}
             cartSubtotal={cartSubtotal}
             cartVat={cartVat}
-            cartTotal={cartTotal}
+            checkoutTotal={checkoutTotal}
+            orderContext={orderContext}
+            customer={selectedCustomer}
+            onCustomer={selectCustomer}
             appliedVoucher={appliedVoucher}
             voucherPending={voucherPending}
             voucherError={voucherError}
@@ -575,14 +650,29 @@ export const POSScreen: React.FC = () => {
         <Surface level="base" style={[styles.mobileCartSummary, { borderTopColor: theme.borderSubtle }]}>
           <View testID="pos-cart-summary" style={styles.mobileCartSummaryCopy}>
             <Text style={[styles.mobileCartLabel, { color: theme.textPrimary }]}>Giỏ hàng · {cartItemCount} món</Text>
+            <Text testID="pos-order-context" style={[styles.cartCount, { color: theme.textSecondary }]}>{orderContext}</Text>
             <Text testID="pos-cart-total" accessibilityLiveRegion="polite" style={[styles.mobileCartTotal, { color: theme.textPrimary }]}>
-              {voucherPending ? 'Đang tính...' : formatVND(posCartTotal(cartTotal, appliedVoucher))}
+              {voucherPending ? 'Đang tính...' : formatVND(checkoutTotal)}
             </Text>
           </View>
           <Button testID="pos-open-mobile-cart" variant={cartItemCount > 0 ? 'primary' : 'secondary'} label="Xem giỏ" onPress={() => setShowMobileCart(true)} />
           {cartItemCount > 0 && <Button testID="btn-open-checkout" variant="secondary" label="Xác nhận" disabled={voucherPending} onPress={handleOpenConfirmModal} />}
         </Surface>
       )}
+      {draftChange && <Modal visible transparent animationType="fade" onRequestClose={() => setDraftChange(null)}>
+        <View style={[styles.modalBackdrop, styles.modalBackdropCentered, { backgroundColor: theme.overlay }]}>
+          <Surface level="raised" style={[styles.checkoutModal, styles.checkoutModalWide]}>
+            <View style={styles.checkoutBody}>
+              <Text accessibilityRole="header" style={[styles.modalTitle, { color: theme.textPrimary }]}>Đổi thông tin đơn nháp?</Text>
+              <Text style={{ color: theme.textSecondary }}>Giữ các món và khách đã chọn, rồi đổi đơn sang {draftChange.table ? posTableName(draftChange.table) : orderTypeNames[draftChange.type].toLocaleLowerCase('vi-VN')}.</Text>
+              <View style={styles.successActionsRow}>
+                <Button label="Bỏ qua" variant="secondary" onPress={() => setDraftChange(null)} />
+                <Button label="Đổi đơn nháp" onPress={() => changeDraftContext(draftChange.type, draftChange.table)} />
+              </View>
+            </View>
+          </Surface>
+        </View>
+      </Modal>}
       <Modal visible={isConfirmModalOpen} transparent animationType="slide" onRequestClose={handleCloseConfirmModal}>
         <View style={[styles.modalBackdrop, isSplitLayout && styles.modalBackdropCentered, { backgroundColor: theme.overlay }]}>
           <Surface level="raised" style={[styles.checkoutModal, isSplitLayout && styles.checkoutModalWide]}>
@@ -607,8 +697,9 @@ export const POSScreen: React.FC = () => {
                 <Text style={[styles.successTitle, { color: theme.textPrimary }]}>Đã tạo đơn {successOrderCode}</Text>
                 {createdOrder && <Text testID="pos-created-order-status" style={[styles.successDescription, { color: theme.textSecondary }]}>{orderWorkflowLabel(createdOrder.status, createdOrder.paymentStatus, createdOrder.payLaterAuthorized, createdOrder.orderType !== 'DELIVERY')}</Text>}
                 {submitError && <Text accessibilityRole="alert" style={{ color: theme.danger }}>{submitError}</Text>}
-                {createdOrder && <StaffOrderPricingSnapshot key={createdOrder.id} orderId={createdOrder.id} token={token} />}
-            {createdOrder?.paymentStatus === 'UNPAID' && createdOrder.orderType !== 'DELIVERY' && <View style={{ gap: 8 }}>
+                {fulfillmentStale && <InlineAlert tone="warning" message="Đơn đã đổi hình thức phục vụ. Mở chi tiết để xem thông tin mới nhất." />}
+                {createdOrder && !fulfillmentStale && <StaffOrderPricingSnapshot key={createdOrder.id} orderId={createdOrder.id} token={token} />}
+            {!fulfillmentStale && createdOrder?.paymentStatus === 'UNPAID' && createdOrder.orderType !== 'DELIVERY' && <View style={{ gap: 8 }}>
                   <StaffDepositQuote state={deposit} busy={isCollecting} />
                   {(!deposit.required || (deposit.quote && !depositOnly)) && <>
                   <Text style={{ color: theme.textPrimary }}>Chỉ xác nhận khi đã nhận đủ số tiền cần thu.</Text>
@@ -625,7 +716,11 @@ export const POSScreen: React.FC = () => {
                 </View>}
                 <Text style={[styles.successDescription, { color: theme.textSecondary }]}>Bạn có thể xem hóa đơn hoặc hoàn tất để tạo đơn mới.</Text>
                 <View style={styles.successActionsRow}>
-                  <Button testID="btn-view-receipt" variant="primary" label="Xem hóa đơn" icon={FileText} onPress={() => setIsReceiptModalOpen(true)} />
+                  <Button testID="btn-view-receipt" variant="primary" label="Xem hóa đơn" icon={FileText} disabled={fulfillmentStale} onPress={() => setIsReceiptModalOpen(true)} />
+                  {createdOrder && <Button testID="pos-open-created-order" variant="secondary" label="Xem chi tiết đơn" disabled={isCollecting} onPress={() => {
+                    handleCloseConfirmModal();
+                    setViewedOrder({ id: createdOrder.id, type: createdOrder.orderType });
+                  }} />}
                   <Button testID="btn-done-order" variant="secondary" label="Hoàn tất" onPress={handleCloseConfirmModal} />
                 </View>
               </ScrollView>
@@ -679,14 +774,7 @@ export const POSScreen: React.FC = () => {
                   </View>
                 </View>
 
-                <View style={styles.checkoutSection}>
-                  <Text style={[styles.sectionTitle, { color: theme.textPrimary }]}>Khách hàng (không bắt buộc)</Text>
-                  {selectedCustomer ? <View style={[styles.selectedCustomer, { backgroundColor: theme.interactiveSecondary, borderColor: theme.primary }]}>
-                    <AppIcon icon={UserRound} color={theme.primary} size={17} /><View style={{ flex: 1 }}><Text style={{ color: theme.textPrimary, fontFamily: typography.families.bodySemibold }}>{selectedCustomer.name}</Text><Text style={{ color: theme.textSecondary }}>{selectedCustomer.code}{selectedCustomer.phone ? ` · ${selectedCustomer.phone}` : ''}</Text></View><Pressable accessibilityRole="button" accessibilityLabel="Bỏ chọn khách hàng" onPress={() => { setSelectedReservationId(null); setSelectedCustomer(null); setCustomerSearch(''); }}><AppIcon icon={X} color={theme.textSecondary} size={18} /></Pressable>
-                  </View> : <TextInput accessibilityLabel="Tìm khách theo mã, tên, số điện thoại" value={customerSearch} onChangeText={setCustomerSearch} placeholder="Tìm theo mã, tên, số điện thoại" placeholderTextColor={theme.textSecondary} style={[styles.customerInput, { color: theme.textPrimary, borderColor: theme.borderSubtle }]} />}
-                  {!selectedCustomer && customerSuggestions.map(customer => <Pressable key={customer.id} accessibilityRole="button" onPress={() => { setSelectedReservationId(null); setSelectedCustomer(customer); setCustomerSuggestions([]); setSubmitError(null); }} style={[styles.customerSuggestion, { borderBottomColor: theme.borderSubtle }]}><View style={{ flex: 1 }}><Text style={{ color: theme.textPrimary, fontFamily: typography.families.bodySemibold }}>{customer.name}</Text><Text style={{ color: theme.textSecondary }}>{customer.code}{customer.phone ? ` · ${customer.phone}` : ''}{customer.group?.name ? ` · ${customer.group.name}` : ''}</Text></View><AppIcon icon={UserRound} color={theme.primary} size={17} /></Pressable>)}
-                  {!!customerSearch.trim() && customerSearch.trim().length >= 2 && !customerSuggestions.length && <Text style={{ color: theme.textSecondary }}>Không tìm thấy khách hàng phù hợp.</Text>}
-                </View>
+                <Text style={[styles.sectionTitle, { color: theme.textPrimary }]}>Khách hàng · {selectedCustomer?.name ?? 'Khách lẻ'}</Text>
 
                 {orderType === 'DINE_IN' && (
                   <View style={styles.checkoutSection}>
@@ -708,7 +796,7 @@ export const POSScreen: React.FC = () => {
                                 isSelected && { backgroundColor: theme.interactiveSecondary, borderColor: theme.primary }
                               ]}
                             >
-                              <Text style={[styles.tableNumber, { color: isSelected ? theme.primary : theme.textPrimary }]}>Bàn {table.tableNumber.toString().padStart(2, '0')}</Text>
+                              <Text style={[styles.tableNumber, { color: isSelected ? theme.primary : theme.textPrimary }]}>{posTableName(table)}</Text>
                               <Text style={[styles.tableStatus, { color: theme.textSecondary }]}>{table.status === 'OCCUPIED' ? 'Đang phục vụ' : 'Sẵn sàng'}</Text>
                             </Pressable>
                           );
@@ -764,8 +852,14 @@ export const POSScreen: React.FC = () => {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   workspace: { flex: 1, minHeight: 0, flexDirection: 'row' },
-  catalogPane: { flex: 1, minWidth: 0 },
-  catalogHeader: { paddingBottom: spacing.md, paddingHorizontal: spacing.lg, paddingTop: spacing.lg },
+  catalogPane: { flex: 1, minWidth: 0, minHeight: 0 },
+  hidden: { display: 'none' },
+  workspaceTabs: { borderBottomWidth: 1, flexDirection: 'row', gap: spacing.xs, padding: spacing.sm },
+  workspaceTab: { alignItems: 'center', borderRadius: radii.sm, flexDirection: 'row', gap: spacing.xs, justifyContent: 'center', minHeight: 44, paddingHorizontal: spacing.sm },
+  workspaceTabCompact: { flex: 1, minWidth: 0, paddingHorizontal: spacing.xs },
+  workspaceTabLabel: { flexShrink: 1, fontFamily: typography.families.bodySemibold, fontSize: typography.sizes.sm },
+  catalogHeader: { gap: spacing.sm, paddingBottom: spacing.md, paddingHorizontal: spacing.lg, paddingTop: spacing.lg },
+  catalogHeaderCompact: { paddingVertical: spacing.xs },
   centerContainer: { alignItems: 'center', flex: 1, gap: spacing.md, justifyContent: 'center', padding: spacing.xl },
   loadingText: { fontFamily: typography.families.body, fontSize: typography.sizes.sm },
   listContent: { paddingHorizontal: spacing.lg, paddingTop: spacing.sm, paddingBottom: spacing.xl },
@@ -776,7 +870,7 @@ const styles = StyleSheet.create({
   cartPanelMobile: { borderLeftWidth: 0, flex: 1, minHeight: 0 },
   cartBack: { alignItems: 'flex-start', paddingHorizontal: spacing.sm, paddingTop: spacing.xs },
   cartHeader: { alignItems: 'center', borderBottomWidth: 1, flexDirection: 'row', justifyContent: 'space-between', minHeight: 76, padding: spacing.lg },
-  cartHeadingCopy: { gap: 2 },
+  cartHeadingCopy: { flexShrink: 1, gap: 2 },
   cartHeadingRow: { alignItems: 'center', flexDirection: 'row', gap: spacing.sm },
   cartTitle: { fontFamily: typography.families.operationalBold, fontSize: typography.sizes.xl },
   cartCount: { fontFamily: typography.families.body, fontSize: typography.sizes.xs },
@@ -815,9 +909,6 @@ const styles = StyleSheet.create({
   modalClose: { alignItems: 'center', borderRadius: radii.sm, height: 44, justifyContent: 'center', width: 44 },
   checkoutBody: { gap: spacing.lg, padding: spacing.lg },
   checkoutSection: { gap: spacing.sm },
-  customerInput: { borderRadius: radii.sm, borderWidth: 1, minHeight: 44, paddingHorizontal: spacing.md },
-  customerSuggestion: { alignItems: 'center', borderBottomWidth: 1, flexDirection: 'row', minHeight: 48, paddingVertical: spacing.xs },
-  selectedCustomer: { alignItems: 'center', borderRadius: radii.sm, borderWidth: 1, flexDirection: 'row', gap: spacing.sm, minHeight: 54, paddingHorizontal: spacing.md },
   sectionTitle: { fontFamily: typography.families.bodySemibold, fontSize: typography.sizes.sm },
   orderTypeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   typeButton: { alignItems: 'center', borderRadius: radii.md, borderWidth: 1, flex: 1, flexDirection: 'row', gap: spacing.sm, minHeight: spacing.touchTargetPOS, paddingHorizontal: spacing.md },
@@ -831,7 +922,7 @@ const styles = StyleSheet.create({
   successPanel: { alignItems: 'center', gap: spacing.sm, padding: spacing.xl },
   successTitle: { fontFamily: typography.families.operationalBold, fontSize: typography.sizes.xl, textAlign: 'center' },
   successDescription: { fontFamily: typography.families.body, fontSize: typography.sizes.sm, lineHeight: typography.lineHeights.sm, maxWidth: 420, textAlign: 'center' },
-  successActionsRow: { flexDirection: 'row', gap: spacing.sm, justifyContent: 'center', marginTop: spacing.md, width: '100%' },
+  successActionsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, justifyContent: 'center', marginTop: spacing.md, width: '100%' },
   posVoucherBadge: {
     alignItems: 'center',
     borderRadius: radii.sm,

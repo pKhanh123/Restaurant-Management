@@ -127,6 +127,7 @@ interface RestaurantContextType {
 
   // Real-time Updates
   latestOrderStatusChanged?: SocketOrderStatusChangedPayload | null;
+  latestOrderFulfillmentChange?: { orderIds: number[] } | null;
   latestOrderPaymentChanged?: OrderPaymentEvent | null;
   inventoryRevision: number;
   tablesRevision: number;
@@ -213,6 +214,7 @@ export const RestaurantProvider: React.FC<{ children: ReactNode }> = ({ children
   const [documentReconnectRevision, setDocumentReconnectRevision] = useState(0);
   const lastDocumentConnectionToken = useRef<string | null>(null);
   const [latestOrderStatusChanged, setLatestOrderStatusChanged] = useState<SocketOrderStatusChangedPayload | null>(null);
+  const [latestOrderFulfillmentChange, setLatestOrderFulfillmentChange] = useState<{ orderIds: number[] } | null>(null);
 
   // KDS State (Bếp thời gian thực)
   const [kdsOrders, setKdsOrders] = useState<OrderDto[]>([]);
@@ -825,6 +827,15 @@ export const RestaurantProvider: React.FC<{ children: ReactNode }> = ({ children
       }
     });
 
+    socket.on('order:fulfillmentChanged', (event?: { orderIds?: number[] }) => {
+      if (!Array.isArray(event?.orderIds)) return;
+      const orderIds = event.orderIds.filter(id => Number.isSafeInteger(id) && id > 0);
+      if (!orderIds.length) return;
+      setLatestOrderFulfillmentChange({ orderIds });
+      if (user?.role === 'KITCHEN' || user?.role === 'ADMIN') void fetchKDSOrders();
+      if (user?.role === 'CASHIER' || user?.role === 'ADMIN') void fetchTables(true);
+    });
+
     // Inventory Low Stock Alert (Real-time từ Bếp hoặc Thanh toán tự động trừ kho)
     socket.on('inventory:lowStockAlert', (alert: LowStockAlertDto) => {
       setLowStockAlerts((prev) => {
@@ -1416,6 +1427,7 @@ export const RestaurantProvider: React.FC<{ children: ReactNode }> = ({ children
         transferTable,
         voidOrder,
         latestOrderStatusChanged,
+        latestOrderFulfillmentChange,
         latestDrawerChange, latestCashbookAccounts, latestReservationChange, latestReturnChange, documentReconnectRevision,
         latestOrderPaymentChanged,
         inventoryRevision,

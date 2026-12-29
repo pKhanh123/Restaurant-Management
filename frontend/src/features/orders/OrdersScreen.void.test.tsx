@@ -16,6 +16,7 @@ vi.mock('../pos/PayLaterApproval', () => ({ PayLaterApproval: () => null }));
 vi.mock('../cashbook/CashbookAccountChoice', () => ({ CashbookAccountChoice: () => null }));
 vi.mock('./SalesReturnListScreen', () => ({ SalesReturnListScreen: () => null }));
 vi.mock('./DeliveryPartnersScreen', () => ({ DeliveryPartnersScreen: () => null }));
+vi.mock('../../api/deliveryPartners', () => ({ fetchSelectableDeliveryPartnersApi: vi.fn() }));
 vi.mock('../pos/receiptPdf', () => ({ createOrderInvoicePdfHtml: () => '' }));
 vi.mock('../../api/cashbook', () => ({}));
 vi.mock('../../lib/pdfExport', () => ({ exportHtmlAsPdf: vi.fn() }));

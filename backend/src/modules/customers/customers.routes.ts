@@ -8,6 +8,7 @@ import { CustomersController } from './customers.controller';
 export const customersRouter = Router();
 
 customersRouter.get('/selectable', authenticate, authorize('CASHIER', 'ADMIN'), CustomersController.selectable);
+customersRouter.post('/pos', authenticate, authorize('CASHIER', 'ADMIN'), CustomersController.createForPos);
 customersRouter.get('/groups', authenticate, authorize('ADMIN'), CustomersController.groups);
 customersRouter.get('/', authenticate, authorize('ADMIN'), CustomersController.list);
 customersRouter.get('/:id/timeline', authenticate, authorize('ADMIN'), async (req, res, next) => {

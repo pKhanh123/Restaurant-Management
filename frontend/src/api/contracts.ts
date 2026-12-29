@@ -483,6 +483,13 @@ export interface OrderInvoicePricingSnapshotDto {
   lines: Array<{menuItemId:number;name:string;unitBase:number;unitPrice:number;modifierDelta:number;modifiers:Array<{groupName:string;optionName:string;priceDelta:number}>;priceList:{id:number;code:string;name:string;version:number|null}|null}>;
 }
 export interface OrderInvoiceDetailDto extends OrderInvoiceListItemDto {
+  fulfillmentEdit?: {
+    updatedAt: string;
+    tableId: number | null;
+    deliveryPartnerId: number | null;
+    canMoveTable: boolean;
+    canChangeType: boolean;
+  } | null;
   pricingSnapshot?: OrderInvoicePricingSnapshotDto | null;
   reservationId?: number | null;
   reconciliation?: import('./cashTrace').InvoiceReconciliation;
@@ -507,6 +514,12 @@ export interface OrderInvoiceDetailDto extends OrderInvoiceListItemDto {
     selectedModifiers: unknown;
   }>;
 }
+
+export type UpdateOrderFulfillmentDto = { expectedUpdatedAt: string } & (
+  | { orderType: 'DINE_IN'; tableId: number }
+  | { orderType: 'TAKE_AWAY' }
+  | { orderType: 'DELIVERY'; deliveryPartnerId: number; deliveryAddress: string; deliveryFee: number }
+);
 
 export interface OrderInvoiceListDataDto {
   items: OrderInvoiceListItemDto[];

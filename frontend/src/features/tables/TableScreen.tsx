@@ -212,7 +212,7 @@ export const TableScreen: React.FC = () => {
   const handlePay = async () => {
     if (!selectedTable?.orders || !activeOrder || !canPay || isProcessingPay || (deposit.required && !deposit.quote)) return;
     setIsProcessingPay(true);
-    const result = await payOrder(activeOrder.id, depositOnly ? undefined : paymentMethod, depositOnly ? undefined : financialAccountId, deposit.quote ?? undefined);
+    const result = await payOrder(activeOrder.id, depositOnly ? undefined : paymentMethod, depositOnly ? undefined : financialAccountId, deposit.quote ?? undefined, activeOrder.finalAmount);
     setIsProcessingPay(false);
 
     if (!result.success) {

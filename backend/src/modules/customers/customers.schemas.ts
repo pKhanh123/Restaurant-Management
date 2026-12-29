@@ -22,6 +22,12 @@ export const customerCreateSchema = z.object({
   isActive: z.boolean().optional()
 });
 
+export const posCustomerCreateSchema = customerCreateSchema.pick({ name: true }).extend({
+  phone: z.string().trim().max(30).regex(/^\+?[0-9 .()-]+$/, 'Số điện thoại không hợp lệ')
+    .transform(value => value.replace(/\D/g, ''))
+    .pipe(z.string().min(8, 'Số điện thoại phải có ít nhất 8 chữ số').max(15, 'Số điện thoại quá dài'))
+}).strict();
+
 export const customerListQuerySchema = z.object({
   search: z.string().trim().max(160).optional(),
   isActive: z.enum(['true', 'false', 'all']).optional(),

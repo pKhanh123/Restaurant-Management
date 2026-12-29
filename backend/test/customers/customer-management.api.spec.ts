@@ -8,20 +8,23 @@ import { prismaTest, truncateAllTables } from '../helpers/database';
 describe('customer management API', () => {
   let adminToken: string;
   let cashierToken: string;
+  let kitchenToken: string;
 
   const auth = (token: string) => ({ Authorization: `Bearer ${token}` });
 
   beforeEach(async () => {
     await truncateAllTables();
-    const [admin, cashier] = await Promise.all([
+    const [admin, cashier, kitchen] = await Promise.all([
       prismaTest.user.create({ data: { username: `customer-admin-${Date.now()}`, passwordHash: 'hash', name: 'Quản lý', role: 'ADMIN' } }),
-      prismaTest.user.create({ data: { username: `customer-cashier-${Date.now()}`, passwordHash: 'hash', name: 'Thu ngân', role: 'CASHIER' } })
+      prismaTest.user.create({ data: { username: `customer-cashier-${Date.now()}`, passwordHash: 'hash', name: 'Thu ngân', role: 'CASHIER' } }),
+      prismaTest.user.create({ data: { username: `customer-kitchen-${Date.now()}`, passwordHash: 'hash', name: 'Bếp', role: 'KITCHEN' } })
     ]);
     const sign = (user: typeof admin) => jwt.sign({ sub: String(user.id), username: user.username, name: user.name, role: user.role }, env.JWT_SECRET, {
       algorithm: 'HS256', expiresIn: '1h', issuer: env.JWT_ISSUER, audience: env.JWT_AUDIENCE
     });
     adminToken = sign(admin);
     cashierToken = sign(cashier);
+    kitchenToken = sign(kitchen);
   });
 
   it('creates a grouped customer with generated code and exposes it to staff selection', async () => {
@@ -49,6 +52,29 @@ describe('customer management API', () => {
   it('does not allow a cashier to alter customer master data', async () => {
     expect((await request(app).post('/api/customers/groups').set(auth(cashierToken)).send({ code: 'NO', name: 'Không quyền' })).status).toBe(403);
     expect((await request(app).post('/api/customers').set(auth(cashierToken)).send({ name: 'Không quyền' })).status).toBe(403);
+  });
+
+  it('lets a cashier create a minimal profile once and returns the existing active customer on a repeated phone', async () => {
+    const input = { name: 'Khách tại quầy', phone: '0903 000 281' };
+    expect((await request(app).post('/api/customers/pos').set(auth(kitchenToken)).send(input)).status).toBe(403);
+    expect((await request(app).post('/api/customers/pos').set(auth(cashierToken)).send({ ...input, groupId: 101 })).status).toBe(400);
+    expect((await request(app).post('/api/customers/pos').set(auth(cashierToken)).send({ ...input, phone: 'abc' })).status).toBe(400);
+
+    const endpoint = () => request(app).post('/api/customers/pos').set(auth(cashierToken));
+    const results = await Promise.all([endpoint().send(input), endpoint().send({ ...input, phone: '0903000281' })]);
+    expect(results.map(result => result.status).sort()).toEqual([200, 201]);
+    const created = results.find(result => result.status === 201)!.body.data;
+    const repeated = results.find(result => result.status === 200)!.body.data;
+    expect(created).toEqual({
+      created: true,
+      customer: { id: expect.any(Number), code: expect.stringMatching(/^KH\d+$/), name: input.name, phone: '0903000281', groupId: null, group: null }
+    });
+    expect(repeated).toEqual({ customer: created.customer, created: false });
+    expect(await prismaTest.customer.count()).toBe(1);
+    expect(await prismaTest.auditLog.count({ where: { action: 'CUSTOMER_CREATED', targetId: created.customer.id } })).toBe(1);
+
+    await prismaTest.customer.update({ where: { id: created.customer.id }, data: { isActive: false } });
+    expect((await endpoint().send(input)).status).toBe(409);
   });
 
   it('returns customer groups and derives sales and unpaid balance from linked orders before applying amount filters', async () => {
