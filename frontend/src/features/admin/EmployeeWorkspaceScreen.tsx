@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { BadgeDollarSign, Banknote, CalendarDays, Clock3, Settings, Users } from 'lucide-react-native';
 import { useTheme } from '../../contexts/ThemeContext';
 import { radii, spacing, typography } from '../../theme';
@@ -24,7 +24,8 @@ export const EmployeeWorkspaceScreen: React.FC = () => {
     const target = targets[destination]; if (target) setSection(target);
   };
   return <View style={[styles.container, { backgroundColor: theme.surfaceCanvas }]}>
-    <View accessibilityRole="tablist" style={[styles.subnav, { backgroundColor: theme.surfaceBase, borderBottomColor: theme.borderSubtle }]}>
+    <ScrollView horizontal style={[styles.subnav, { backgroundColor: theme.surfaceBase, borderBottomColor: theme.borderSubtle }]} contentContainerStyle={styles.tabs}>
+    <View accessibilityRole="tablist" accessibilityLabel="Quản lý nhân viên và tài khoản" style={styles.tablist}>
       <Pressable
         testID="employee-workspace-directory"
         accessibilityRole="tab"
@@ -85,10 +86,12 @@ export const EmployeeWorkspaceScreen: React.FC = () => {
         <AppIcon icon={Settings} color={section === 'settings' ? theme.primary : theme.textSecondary} size={18} />
         <Text style={[styles.tabText, { color: section === 'settings' ? theme.textPrimary : theme.textSecondary }]}>Thiết lập nhân viên</Text>
       </Pressable>
-    <Pressable testID="employee-workspace-accounts" accessibilityRole="tab" accessibilityState={{ selected: section === 'accounts' }} onPress={() => setSection('accounts')} style={styles.tab}>
-      <Text style={[styles.tabText, { color: theme.textPrimary }]}>Tài khoản đăng nhập</Text>
+    <Pressable testID="employee-workspace-accounts" accessibilityRole="tab" accessibilityState={{ selected: section === 'accounts' }} onPress={() => setSection('accounts')} style={[styles.tab, section === 'accounts' && { backgroundColor: theme.interactiveSecondary, borderBottomColor: theme.primary }]}>
+      <AppIcon icon={Users} color={section === 'accounts' ? theme.primary : theme.textSecondary} size={18} />
+      <Text style={[styles.tabText, { color: section === 'accounts' ? theme.textPrimary : theme.textSecondary }]}>Tài khoản đăng nhập</Text>
     </Pressable>
     </View>
+    </ScrollView>
     <View style={styles.content}>
       {section === 'accounts' ? <AccountManagementScreen /> : section === 'directory'
         ? <EmployeeManagementScreen />
@@ -107,7 +110,9 @@ export const EmployeeWorkspaceScreen: React.FC = () => {
 
 const styles = StyleSheet.create({
   container: { flex: 1, minHeight: 0 },
-  subnav: { alignItems: 'stretch', borderBottomWidth: 1, flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: spacing.lg },
+  subnav: { flexGrow: 0, flexShrink: 0, borderBottomWidth: 1 },
+  tabs: { paddingHorizontal: spacing.lg },
+  tablist: { alignItems: 'stretch', flexDirection: 'row' },
   tab: { alignItems: 'center', borderBottomColor: 'transparent', borderBottomWidth: 3, borderTopLeftRadius: radii.sm, borderTopRightRadius: radii.sm, flexDirection: 'row', gap: spacing.sm, justifyContent: 'center', minHeight: spacing.touchTargetMobile, paddingHorizontal: spacing.md },
   tabText: { fontFamily: typography.families.bodySemibold, fontSize: typography.sizes.sm },
   content: { flex: 1, minHeight: 0 }

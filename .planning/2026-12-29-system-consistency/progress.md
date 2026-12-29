@@ -22,3 +22,10 @@
 - Chưa thử Android/iOS thật, chưa đánh giá forecast bằng doanh số thật, chưa kiểm hạ tầng proxy production.
 - GitHub connector chưa được kết nối; Git CLI và REST public API vẫn hoạt động. Python trust store gặp chứng chỉ hết hạn, chuyển PowerShell HTTPS tiêu chuẩn, không tắt xác minh TLS.
 - Remote có hai push URL: chỉ phát hành bằng URL pKhanh123 tường minh. Upstream không lệch tại lần fetch trước commit; CI sẽ được đọc sau push.
+
+## CI và sửa bố cục phát hiện từ xa
+
+- Đã push commit `e408320` tới đúng repo/nhánh, xác nhận SHA bằng ls-remote, working tree sạch trước sửa CI.
+- [CI 52578581690](https://github.com/pKhanh123/Restaurant-Management/actions/runs/52578581690): typecheck/lint/backend/frontend và Playwright mở rộng xanh; Playwright chuẩn 170/172 đạt. Hai ca cùng thất bại ở 320×490: tab Tài khoản mới khiến điều hướng Nhân viên xuống nhiều hàng, che nút thêm ngày nghỉ.
+- Đã tải artifact có trace và đọc log/ảnh lỗi. Sửa gốc bằng thanh tab cuộn ngang theo mẫu ReportsWorkspace, giữ vùng nội dung; thêm kiểm chứng form tài khoản vào suite bố cục hiện có, không force click hoặc tăng timeout để che lỗi.
+- Frontend 447/447, typecheck và build sau sửa đạt; lint 0 lỗi, 12 cảnh báo frontend cũ. Playwright bố cục và các luồng mới chạy lại 10/10 đạt; đã xem ảnh form ngày nghỉ ở 320×490, nút Lưu/Bỏ qua đều nằm trong màn hình. CI trên commit bổ sung được kiểm sau push.

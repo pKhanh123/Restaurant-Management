@@ -4,7 +4,7 @@ import { act, create } from 'react-test-renderer';
 import { describe, expect, it, vi } from 'vitest';
 
 const { native } = vi.hoisted(() => ({ native: (name: string) => { const C = (props: any) => React.createElement(name, props, props.children); C.displayName = name; return C; } }));
-vi.mock('react-native', () => ({ Pressable: native('Pressable'), StyleSheet: { create: (s: any) => s }, Text: native('Text'), View: native('View') }));
+vi.mock('react-native', () => ({ Pressable: native('Pressable'), ScrollView: native('ScrollView'), StyleSheet: { create: (s: any) => s }, Text: native('Text'), View: native('View') }));
 vi.mock('lucide-react-native', () => { const Icon = native('Icon'); return { BadgeDollarSign: Icon, Banknote: Icon, CalendarDays: Icon, Clock3: Icon, Settings: Icon, Users: Icon }; });
 vi.mock('../../ui', () => ({ AppIcon: () => React.createElement('Icon') }));
 vi.mock('../../contexts/ThemeContext', () => ({ useTheme: () => ({ theme: { surfaceBase: '#fff', surfaceCanvas: '#f4f3f0', interactiveSecondary: '#fff1dd', primary: '#b42318', textPrimary: '#24211f', textSecondary: '#6b6560', borderSubtle: '#d8d4ce' } }) }));

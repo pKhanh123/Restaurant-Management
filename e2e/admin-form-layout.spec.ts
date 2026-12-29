@@ -12,7 +12,7 @@ async function reachable(control: Locator) {
 }
 
 for (const { width, height } of [{ width: 320, height: 490 }, { width: 393, height: 620 }]) {
-  test(`admin forms retain usable controls at ${width}×${height}`, async ({ page }) => {
+  test(`admin forms retain usable controls at ${width}×${height}`, async ({ page }, info) => {
     await page.setViewportSize({ width, height });
     const writes: string[] = [];
     await page.route(/\/api\//, async route => {
@@ -35,8 +35,9 @@ for (const { width, height } of [{ width: 320, height: 490 }, { width: 393, heig
     await test.step('voucher',async()=>{await id('tab-vouchers').click(); await role('Tạo voucher').click(); const form=id('voucher-create-form'); await reachable(form.getByRole('textbox').first()); await form.getByRole('textbox').first().fill('DO-NOT-SAVE'); await reachable(role('Hủy')); await role('Hủy').click();});
     await test.step('customer',async()=>{await id('tab-customers').click(); await role('Khách hàng mới').click();const form=id('customer-form'); await reachable(form.getByRole('textbox',{name:'Tên khách hàng *',exact:true}));await role('Đóng',form).click();});
     await test.step('customer group',async()=>{if (width < 720)await role('Mở bộ lọc').click(); await role('Tạo mới').click(); const form=id('customer-group-form'); await reachable(form.getByRole('textbox',{name:'Tên nhóm *',exact:true})); await reachable(role('Đóng',form));await role('Đóng',form).click();});
-    await test.step('employee/department',async()=>{await id('tab-employees').click();await id('employee-add').click();await reachable(id('employee-name'));await id('employee-section-work').click();await id('employee-form-department-filter').click();await reachable(id('employee-form-department-new-name'));await role('Bỏ qua').click();});
-    await test.step('holiday',async()=>{await id('employee-workspace-settings').click();await id('settings-nav-calendar').click();await id('holiday-add').click();await reachable(id('holiday-start')); await reachable(id('holiday-end')); await reachable(id('holiday-save')); await id('employee-holiday-form').getByText('Bỏ qua',{exact:true}).click();});
+    await test.step('accounts',async()=>{await id('tab-employees').click();await id('employee-workspace-accounts').click();await role('Cấp tài khoản').click();await reachable(page.getByLabel('Tên đăng nhập',{exact:true}));await reachable(role('Đóng form tài khoản'));await role('Đóng form tài khoản').click();});
+    await test.step('employee/department',async()=>{await id('employee-workspace-directory').click();await id('employee-add').click();await reachable(id('employee-name'));await id('employee-section-work').click();await id('employee-form-department-filter').click();await reachable(id('employee-form-department-new-name'));await role('Bỏ qua').click();});
+    await test.step('holiday',async()=>{await id('employee-workspace-settings').click();await id('settings-nav-calendar').click();await id('holiday-add').click();await reachable(id('holiday-start')); await reachable(id('holiday-end')); await reachable(id('holiday-save'));await page.screenshot({path:info.outputPath('employee-holiday-controls.png')}); await id('employee-holiday-form').getByText('Bỏ qua',{exact:true}).click();});
     await test.step('menu item',async()=>{await id('tab-menu').click();await id('admin-btn-add-item').click();await reachable(role('Đóng biểu mẫu')); await role('Đóng biểu mẫu').click();});
     await test.step('bulk price formula', async () => {
       await id('tab-pricing').click();
