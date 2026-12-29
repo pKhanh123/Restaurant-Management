@@ -34,10 +34,14 @@ test('Layout A keeps cart access and KDS lanes reachable across viewport widths'
       await Promise.all([pos, kds].map(p => p.setViewportSize({ width, height: 900 })));
       if (width >= 900) {
         const catalog = pos.getByTestId('pos-catalog-pane');
+        const cart = pos.getByTestId('pos-cart-summary');
+        await expect(pos.getByTestId('pos-open-mobile-cart')).toBeHidden();
         await expect(catalog).toBeVisible();
-        await expect(pos.getByTestId('pos-cart-summary')).toBeVisible();
-        const [a,b] = await Promise.all([catalog.boundingBox(), pos.getByTestId('pos-cart-summary').boundingBox()]);
-        expect(a!.x + a!.width).toBeLessThanOrEqual(b!.x + 2);
+        await expect(cart).toBeVisible();
+        await expect.poll(async () => {
+          const [catalogBox, cartBox] = await Promise.all([catalog.boundingBox(), cart.boundingBox()]);
+          return !!catalogBox && !!cartBox && catalogBox.x + catalogBox.width <= cartBox.x + 2;
+        }).toBe(true);
         await expect(pos.getByTestId('pos-cart-total')).not.toHaveText(/^(0\s*₫)?$/);
         await expect(kds.getByTestId('kds-board-wide')).toBeVisible();
         for (const lane of ['pending', 'preparing', 'ready']) {
