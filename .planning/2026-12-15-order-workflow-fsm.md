@@ -1,5 +1,12 @@
 # Quy tắc vòng đời đơn và phân quyền
 
+## Đối chiếu bản đang chạy sau phản hồi không thấy nút
+
+- local ready; chờ URL/app người dùng: trước khi xử lý, bundle mới chứa `pos-collect-saved-order` và `invoice-collect-dinein`, nhưng workspace không có backend/web chạy và DB dev chỉ có 44 migration. CI e420746 đã success. Chưa biết URL/app người dùng đang thử; đã hỏi để tránh kết luận nhầm nguồn.
+- Đã triển khai local: backup có ACL riêng trong thư mục backup Codex, restore bản sao `_test` riêng trên 3321 và rehearsal 44→45 đạt; sau đó áp migration 45 vào 3306/crispy_bite_dev. Số bản ghi tất cả bảng nghiệp vụ giữ nguyên, 28 đơn; fingerprint OrderPaymentTransaction/CashVoucher/ReservationDepositTransaction/OrderReturn/Ingredient/MenuItem và số tiền/trạng thái Order trước/sau giống nhau. Không reset/seed hoặc tạo/thu đơn trên dev.
+- Đang phục vụ bundle hiện tại tại `http://127.0.0.1:4000`; hash HTML khớp file build, bundle có hai ID nút mới, health/GET bàn/hóa đơn/bếp đạt, socket Thu ngân/Bếp xác thực/kết nối được. API KDS trả 0 đơn; không có đơn tại bàn thường chưa thu thích hợp để mở form trên DB này, không tạo chứng từ giả cho smoke. Chưa xác minh được bản người dùng đang mở, không dùng kết quả này thay cho đối chiếu URL đó.
+- Runtime chẩn đoán chỉ bind loopback, chưa bật bộ quét tự hủy để không thay trạng thái đơn mẫu cũ khi kiểm tra. Helper/log/JSON kết quả nằm trong `.local-tools/consistency-test/runtime-*` (Git ignore), process ID ở `runtime-server-pid.txt`; MySQL fixture 3321 đã tắt, backend local 4000 được giữ chạy. Native thật chưa kiểm.
+
 ## Thu tiền sau tạo đơn và nhãn gửi bếp (phản hồi tiếp theo)
 
 - Trạng thái: complete (local; CI theo commit). Tái hiện từ code: chi tiết đơn POS không có nút thu; Hóa đơn loại nhầm đơn tại bàn không có reservation; nút tạo đơn luôn ghi gửi bếp dù đơn chờ trả trước chưa vào bếp.
