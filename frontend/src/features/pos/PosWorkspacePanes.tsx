@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { LayoutGrid, ShoppingBag, Truck } from 'lucide-react-native';
 import type { DiningTableDto, OrderInvoiceDetailDto, OrderInvoiceListDataDto, OrderInvoiceListItemDto, OrderStatus, OrderType, PaymentStatus } from '../../api/contracts';
@@ -7,12 +7,12 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useRestaurant } from '../../contexts/RestaurantContext';
 import { useTheme } from '../../contexts/ThemeContext';
 import { awaitsKitchenPayment, canCollectSavedOrder, orderPaymentLabel } from '../../lib/orderWorkflow';
-import { useCashDocumentLinks } from '../../navigation/CashDocumentLinks';
 import { radii, spacing, typography } from '../../theme';
 import { AppIcon, Button, EmptyState, InlineAlert, ScreenHeader, StatusBadge, Surface } from '../../ui';
 import { formatInvoiceDate, formatInvoiceMoney, getOrderStatusPresentation } from '../orders/invoiceViewModel';
 import { OrderFulfillmentEditor } from '../orders/OrderFulfillmentEditor';
 import { TableVisitSummary } from '../tables/TableVisitSummary';
+import { PosOrderPayment } from './PosOrderPayment';
 
 export const posTableName = (table: DiningTableDto) => table.displayName || `Bàn ${String(table.tableNumber).padStart(2, '0')}`;
 
@@ -185,12 +185,13 @@ export function PosDeliveryPane({ selectedId, newOrderId, onSelect, onCreate }: 
 
 export function PosOrderDetail({ id, width, onBack, onFulfillmentChanged, onAddon, onSelect }: { id: number; width?: number; onBack: () => void; onFulfillmentChanged: (type: OrderType) => void; onAddon?: (table: DiningTableDto, orderId: number) => void; onSelect?: (id: number) => void }) {
   const { token, user } = useAuth();
-  const { open } = useCashDocumentLinks();
   const { theme } = useTheme();
   const { tables, latestOrderStatusChanged, latestOrderPaymentChanged, latestOrderFulfillmentChange, latestReturnChange, documentReconnectRevision } = useRestaurant();
   const table = tables.find(value => value.orders?.some(order => order.id === id) || value.visitOrders?.some(order => order.id === id));
   const [detail, setDetail] = useState<OrderInvoiceDetailDto | null>(null);
   const [editing, setEditing] = useState<OrderInvoiceDetailDto | null>(null);
+  const [paymentOrder, setPaymentOrder] = useState<OrderInvoiceDetailDto | null>(null);
+  const paymentBusy = useRef(false);
   const [error, setError] = useState('');
   const [reload, setReload] = useState(0);
   const status = latestOrderStatusChanged?.orderId === id ? latestOrderStatusChanged : null;
@@ -248,13 +249,24 @@ export function PosOrderDetail({ id, width, onBack, onFulfillmentChanged, onAddo
           </View>}
         </ScrollView>
         <View style={[styles.pane, styles.detailFooter, { borderColor: theme.borderSubtle }]}>
-          {canCollectSavedOrder(user?.role, detail) && <Button testID="pos-collect-saved-order" label="Thu tiền" onPress={() => open('invoice', detail.id)} />}
+          {canCollectSavedOrder(user?.role, detail) && <Button testID="pos-collect-saved-order" label="Thu tiền" onPress={() => setPaymentOrder(detail)} />}
           <View style={styles.headingRow}>
             <Text style={[styles.strong, { color: theme.textSecondary }]}>Tổng thanh toán</Text>
             <Text style={[styles.tableTitle, { color: theme.primary }]}>{formatInvoiceMoney(detail.finalAmount)}</Text>
           </View>
         </View>
       </>}
+    {paymentOrder && <Modal transparent visible animationType="fade" onRequestClose={() => { if (!paymentBusy.current) setPaymentOrder(null); }}>
+      <View style={[styles.editorBackdrop, { backgroundColor: theme.overlay }]}>
+        <Surface level="raised" style={styles.editorCard}>
+          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.pane}>
+            <PosOrderPayment order={paymentOrder} onBusyChange={value => { paymentBusy.current = value; }}
+              onCancel={() => { if (!paymentBusy.current) setPaymentOrder(null); }}
+              onPaid={paid => { setPaymentOrder(null); setDetail(current => current?.id === paid.id ? { ...current, paymentStatus: paid.paymentStatus } : current); setReload(value => value + 1); }} />
+          </ScrollView>
+        </Surface>
+      </View>
+    </Modal>}
     {editing && <Modal transparent visible animationType="fade" onRequestClose={() => setEditing(null)}>
       <View style={[styles.editorBackdrop, { backgroundColor: theme.overlay }]}>
         <Surface level="raised" style={styles.editorCard}>

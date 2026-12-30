@@ -1,5 +1,11 @@
 # Quy tắc vòng đời đơn và phân quyền
 
+## Xác nhận ngay sơ đồ POS (hoàn thiện cùng đợt seed mẫu)
+
+- Đã thay nút dẫn sang Hóa đơn bằng form thanh toán ngay trong chi tiết đơn POS: phương thức, tài khoản nhận tiền và quote cọc, xác nhận theo tổng đang hiển thị. Giữ màn POS sau PAID và tự đưa đơn đủ điều kiện vào KDS. Không sửa trạng thái tiền bằng tay.
+- Form khóa gửi trùng/đóng khi đang thu, chặn khi nhận sự kiện thay đổi hoặc lỗi cần tải lại; đọc snapshot mới trước khi thử lại. Tiền mặt vẫn cần ca két theo quy tắc chung.
+- Kiểm chứng: frontend 469/469 và 4 ca form kiểm lại, Playwright POS/cọc/gọi thêm 8/8 desktop/mobile; thực tế bundle local thấy form ngay trong sơ đồ. Chi tiết và giới hạn ở [báo cáo seed + POS](2026-12-30-operational-sample-data/results.md).
+
 ## Đối chiếu bản đang chạy sau phản hồi không thấy nút
 
 - local ready; chờ URL/app người dùng: trước khi xử lý, bundle mới chứa `pos-collect-saved-order` và `invoice-collect-dinein`, nhưng workspace không có backend/web chạy và DB dev chỉ có 44 migration. CI e420746 đã success. Chưa biết URL/app người dùng đang thử; đã hỏi để tránh kết luận nhầm nguồn.

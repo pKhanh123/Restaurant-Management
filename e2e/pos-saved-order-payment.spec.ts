@@ -41,13 +41,17 @@ test('collects a saved ordinary dine-in invoice from the POS floor and admits it
     await expect(page.getByTestId('pos-collect-saved-order')).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath('saved-pos-order-collect.png'), fullPage: true });
     await page.getByTestId('pos-collect-saved-order').click();
-    const collect = page.getByTestId('invoice-collect-dinein');
+    const collect = page.getByTestId('pos-confirm-saved-payment');
+    await expect(page.getByTestId('pos-order-payment-form')).toBeVisible();
+    await expect(page.getByTestId('pos-order-detail')).toBeVisible();
+    await expect(page.getByTestId('invoice-collect-dinein')).toHaveCount(0);
     await expect(collect).toHaveText('Xác nhận thu tiền và gửi bếp');
     const paid = page.waitForResponse(result => new URL(result.url()).pathname === `/api/orders/${order.id}/pay` && result.request().method() === 'POST');
     await collect.click();
     const payment = await paid; expect(payment.ok()).toBe(true);
     expect((await payment.json()).data.order.paymentStatus).toBe('PAID');
     await expect(collect).toHaveCount(0);
+    await expect(page.getByTestId('pos-order-detail')).toBeVisible();
     await expect(ticket).toContainText('Đã thanh toán');
     const snapshot = await request.get(`/api/tables/${table.id}`, { headers });
     const view = (await snapshot.json()).data.table;

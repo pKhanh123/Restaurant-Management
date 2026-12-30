@@ -5,6 +5,21 @@
 
 **Dành cho người và AI agent:** [Hướng dẫn làm việc](AGENTS.md) · [Kiến trúc](ARCHITECTURE.md) · [Nhiệm vụ và bằng chứng](TASKS.md) · [Bàn giao sang máy khác](HANDOFF.md)
 
+## Bổ sung khoảng 100 dữ liệu mẫu mỗi nhóm
+
+Sao lưu DB local trước, rồi chạy từ thư mục gốc bằng PowerShell:
+
+```powershell
+$env:NODE_ENV = 'development'
+npm run samples:seed --workspace=backend -- --count=100
+```
+
+Generator chỉ chấp nhận MySQL local `crispy_bite_dev` hoặc database test riêng, giới hạn 1–200 mẫu/nhóm. Khác với seed demo cũ, lệnh này bổ sung các bản ghi `SYN-OPS-*`, giữ dữ liệu, mật khẩu và quyền tài khoản có sẵn; chạy lại cùng count không sinh trùng hoặc sửa mẫu đã hoàn thành. Tài khoản nhân viên mẫu mới được khóa, không dùng để đăng nhập. Tăng count tạo thêm nhóm nhân viên/bảng lương riêng, giữ bảng lương đã chốt.
+
+Mẫu bao gồm khách, món/BOM/nguyên liệu, bảng giá nhóm, NCC/đối tác giao, bàn, voucher, đặt bàn/cọc, nhập/trả NCC, bán/thu/trả khách, kiểm kho/hao hụt, lịch/chấm công/lương/hoa hồng và ca thu ngân. Chứng từ hoàn tất đi qua dịch vụ nghiệp vụ để có kho, thu/chi và nhật ký liên kết. Có thêm tối đa 10 đơn đang hoạt động để thử POS/Bếp. Lương/hoa hồng có 100 dòng nghiệp vụ; không tạo 100 cấu hình chung.
+
+Sổ quỹ được khởi tạo nếu chưa kích hoạt, giữ số dư đầu kỳ tài khoản cũ và thêm quỹ mô phỏng `SYN-OPS` riêng. Đây là **dữ liệu giả**, không phải doanh số hay tiền thực; không dùng sai số dự báo trên bộ này làm đánh giá vận hành. Nguồn kế hoạch mua vẫn cần Admin xác nhận. Xem [kế hoạch và kiểm chứng](.planning/2026-12-30-operational-sample-data/task_plan.md).
+
 ---
 
 ## 1. Tong Quan Cong Nghe (Tech Stack)

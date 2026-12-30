@@ -73,6 +73,14 @@ test('staff quote is required on POS, table and invoice; stale quote requires re
   await expect(amount).toHaveText('Cần nhận thêm: 100.000 đ');
   await page.getByTestId('btn-done-order').click();
 
+  if (await page.getByTestId('pos-return-to-menu').isVisible()) await page.getByTestId('pos-return-to-menu').click();
+  await page.getByTestId('pos-workspace-floor').click();
+  await page.getByTestId('pos-floor-table-8').click();
+  await page.getByTestId('pos-collect-saved-order').click();
+  await expect(page.getByTestId('pos-order-payment-form')).toBeVisible();
+  await expect(amount).toHaveText('Cần nhận thêm: 100.000 đ');
+  await page.getByRole('button', { name: 'Đóng thanh toán', exact: true }).click();
+
   await page.getByTestId('tab-tables').click();
   await page.getByTestId('table-card-18').click();
   await expect(amount).toHaveText('Cần nhận thêm: 100.000 đ');
@@ -86,5 +94,5 @@ test('staff quote is required on POS, table and invoice; stale quote requires re
     expect.objectContaining({ orderId: 41, reservationId: 17, amountDue: 50000 }),
     expect.objectContaining({ orderId: 41, reservationId: 17, amountDue: 100000 })
   ]);
-  expect(quotes).toEqual([80000, 30000, 30000, 30000]);
+  expect(quotes).toEqual([80000, 30000, 30000, 30000, 30000]);
 });
