@@ -1,7 +1,7 @@
 # Hoàn thiện các phát hiện hệ thống
 
 ## Mục tiêu
-Hoàn thành F01–F11 của [báo cáo](../2026-12-29-system-consistency-review.md), kiểm chứng, commit và push nhánh `codex/portable-operational-ui-20261215` tới **chỉ** repo `pKhanh123/Restaurant-Management`. User đã cho phép triển khai, commit và push; không force push/triển khai production hoặc migrate DB thật.
+Hoàn thành F01–F11 của [báo cáo](../2026-12-29-system-consistency-review.md), kiểm chứng, commit và push nhánh `codex/portable-operational-ui-20261215` tới **chỉ** repo `pKhanh123/Restaurant-Management`. User đã cho phép triển khai, commit và push. Ở lượt tiếp theo, user đã cho phép tiếp tục áp dụng migration và kiểm chứng vận hành; không force push/reset dữ liệu hoặc tự xác nhận nguồn kinh doanh chưa có bằng chứng.
 
 ## Quyết định
 - Giữ chính sách VAT hiện tại của nhánh; yêu cầu triển khai không bao gồm đổi VAT hoặc nhập toàn bộ nhánh khác.
@@ -20,10 +20,11 @@ Hoàn thành F01–F11 của [báo cáo](../2026-12-29-system-consistency-review
 | 4 | F08 kết nối nguồn dự báo/kế hoạch mua | Chỉ dùng dữ liệu vận hành có nguồn và ngày đã xác nhận; đủ nguồn thì ra kế hoạch, thiếu thì chỉ rõ | complete (nguồn xác nhận thủ công, baseline 4 tuần; chưa đánh giá hiệu năng thực) |
 | 5 | F09 xuất native; F10 lỗi form | Dùng Expo file/sharing/print hiện có; kiểm test native mocks và liên kết aria | complete (native mocks/HTML/aria đạt; chưa thử thiết bị) |
 | 6 | F11 tài liệu, rà Ponytail, hồi quy, CI và phát hành Git | Typecheck/lint/tests/build/E2E phù hợp, commit và push URL đơn, kiểm CI | complete (local); commit/push và CI được xác minh sau khi ghi mốc này |
+| 7 | Nâng schema DB local, khởi động bản mới, kiểm kê nguồn thật và native | Backup riêng; deploy các migration thiếu theo thứ tự, 44 migration và không mất bản ghi; API đọc hoạt động; phân biệt seed/bán thật; kiểm native trên môi trường có sẵn | partial: migration và 7 API đọc đạt; user xác nhận dữ liệu thử, chưa có nguồn thật; bundle Android đạt, tương tác native blocked do automatic review từ chối Metro |
 
 ## Giới hạn phải ghi cuối
 - Dữ liệu doanh số thật và thiết bị native có thể không sẵn có: hoàn thiện đường kết nối và kiểm bằng fixture tách biệt; báo chính xác phần chưa kiểm thực tế.
-- Ba migration mới chỉ áp dụng trên MySQL test riêng; cần migrate trước khi chạy backend mới trên môi trường vận hành.
+- Ba migration mới cùng 5 migration nền đã áp dụng vào DB local 3306/crispy_bite_dev sau backup và rehearsal phục hồi. Không suy rộng kết quả này sang môi trường production khác.
 - CI phải được đọc sau push; kết quả local không thay thế CI từ xa.
 
 ## Lỗi và cách xử lý

@@ -29,3 +29,18 @@
 - [CI 52578581690](https://github.com/pKhanh123/Restaurant-Management/actions/runs/52578581690): typecheck/lint/backend/frontend và Playwright mở rộng xanh; Playwright chuẩn 170/172 đạt. Hai ca cùng thất bại ở 320×490: tab Tài khoản mới khiến điều hướng Nhân viên xuống nhiều hàng, che nút thêm ngày nghỉ.
 - Đã tải artifact có trace và đọc log/ảnh lỗi. Sửa gốc bằng thanh tab cuộn ngang theo mẫu ReportsWorkspace, giữ vùng nội dung; thêm kiểm chứng form tài khoản vào suite bố cục hiện có, không force click hoặc tăng timeout để che lỗi.
 - Frontend 447/447, typecheck và build sau sửa đạt; lint 0 lỗi, 12 cảnh báo frontend cũ. Playwright bố cục và các luồng mới chạy lại 10/10 đạt; đã xem ảnh form ngày nghỉ ở 320×490, nút Lưu/Bỏ qua đều nằm trong màn hình. CI trên commit bổ sung được kiểm sau push.
+
+## Tiếp tục: nâng schema local và kiểm kê nghiệm thu
+
+- User cho phép tiếp tục áp dụng migration và nghiệm thu. CI cuối của source `92ba084` đã xác minh success ở cả 3 job: [52581158388](https://github.com/pKhanh123/Restaurant-Management/actions/runs/52581158388).
+- Đích thực tế là MySQL 8.4.11 `127.0.0.1:3306/crispy_bite_dev`, không có backend đang chạy lúc kiểm tra. Đích thiếu 8 migration (5 nền + 3 mới), không chỉ 3.
+- Backup đầy đủ trước thay đổi tại `C:/Users/admin/.codex/backups/restaurant-management/2026-12-30T00-34-39-022Z/before-migration.sql`, 345.289 byte; ACL chỉ tài khoản hiện tại. Manifest và SHA-256 giữ cùng thư mục riêng. Không đưa dữ liệu hoặc thông tin kết nối vào Git.
+- Đã phục hồi backup vào `rollout_clone_test` trên MySQL test loopback 3321 rồi migrate deploy thử. Kết quả: 44 migration, số bản ghi của 78 bảng cũ không đổi (ngoài lịch sử migration), không có marker nguyên liệu thiếu chứng từ xuất gốc.
+- Sau rehearsal đạt, đã migrate deploy đúng DB local: đủ 44 migration, cùng các kiểm tra bảo toàn bản ghi đạt. Không reset, seed lại hoặc sửa dữ liệu để tạo kết quả dự báo.
+- Generate Prisma Client và build backend đạt. Bảy API GET trong process smoke đều 200: health, menu, auth/me, accounts, planning-sources, procurement-preview và báo cáo SALES ngày hiện tại. Đây là kiểm API đọc, không khẳng định backend đã được khởi chạy thường trực.
+- User xác nhận 28 đơn local là dữ liệu mẫu/thử. Không đánh giá sai số như doanh số thật; giữ planning snapshot chưa xác nhận và procurement blocked. Muốn xác nhận nguồn cần dữ liệu kinh doanh thật, lịch mở bán, hàng đang về và lead time được người phụ trách đối chiếu.
+- Android SDK/ADB, Expo Go 54.0.8 và AVD Pixel_3a có sẵn; máy ảo boot thành công. Không có thiết bị vật lý kết nối.
+- Bộ xét duyệt tự động chặn lệnh gộp tạo Admin thử/khởi động dịch vụ; đã bỏ tạo tài khoản. API riêng chỉ trên test DB có sẵn, loopback 4028, không scheduler đã chạy được và được dừng sau kiểm tra. Không sửa quyền/tài khoản DB local.
+- Lệnh khởi động Expo Metro sau đó vẫn bị automatic review từ chối với `blocked by policy`, không có lý do chi tiết. Không thử cách khác để khởi động Metro; native tương tác còn blocked.
+- Compile Android tĩnh đạt (Hermes bundle 7,93 MB), dùng public API của test fixture, không đóng gói bí mật. Không coi compile là nghiệm thu chia sẻ tệp/in PDF trên native hoặc thiết bị thật.
+- Typecheck hai workspace sau generate/build đạt; diff check đạt. Đã dừng API test riêng, MySQL test 3321 và máy ảo do phiên này khởi động; MySQL local 3306 vẫn giữ nguyên. Chưa khởi chạy backend thường trực hoặc Metro. Chỉ cập nhật nhật ký/task, không sửa mã nguồn nghiệp vụ trong lượt này.
