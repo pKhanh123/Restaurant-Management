@@ -96,8 +96,9 @@ export class CashbookController {
 
   static async export(req: Request, res: Response, next: NextFunction) {
     try {
-      const query = parseCashbookListQuery(req.query);
-      const { format } = parseCashbookExportQuery({ format: req.query.format });
+      const { format: requestedFormat, ...filters } = req.query;
+      const query = parseCashbookListQuery(filters);
+      const { format } = parseCashbookExportQuery({ format: requestedFormat });
       const file = await CashbookService.export(query, format,req.user!.role);
       res.type(file.contentType).attachment(file.filename).send(file.body);
     } catch (error) { next(error); }

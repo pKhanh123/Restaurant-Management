@@ -29,7 +29,7 @@ export function buildCashVoucherPrintHtml(voucher: CashVoucherDto): string {
   const direction = voucher.direction === 'RECEIPT' ? 'PHIẾU THU' : 'PHIẾU CHI';
   const rows: Array<[string, string]> = [
     ['Số phiếu', voucher.code],
-    ['Ngày ghi nhận', new Date(voucher.occurredAt).toLocaleString('vi-VN')],
+    ['Ngày ghi nhận', new Date(voucher.occurredAt).toLocaleString('vi-VN', {timeZone:'Asia/Ho_Chi_Minh'})],
     ['Tài khoản quỹ', voucher.account?.name ?? `Quỹ #${voucher.accountId}`],
     ['Danh mục', voucher.category?.name ?? `Danh mục #${voucher.categoryId}`],
     ['Nghiệp vụ nguồn', getVoucherSourceTypeLabel(voucher.sourceType)],

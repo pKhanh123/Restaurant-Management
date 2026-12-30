@@ -4,6 +4,20 @@
 
 ## Task và tiêu chí chốt
 
+## Tiếp tục rà soát Sổ quỹ sau F01–F11
+
+User yêu cầu quét tiếp logic và giao diện, ưu tiên Sổ quỹ; tiếp tục quyền sửa lỗi/kiểm chứng của nhiệm vụ hiện hành. Không dùng DB local vận hành để tạo phiếu thử. Mốc bắt đầu `2b7852e`, working tree sạch.
+
+- [x] Rà tuyến API xuất file, ghi/đảo phiếu, idempotency, số dư, phiên két, cấu hình và các caller mua/bán/lương.
+- [x] Tái hiện lỗi bằng test API/MySQL riêng; phân biệt bằng chứng với nghi vấn.
+- [x] Rà bộ lọc ngày Việt Nam, phản hồi form, yêu cầu đua nhau, chi tiết đã cũ, mobile/desktop và xuất tệp.
+- [x] Sửa tối thiểu các lỗi đã chứng minh; thêm test hành vi.
+- [x] Typecheck, lint, unit/integration liên quan, full backend khi DB test có sẵn, build và Playwright luồng chạm tới. Ghi giới hạn và kết quả thực tế.
+
+Trạng thái: complete (local), commit/push và kiểm CI tiếp sau mốc này. [Báo cáo 12 nhóm](AUDIT_2026-12-30.md): backend 1.361/1.361, frontend 455/455, Playwright 26/26 và audit lặp 8/8; typecheck/build đạt, lint 0 lỗi/14 cảnh báo cũ. Dùng code-review-expert và fixing-accessibility; ràng buộc Ponytail đã đọc vẫn áp dụng (tái sử dụng helper, không thêm dependency hoặc đoán dữ liệu). Không thay đổi DB local hoặc schema.
+
+## Các tiêu chí và bằng chứng của đợt trước
+
 - [x] Xác định khóa liên kết: loại nghiệp vụ + ID giao dịch bất biến. Hóa đơn bán và đặt bàn không phải cùng loại chứng từ. Số hóa đơn nhập tay, ghi chú và mã nguồn để đọc không dùng làm khóa nối.
 - [x] Nối từ hóa đơn đến từng giao dịch (thành công, đang chờ, từ chối), áp cọc, hoàn bán và lịch sử cọc liên quan. Nối từ phiếu tự động/phiếu đảo đến đơn hoặc đặt bàn; cọc chỉ liên hệ những hóa đơn thực sự đã áp tiền của đặt bàn đó.
 - [x] Dùng cùng nguồn chứng từ cho số tiền đã xác minh ở chi tiết, danh sách, tổng danh sách và xuất hóa đơn. Nếu trạng thái PAID lệch chứng từ thì để số còn phải thu **chưa xác định**, không tự gán khách nợ.

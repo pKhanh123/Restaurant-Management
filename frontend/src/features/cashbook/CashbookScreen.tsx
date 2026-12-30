@@ -3,7 +3,7 @@ import { DailyReconciliationPanel, VoucherSourcePanel } from './CashTracePanels'
 import { CashDrawerPanel } from './CashDrawerPanel';
 import { traceActions } from './CashTraceParts';
 import { useCashDocumentLinks } from '../../navigation/CashDocumentLinks';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { Download, Plus, RefreshCw, Settings2, X } from 'lucide-react-native';
 import { useAuth } from '../../contexts/AuthContext';
@@ -16,19 +16,20 @@ import {
   fetchCashVoucherDetailApi, fetchCashbookApi, fetchCashbookCounterpartiesApi, fetchCashbookSettingsApi, type CashbookDirection, type CashbookFilter,
   type CashbookListDto, type CashVoucherDto, type CashbookSettingsDto, type CashFlowCategoryCreateInput, type FinancialAccountCreateInput, type ManualCashVoucherInput
 } from '../../api/cashbook';
-import { getCashbookSummaryCards, getVoucherRelationshipLabel, getVoucherSourceTypeLabel, getVoucherStatusLabel, formatVnd } from './cashbookViewModel';
+import { cashbookDateBoundary, cashbookOccurrenceTime, getCashbookSummaryCards, getVoucherRelationshipLabel, getVoucherSourceTypeLabel, getVoucherStatusLabel, formatVnd } from './cashbookViewModel';
+import { vietnamDate } from '../../lib/vietnamDate';
+import { downloadFile } from '../../lib/downloadFile';
 import { ManualVoucherIdempotency } from './manualVoucherIdempotency';
 import { printCashVoucher } from './cashbookPrint';
-import { cashVoucherDraftErrors } from './cashVoucherDraftValidation';
+import { cashbookActivationErrors, cashVoucherDraftErrors } from './cashVoucherDraftValidation';
 
 const keyStore = new ManualVoucherIdempotency();
 const dateInput = () => {
-  const local = new Date();
-  local.setMinutes(local.getMinutes() - local.getTimezoneOffset());
-  return local.toISOString().slice(0, 16);
+  return new Date(Date.now() + 7 * 3_600_000).toISOString().slice(0, 16);
 };
 const paymentMethodLabels = { CASH: 'Tiền mặt', BANK_TRANSFER: 'Chuyển khoản', CREDIT_CARD: 'Thẻ tín dụng', E_WALLET: 'Ví điện tử' } as const;
 const accountTypeLabels = { CASH: 'Tiền mặt', BANK: 'Ngân hàng', E_WALLET: 'Ví điện tử' } as const;
+const codedLabel = (item: {name:string;code:string}) => `${item.name} · ${item.code}`;
 
 export const CashbookScreen: React.FC = () => {
   const { token, user } = useAuth();
@@ -50,6 +51,11 @@ export const CashbookScreen: React.FC = () => {
   const [error, setError] = useState('');
   const [refreshIndex, setRefreshIndex] = useState(0);
   const [section, setSection] = useState<'ledger'|'reconciliation'|'drawer'>('ledger');
+  const requestVersion = useRef(0);
+  const [cancelReason, setCancelReason] = useState('');
+  const [cancelOpen, setCancelOpen] = useState(false);
+  const [detailError, setDetailError] = useState('');
+  useEffect(() => { setCancelReason(''); setCancelOpen(false); setDetailError(''); }, [selected?.id]);
   const { target } = useCashDocumentLinks();
   useEffect(() => {
     if (!target) return;
@@ -63,21 +69,28 @@ export const CashbookScreen: React.FC = () => {
   }, [target, token]);
 
   const reload = useCallback(async () => {
+    const version = ++requestVersion.current;
     setLoading(true);
     setError('');
     try {
       const [nextSettings, nextResult] = await Promise.all([fetchCashbookSettingsApi(token), fetchCashbookApi(token, filter)]);
+      if (version !== requestVersion.current) return;
       setSettings(nextSettings);
       setResult(nextResult);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Không tải được Sổ quỹ.');
-    } finally { setLoading(false); }
+      if (version === requestVersion.current) setError(reason instanceof Error ? reason.message : 'Không tải được Sổ quỹ.');
+    } finally { if (version === requestVersion.current) setLoading(false); }
   }, [filter, token]);
 
-  useEffect(() => { void reload(); }, [reload, cashbookRevision, refreshIndex]);
+  useEffect(() => {
+    const requests = requestVersion;
+    void reload();
+    return () => { ++requests.current; };
+  }, [reload, cashbookRevision, refreshIndex]);
 
   const summary = useMemo(() => result ? getCashbookSummaryCards(result.balanceSummary, result.filteredSummary) : [], [result]);
   const activeAccounts = useMemo(() => settings?.accounts.filter(account => account.isActive) ?? [], [settings]);
+  const filterAccounts = settings?.accounts ?? [];
   const categoriesFor = (direction: CashbookDirection) => settings?.categories.filter(category => category.isActive && !category.isSystem && category.direction === direction) ?? [];
 
   const submitVoucher = async (input: ManualCashVoucherInput): Promise<string | null> => {
@@ -98,23 +111,21 @@ export const CashbookScreen: React.FC = () => {
   };
 
   const cancelVoucher = async (voucher: CashVoucherDto) => {
-    if (!isAdmin || voucher.status !== 'POSTED' || voucher.reversalOf || voucher.reversal) return;
-    const reason = typeof window !== 'undefined' ? window.prompt('Lý do hủy phiếu (tối thiểu 3 ký tự):') : null;
-    if (!reason?.trim()) return;
-    setSaving(true); setError('');
+    if (saving || !isAdmin || voucher.sourceType !== 'MANUAL' || voucher.status !== 'POSTED' || voucher.reversalOf || voucher.reversal) return;
+    if (cancelReason.trim().length < 3) { setDetailError('Nhập lý do hủy phiếu ít nhất 3 ký tự.'); return; }
+    setSaving(true); setDetailError('');
     try {
-      await cancelCashVoucherApi(token, voucher.id, reason.trim(), voucher.updatedAt);
+      await cancelCashVoucherApi(token, voucher.id, cancelReason.trim(), voucher.updatedAt);
       setRefreshIndex(value => value + 1);
       setSelected(null);
-    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Không hủy được phiếu.'); }
+    } catch (cause) { setDetailError(cause instanceof Error ? cause.message : 'Không hủy được phiếu.'); }
     finally { setSaving(false); }
   };
 
   const exportRows = async (format: 'csv' | 'xlsx') => {
     try {
       const blob = await downloadCashbookExportApi(token, filter, format);
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement('a'); anchor.href = url; anchor.download = `so-quy.${format}`; anchor.click(); URL.revokeObjectURL(url);
+      await downloadFile(blob, `so-quy.${format}`, format === 'csv' ? 'text/csv' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Không xuất được dữ liệu.'); }
   };
 
@@ -129,7 +140,7 @@ export const CashbookScreen: React.FC = () => {
   return (
     <View style={[styles.page, { backgroundColor: theme.surfaceCanvas }]}>
       <ScrollView contentContainerStyle={styles.content}>
-        <ScreenHeader title="Sổ quỹ" description="Theo dõi tiền thực thu, thực chi và số dư theo thời điểm."
+        <ScreenHeader title="Sổ quỹ" description="Theo dõi tiền thực thu, thực chi và số dư theo thời điểm Việt Nam."
           actions={compact ? undefined : headerActions} />
         {compact && headerActions}
         <View style={traceActions}>
@@ -159,11 +170,11 @@ export const CashbookScreen: React.FC = () => {
           <View style={[styles.filterRow, compact && styles.filterColumn]}>
             <Choice label="Loại chứng từ" value={filter.directions?.[0] ?? 'Tất cả'} options={['Tất cả', 'RECEIPT', 'PAYMENT']} onSelect={value => setFilter(current => ({ ...current, directions: value === 'Tất cả' ? undefined : [value as CashbookDirection], page: 1 }))} />
             <Choice label="Trạng thái" value={filter.statuses?.[0] === 'POSTED' ? 'Đã ghi sổ' : filter.statuses?.[0] === 'CANCELLED' ? 'Đã hủy' : 'Tất cả'} options={['Tất cả', 'Đã ghi sổ', 'Đã hủy']} onSelect={value => setFilter(current => ({ ...current, statuses: value === 'Tất cả' ? undefined : [value === 'Đã ghi sổ' ? 'POSTED' : 'CANCELLED'], page: 1 }))} />
-            <Choice label="Tài khoản" value={activeAccounts.find(item => item.id === filter.accountIds?.[0])?.name ?? 'Tất cả'} options={['Tất cả', ...activeAccounts.map(item => item.name)]} onSelect={value => setFilter(current => ({ ...current, accountIds: value === 'Tất cả' ? undefined : [activeAccounts.find(item => item.name === value)!.id], page: 1 }))} />
-            <Choice label="Danh mục" value={settings?.categories.find(item => item.id === filter.categoryIds?.[0])?.name ?? 'Tất cả'} options={['Tất cả', ...(settings?.categories.filter(item => item.isActive).map(item => item.name) ?? [])]} onSelect={value => setFilter(current => ({ ...current, categoryIds: value === 'Tất cả' ? undefined : [settings!.categories.find(item => item.name === value)!.id], page: 1 }))} />
+            <Choice label="Tài khoản" value={filterAccounts.find(item => item.id === filter.accountIds?.[0]) ? codedLabel(filterAccounts.find(item => item.id === filter.accountIds?.[0])!) : 'Tất cả'} options={['Tất cả', ...filterAccounts.map(codedLabel)]} onSelect={value => setFilter(current => ({ ...current, accountIds: value === 'Tất cả' ? undefined : [filterAccounts.find(item => codedLabel(item) === value)!.id], page: 1 }))} />
+            <Choice label="Danh mục" value={settings?.categories.find(item => item.id === filter.categoryIds?.[0]) ? codedLabel(settings.categories.find(item => item.id === filter.categoryIds?.[0])!) : 'Tất cả'} options={['Tất cả', ...(settings?.categories.map(codedLabel) ?? [])]} onSelect={value => setFilter(current => ({ ...current, categoryIds: value === 'Tất cả' ? undefined : [settings!.categories.find(item => codedLabel(item) === value)!.id], page: 1 }))} />
             <Choice label="Kết quả kinh doanh" value={filter.affectsBusinessResult === undefined ? 'Tất cả' : filter.affectsBusinessResult ? 'Có ảnh hưởng' : 'Không ảnh hưởng'} options={['Tất cả', 'Có ảnh hưởng', 'Không ảnh hưởng']} onSelect={value => setFilter(current => ({ ...current, affectsBusinessResult: value === 'Tất cả' ? undefined : value === 'Có ảnh hưởng', page: 1 }))} />
-            <Field label="Từ ngày" webType="date" value={fromDateInput} onChangeText={value => { setFromDateInput(value); const valid = /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00`)); setFilter(current => ({ ...current, from: valid ? new Date(`${value}T00:00:00`).toISOString() : undefined, page: 1 })); }} placeholder="YYYY-MM-DD" />
-            <Field label="Đến ngày" webType="date" value={toDateInput} onChangeText={value => { setToDateInput(value); const valid = /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00`)); setFilter(current => ({ ...current, to: valid ? new Date(`${value}T23:59:59`).toISOString() : undefined, page: 1 })); }} placeholder="YYYY-MM-DD" />
+            <Field label="Từ ngày" webType="date" value={fromDateInput} onChangeText={value => { setFromDateInput(value); setFilter(current => ({ ...current, from: cashbookDateBoundary(value), page: 1 })); }} placeholder="YYYY-MM-DD" />
+            <Field label="Đến ngày" webType="date" value={toDateInput} onChangeText={value => { setToDateInput(value); setFilter(current => ({ ...current, to: cashbookDateBoundary(value, true), page: 1 })); }} placeholder="YYYY-MM-DD" />
           </View>
         </Surface>
 
@@ -174,7 +185,7 @@ export const CashbookScreen: React.FC = () => {
             return <Pressable key={voucher.id} accessibilityRole="button" testID={"cashbook-voucher-" + voucher.id} onPress={() => setSelected(voucher)} style={({ pressed }) => [styles.row, compact && styles.rowCompact, { borderTopColor: theme.borderSubtle, backgroundColor: pressed ? theme.interactiveQuiet : 'transparent' }]}>
               <View testID="cashbook-voucher-main" style={[styles.rowMain, compact && styles.rowMainCompact]}>
                 <View style={styles.rowTitleLine}><Text style={[styles.code, { color: theme.textPrimary }]}>{voucher.code}</Text><Text style={[styles.status, { color: voucher.status === 'POSTED' ? theme.success : theme.textSecondary }]}>{getVoucherStatusLabel(voucher.status)}</Text></View>
-                <Text style={[styles.subtle, { color: theme.textSecondary }]}>{new Date(voucher.occurredAt).toLocaleString('vi-VN')} · {voucher.account?.name ?? `Quỹ #${voucher.accountId}`} · {voucher.category?.name ?? `Danh mục #${voucher.categoryId}`}</Text>
+                <Text style={[styles.subtle, { color: theme.textSecondary }]}>{new Date(voucher.occurredAt).toLocaleString('vi-VN', {timeZone:'Asia/Ho_Chi_Minh'})} · {voucher.account?.name ?? `Quỹ #${voucher.accountId}`} · {voucher.category?.name ?? `Danh mục #${voucher.categoryId}`}</Text>
                 {voucher.counterpartyName ? <Text style={[styles.subtle, { color: theme.textSecondary }]}>{voucher.counterpartyName}</Text> : null}
                 {voucher.sourceCode || voucher.sourceInvoiceNumber ? <Text style={[styles.subtle, { color: theme.textSecondary }]}>{getVoucherSourceTypeLabel(voucher.sourceType)} · {voucher.sourceCode ?? 'Chưa có mã nguồn'}{voucher.sourceInvoiceNumber ? ` · HĐ ${voucher.sourceInvoiceNumber}` : ''}</Text> : null}
                 {relationship ? <Text style={[styles.relationship, { color: theme.secondary }]}>{relationship}</Text> : null}
@@ -193,7 +204,7 @@ export const CashbookScreen: React.FC = () => {
 
       <VoucherComposer visible={composerOpen} saving={saving} accounts={activeAccounts} categoriesFor={categoriesFor}
         isAdmin={isAdmin} token={token} onClose={() => setComposerOpen(false)} onSubmit={submitVoucher} />
-      <CashbookSettings visible={settingsOpen} settings={settings} saving={saving} onClose={() => setSettingsOpen(false)}
+      <CashbookSettings visible={settingsOpen} settings={settings} saving={saving} error={error} onClose={() => setSettingsOpen(false)}
         onCreateAccount={async input => {
           setSaving(true); setError('');
           try { await createCashbookAccountApi(token, input); setRefreshIndex(value => value + 1); }
@@ -218,7 +229,7 @@ export const CashbookScreen: React.FC = () => {
             <View style={styles.dialogHeading}><Text style={[styles.sectionTitle, styles.dialogTitle, { color: theme.textPrimary }]}>{selected.code}</Text><Pressable accessibilityRole="button" accessibilityLabel="Đóng chi tiết phiếu" style={styles.dialogClose} onPress={() => setSelected(null)}><X color={theme.textPrimary} /></Pressable></View>
             <Text style={[styles.detailAmount, { color: selected.direction === 'RECEIPT' ? theme.success : theme.danger }]}>{formatVnd(selected.amount)}</Text>
             <DetailLine label="Trạng thái" value={getVoucherStatusLabel(selected.status)} />
-            <DetailLine label="Ngày ghi nhận" value={new Date(selected.occurredAt).toLocaleString('vi-VN')} />
+            <DetailLine label="Ngày ghi nhận" value={new Date(selected.occurredAt).toLocaleString('vi-VN', {timeZone:'Asia/Ho_Chi_Minh'})} />
             <DetailLine label="Tài khoản" value={selected.account?.name ?? `Quỹ #${selected.accountId}`} />
             <DetailLine label="Danh mục" value={selected.category?.name ?? `Danh mục #${selected.categoryId}`} />
             <DetailLine label="Nghiệp vụ nguồn" value={getVoucherSourceTypeLabel(selected.sourceType)} />
@@ -229,8 +240,12 @@ export const CashbookScreen: React.FC = () => {
             <DetailLine label="Đối tượng" value={selected.counterpartyName ?? '—'} />
             <DetailLine label="Nội dung" value={selected.note ?? '—'} />
             {getVoucherRelationshipLabel(selected) ? <Text style={[styles.relationship, { color: theme.secondary }]}>{getVoucherRelationshipLabel(selected)}</Text> : null}
-            <Button label="In phiếu" variant="secondary" onPress={() => { if (!printCashVoucher(selected)) setError('Trình duyệt đã chặn cửa sổ in. Hãy cho phép popup rồi thử lại.'); }} />
-            {isAdmin && selected.status === 'POSTED' && !selected.reversal && !selected.reversalOf && <Button label="Hủy và tạo bút toán đảo" variant="danger" onPress={() => void cancelVoucher(selected)} loading={saving} />}
+            {detailError && <InlineAlert message={detailError} />}
+            <Button label="In phiếu" variant="secondary" onPress={() => { if (!printCashVoucher(selected)) setDetailError('Không mở được bản in. Hãy kiểm tra hỗ trợ in của thiết bị hoặc cho phép popup trên trình duyệt.'); }} />
+            {isAdmin && selected.sourceType === 'MANUAL' && selected.status === 'POSTED' && !selected.reversal && !selected.reversalOf && <>
+              <Button label="Hủy và tạo bút toán đảo" variant="danger" disabled={saving} onPress={() => setCancelOpen(value => !value)} />
+              {cancelOpen && <><Field label="Lý do hủy phiếu" value={cancelReason} onChangeText={setCancelReason} maxLength={500} editable={!saving} /><Button label="Xác nhận hủy phiếu" variant="danger" loading={saving} onPress={() => void cancelVoucher(selected)} /></>}
+            </>}
             <Button label="Đóng" variant="quiet" onPress={() => setSelected(null)} />
           </>}
         </Surface></ScrollView></View>
@@ -265,7 +280,12 @@ const VoucherComposer: React.FC<{ visible: boolean; saving: boolean; accounts: C
   const categories = categoriesFor(direction);
   const paymentAccountType = paymentMethod === 'CASH' ? 'CASH' : paymentMethod === 'E_WALLET' ? 'E_WALLET' : 'BANK';
   const compatibleAccounts = accounts.filter(account => account.type === paymentAccountType);
-  useEffect(() => { if (!visible) return; setAmount(''); setCounterpartyName(''); setCounterpartyType(null); setCounterpartyId(null); setCounterpartyMatches([]); setNote(''); setCategoryId(null); setOccurredAt(dateInput()); setOccurrenceTimeEdited(false); setReason(''); setAttempted(false); setSubmitError(null); setAccountId(accounts.find(item => item.isDefault)?.id ?? accounts[0]?.id ?? null); }, [visible, accounts]);
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    const opening = visible && !wasOpen.current; wasOpen.current = visible;
+    if (!opening) return;
+    setAmount(''); setCounterpartyName(''); setCounterpartyType(null); setCounterpartyId(null); setCounterpartyMatches([]); setNote(''); setCategoryId(null); setOccurredAt(dateInput()); setOccurrenceTimeEdited(false); setReason(''); setAttempted(false); setSubmitError(null); setAccountId(accounts.find(item => item.isDefault)?.id ?? accounts[0]?.id ?? null);
+  }, [visible, accounts]);
   useEffect(() => {
     if (!visible || compatibleAccounts.some(account => account.id === accountId)) return;
     setAccountId(compatibleAccounts.find(account => account.isDefault)?.id ?? compatibleAccounts[0]?.id ?? null);
@@ -281,7 +301,7 @@ const VoucherComposer: React.FC<{ visible: boolean; saving: boolean; accounts: C
     setAttempted(true);
     setSubmitError(null);
     if (draftErrors.length || saving) return;
-    const result = await onSubmit({ direction, amount: Number(amount), accountId: accountId!, categoryId: categoryId!, paymentMethod, counterpartyType, counterpartyId, counterpartyName: counterpartyName.trim() || null, note: note.trim() || null, ...(isAdmin && occurrenceTimeEdited ? { occurredAt: new Date(occurredAt).toISOString(), reason: reason.trim() || undefined } : {}) });
+    const result = await onSubmit({ direction, amount: Number(amount), accountId: accountId!, categoryId: categoryId!, paymentMethod, counterpartyType, counterpartyId, counterpartyName: counterpartyName.trim() || null, note: note.trim() || null, ...(isAdmin && occurrenceTimeEdited ? { occurredAt: cashbookOccurrenceTime(occurredAt)!, reason: reason.trim() || undefined } : {}) });
     if (result) setSubmitError(result);
   };
   return <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
@@ -289,8 +309,8 @@ const VoucherComposer: React.FC<{ visible: boolean; saving: boolean; accounts: C
       <View style={styles.dialogHeading}><Text style={[styles.sectionTitle, styles.dialogTitle, { color: theme.textPrimary }]}>Lập phiếu thu / chi</Text><Pressable accessibilityRole="button" accessibilityLabel="Đóng biểu mẫu" style={styles.dialogClose} onPress={onClose}><X color={theme.textPrimary} /></Pressable></View>
       <Choice inline label="Loại phiếu" value={direction} options={['RECEIPT', 'PAYMENT']} onSelect={value => { setDirection(value as CashbookDirection); setCategoryId(null); }} />
       <Field label="Số tiền (VND)" value={amount} onChangeText={setAmount} keyboardType="numeric" placeholder="Nhập số tiền thực thu / chi" />
-      <Choice inline label="Tài khoản quỹ" value={compatibleAccounts.find(item => item.id === accountId)?.name ?? 'Chọn tài khoản phù hợp'} options={compatibleAccounts.map(item => item.name)} onSelect={value => setAccountId(compatibleAccounts.find(item => item.name === value)?.id ?? null)} />
-      <Choice inline label="Danh mục" value={categories.find(item => item.id === categoryId)?.name ?? 'Chọn danh mục'} options={categories.map(item => item.name)} onSelect={value => setCategoryId(categories.find(item => item.name === value)?.id ?? null)} />
+      <Choice inline label="Tài khoản quỹ" value={compatibleAccounts.find(item => item.id === accountId) ? codedLabel(compatibleAccounts.find(item => item.id === accountId)!) : 'Chọn tài khoản phù hợp'} options={compatibleAccounts.map(codedLabel)} onSelect={value => setAccountId(compatibleAccounts.find(item => codedLabel(item) === value)?.id ?? null)} />
+      <Choice inline label="Danh mục" value={categories.find(item => item.id === categoryId) ? codedLabel(categories.find(item => item.id === categoryId)!) : 'Chọn danh mục'} options={categories.map(codedLabel)} onSelect={value => setCategoryId(categories.find(item => codedLabel(item) === value)?.id ?? null)} />
       {categories.length === 0 && <Text style={[styles.subtle, { color: theme.danger }]}>Chưa có danh mục phiếu {direction === 'PAYMENT' ? 'chi' : 'thu'} đang hoạt động. Nhờ quản trị viên tạo danh mục trong Cấu hình Sổ quỹ.</Text>}
       <Choice inline label="Phương thức" value={paymentMethod ? paymentMethodLabels[paymentMethod] : 'Chưa chọn'} options={Object.values(paymentMethodLabels)} onSelect={value => setPaymentMethod((Object.keys(paymentMethodLabels) as Array<keyof typeof paymentMethodLabels>).find(method => paymentMethodLabels[method] === value))} />
       <Field label="Người nộp / nhận" value={counterpartyName} onChangeText={value => { setCounterpartyName(value); setCounterpartyId(null); setCounterpartyType(null); }} placeholder="Tìm tên, số điện thoại hoặc nhập mới" />
@@ -305,10 +325,11 @@ const VoucherComposer: React.FC<{ visible: boolean; saving: boolean; accounts: C
   </Modal>;
 };
 
-const CashbookSettings: React.FC<{ visible: boolean; settings: CashbookSettingsDto | null; saving: boolean; onClose: () => void; onActivate: (accounts: Array<{ accountId: number; openingBalance: number; openingAt: string }>) => void; onCreateAccount: (input: FinancialAccountCreateInput) => void; onCreateCategory: (input: CashFlowCategoryCreateInput) => void }> = ({ visible, settings, saving, onClose, onActivate, onCreateAccount, onCreateCategory }) => {
+const CashbookSettings: React.FC<{ visible: boolean; settings: CashbookSettingsDto | null; saving: boolean; error: string; onClose: () => void; onActivate: (accounts: Array<{ accountId: number; openingBalance: number; openingAt: string }>) => void; onCreateAccount: (input: FinancialAccountCreateInput) => void; onCreateCategory: (input: CashFlowCategoryCreateInput) => void }> = ({ visible, settings, saving, error, onClose, onActivate, onCreateAccount, onCreateCategory }) => {
   const { theme } = useTheme();
   const [balances, setBalances] = useState<Record<number, string>>({});
-  const [openingAt, setOpeningAt] = useState(new Date().toISOString().slice(0, 10));
+  const [openingAt, setOpeningAt] = useState(() => vietnamDate());
+  const [activationAttempted, setActivationAttempted] = useState(false);
   const [accountCode, setAccountCode] = useState('BANK-01');
   const [accountName, setAccountName] = useState('Tài khoản ngân hàng');
   const [accountType, setAccountType] = useState<'CASH' | 'BANK' | 'E_WALLET'>('BANK');
@@ -320,14 +341,21 @@ const CashbookSettings: React.FC<{ visible: boolean; settings: CashbookSettingsD
   const [categoryDirection, setCategoryDirection] = useState<CashbookDirection>('PAYMENT');
   const [affectsBusinessResult, setAffectsBusinessResult] = useState(true);
   const accounts = settings?.accounts.filter(account => account.isActive) ?? [];
+  const activationErrors = cashbookActivationErrors(accounts, balances, openingAt);
   return <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
     <View style={styles.overlay}><ScrollView contentContainerStyle={styles.modalScroll}><Surface style={styles.dialog}>
-      <View style={styles.dialogHeading}><Text style={[styles.sectionTitle, { color: theme.textPrimary }]}>Cấu hình Sổ quỹ</Text><Pressable onPress={onClose}><X color={theme.textPrimary} /></Pressable></View>
+      <View style={styles.dialogHeading}><Text style={[styles.sectionTitle, { color: theme.textPrimary }]}>Cấu hình Sổ quỹ</Text><Pressable accessibilityRole="button" accessibilityLabel="Đóng cấu hình Sổ quỹ" style={styles.dialogClose} onPress={onClose}><X color={theme.textPrimary} /></Pressable></View>
+      {!!error && <InlineAlert message={error} />}
       <Text style={[styles.subtle, { color: theme.textSecondary }]}>Khai báo số dư thực tế cho từng tài khoản tại thời điểm bắt đầu theo dõi.</Text>
       {settings?.activatedAt ? <><Text style={[styles.noticeTitle, { color: theme.success }]}>Đã kích hoạt · {new Date(settings.activatedAt).toLocaleString('vi-VN')}</Text>{accounts.map(account => <DetailLine key={account.id} label={account.name} value={`Số dư đầu kỳ ${formatVnd(account.openingBalance)}`} />)}</> : <>
         <Field label="Ngày bắt đầu theo dõi" webType="date" value={openingAt} onChangeText={setOpeningAt} placeholder="YYYY-MM-DD" />
         {accounts.map(account => <Field key={account.id} label={`${account.name} · ${account.type}`} value={balances[account.id] ?? ''} onChangeText={value => setBalances(current => ({ ...current, [account.id]: value }))} keyboardType="numeric" placeholder="Số dư đầu kỳ (VND)" />)}
-        <Button label="Kích hoạt Sổ quỹ" loading={saving} disabled={accounts.length === 0 || accounts.some(account => balances[account.id] === undefined || Number(balances[account.id]) < 0)} onPress={() => onActivate(accounts.map(account => ({ accountId: account.id, openingBalance: Number(balances[account.id]), openingAt: new Date(`${openingAt}T00:00:00`).toISOString() })))} />
+        {activationAttempted && activationErrors.length > 0 && <InlineAlert message={activationErrors.join('\n')} />}
+        <Button label="Kích hoạt Sổ quỹ" loading={saving} onPress={() => {
+          if (saving) return; setActivationAttempted(true);
+          if (activationErrors.length) return;
+          onActivate(accounts.map(account => ({ accountId: account.id, openingBalance: Number(balances[account.id]), openingAt: cashbookDateBoundary(openingAt)! })));
+        }} />
       </>}
       <View style={[styles.accountCreatePanel, { borderColor: theme.borderSubtle }]}>
         <Text style={[styles.noticeTitle, { color: theme.textPrimary }]}>Thêm tài khoản quỹ</Text>

@@ -1,5 +1,17 @@
 import type { CashVoucherDto, CashbookListDto } from '../../api/cashbook';
 
+export function cashbookDateBoundary(value: string, end = false): string | undefined {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return undefined;
+  const day = new Date(`${value}T00:00:00Z`);
+  if (!Number.isFinite(day.getTime()) || day.toISOString().slice(0,10) !== value) return undefined;
+  return new Date(`${value}T${end ? '23:59:59.999' : '00:00:00.000'}+07:00`).toISOString();
+}
+
+export function cashbookOccurrenceTime(value: string): string | undefined {
+  if (!/^\d{4}-\d{2}-\d{2}T([01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,3})?)?$/.test(value) || !cashbookDateBoundary(value.slice(0,10))) return undefined;
+  return new Date(`${value}+07:00`).toISOString();
+}
+
 export function formatVnd(amount: number): string {
   return `${new Intl.NumberFormat('vi-VN').format(amount)}\u00a0₫`;
 }

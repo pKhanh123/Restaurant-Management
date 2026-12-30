@@ -26,4 +26,14 @@ describe('cashbook export source references', () => {
     expect(result.body).toContain('INV-001');
     expect(result.body).toContain('PURCHASE_RECEIPT_PAYMENT');
   });
+
+  it('neutralizes formula-shaped text in CSV while retaining numeric money and XLSX text', async () => {
+    const row=(await findVouchers())[0];
+    findVouchers.mockResolvedValue([{...row,counterpartyName:'=1+1',note:'\t=2+2',sourceInvoiceNumber:'＋SUM(1,2)'}]);
+    const csv=await CashbookService.export({} as never,'csv');
+    expect(csv.body).toContain("'=1+1");expect(csv.body).toContain("'\t=2+2");expect(csv.body).toContain("'＋SUM(1,2)");
+    const workbook=await CashbookService.export({} as never,'xlsx');
+    const xlsx=await import('xlsx');const parsed=xlsx.read(workbook.body,{type:'buffer'});
+    expect(xlsx.utils.sheet_to_json(parsed.Sheets['So quy'])[0]).toMatchObject({Đối_tượng:'=1+1',Số_tiền:500000});
+  });
 });

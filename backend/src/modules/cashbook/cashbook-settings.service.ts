@@ -61,6 +61,9 @@ export class CashbookSettingsService {
 
   static async updateAccount(id: number, input: CashbookAccountUpdateInput, actor: SettingsActor) {
     const result = await prisma.$transaction(async tx => {
+      if (input.isDefault && input.isActive === false) throw ApiError.badRequest('Tài khoản mặc định phải đang hoạt động.');
+      await tx.$queryRaw`SELECT id FROM CashbookSetting WHERE id = 1 FOR UPDATE`;
+      await tx.$queryRaw`SELECT id FROM FinancialAccount WHERE id = ${id} FOR UPDATE`;
       const current = await tx.financialAccount.findUnique({ where: { id } });
       if (!current) throw ApiError.notFound('Không tìm thấy tài khoản quỹ.');
       if (input.isActive === false && current.type === 'CASH') {
@@ -75,9 +78,8 @@ export class CashbookSettingsService {
       if (input.isDefault === false && current.isDefault) {
         throw ApiError.conflict('Hãy chọn tài khoản mặc định thay thế trước khi bỏ mặc định hiện tại.');
       }
-      const updated = input.isDefault
-        ? await this.setDefaultInTransaction(tx, id, current.type)
-        : await tx.financialAccount.update({ where: { id }, data: input });
+      let updated = await tx.financialAccount.update({ where: { id }, data: { ...input, isDefault: input.isDefault ? undefined : input.isDefault } });
+      if (input.isDefault) updated = await this.setDefaultInTransaction(tx, id, current.type);
       await AuditService.logInTransaction(tx, {
         action: input.isActive === false ? 'CASHBOOK_ACCOUNT_DEACTIVATED' : input.isDefault ? 'CASHBOOK_ACCOUNT_DEFAULT_CHANGED' : 'CASHBOOK_ACCOUNT_UPDATED',
         targetType: 'FinancialAccount', targetId: id, actorId: actor.id, actorName: actor.name,

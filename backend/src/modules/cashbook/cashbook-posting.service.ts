@@ -143,7 +143,10 @@ export class CashbookPostingService {
     `;
     const setting = settings[0];
     if (!setting?.activatedAt) return null;
-    const occurredAt = input.occurredAt;
+    // An unedited manual timestamp belongs to this admission, not an earlier
+    // controller clock read. Keep explicit backdates subject to the same policy.
+    const occurredAt = input.sourceType === CashVoucherSourceType.MANUAL && input.occurrenceTimeWasRequested === false
+      ? now : input.occurredAt;
     if (input.sourceType === CashVoucherSourceType.MANUAL) {
       runDomainValidation(() => assertPostingTimePolicy({ role: actor.role, occurredAt, now, activatedAt: setting.activatedAt!, reason: input.reason ?? undefined }));
     } else if (!Number.isFinite(occurredAt.getTime()) || occurredAt < setting.activatedAt || occurredAt > now) {

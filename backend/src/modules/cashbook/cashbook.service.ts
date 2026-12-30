@@ -32,17 +32,18 @@ function voucherWhere(query: CashbookListQuery, accountIds?: number[]): Prisma.C
 
 export class CashbookService {
   static async list(query: CashbookListQuery, role='ADMIN') {
+    return prisma.$transaction(async tx => {
     const page = query.page;
     const pageSize = query.pageSize;
     const accountWhere: Prisma.FinancialAccountWhereInput = {
       ...(query.accountIds?.length ? { id: { in: query.accountIds } } : {}),
       ...(query.accountTypes?.length ? { type: { in: query.accountTypes } } : {})
     };
-    const accounts = await prisma.financialAccount.findMany({ where: accountWhere, orderBy: [{ type: 'asc' }, { name: 'asc' }] });
+    const accounts = await tx.financialAccount.findMany({ where: accountWhere, orderBy: [{ type: 'asc' }, { name: 'asc' }] });
     const accountIds = accounts.map(account => account.id);
     const where = {AND:[voucherWhere(query, accountIds),visibleCashVouchers(role)]};
     const [rows, rowCount, grouped] = await Promise.all([
-      prisma.cashVoucher.findMany({
+      tx.cashVoucher.findMany({
         where,
         include: {
           account: { select: { id: true, code: true, name: true, type: true } }, category: true,
@@ -56,8 +57,8 @@ export class CashbookService {
         skip: (page - 1) * pageSize,
         take: pageSize
       }),
-      prisma.cashVoucher.count({ where }),
-      prisma.cashVoucher.groupBy({ by: ['direction'], where, _sum: { amount: true }, _count: { _all: true } })
+      tx.cashVoucher.count({ where }),
+      tx.cashVoucher.groupBy({ by: ['direction'], where, _sum: { amount: true }, _count: { _all: true } })
     ]);
     const receipts = grouped.find(value => value.direction === 'RECEIPT');
     const payments = grouped.find(value => value.direction === 'PAYMENT');
@@ -65,9 +66,9 @@ export class CashbookService {
     const openingAt = query.from ? new Date(new Date(query.from).getTime() - 1) : null;
     const [openingBalances, closingBalances] = await Promise.all([
       Promise.all(accounts.map(account => openingAt
-        ? CashbookBalanceService.balanceAt(prisma as unknown as Prisma.TransactionClient, account.id, openingAt)
+        ? CashbookBalanceService.balanceAt(tx, account.id, openingAt)
         : Promise.resolve(account.openingAt <= end ? account.openingBalance : 0))),
-      Promise.all(accounts.map(account => CashbookBalanceService.balanceAt(prisma as unknown as Prisma.TransactionClient, account.id, end)))
+      Promise.all(accounts.map(account => CashbookBalanceService.balanceAt(tx, account.id, end)))
     ]);
     const openingBalance = openingBalances.reduce((sum, amount) => sum + amount, 0);
     const closingBalance = closingBalances.reduce((sum, amount) => sum + amount, 0);
@@ -83,6 +84,7 @@ export class CashbookService {
         netMovement: (receipts?._sum.amount ?? 0) - (payments?._sum.amount ?? 0)
       }
     };
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 30_000 });
   }
 
   static async getVoucher(id: number, role='ADMIN') {
@@ -157,14 +159,18 @@ export class CashbookService {
       orderBy: [{ occurredAt: 'asc' }, { id: 'asc' }]
     });
     const { utils, write } = await import('xlsx');
-    const sheet = utils.json_to_sheet(rows.map(row => ({
-      Mã: row.code, Ngày: row.occurredAt, Loại: row.direction === 'RECEIPT' ? 'Thu' : 'Chi',
+    const exportRows = rows.map(row => ({
+      Mã: row.code, Ngày: row.occurredAt.toISOString(), Loại: row.direction === 'RECEIPT' ? 'Thu' : 'Chi',
       Tài_khoản: row.account.name, Danh_mục: row.category.name, Số_tiền: row.amount,
       Trạng_thái: row.status, Đối_tượng: row.counterpartyName, Nội_dung: row.note,
       Loại_nguồn: row.sourceType, Mã_chứng_từ_nguồn: row.sourceCode, Mã_giao_dịch_nguồn: row.sourceTransactionId,
       Số_hóa_đơn: row.sourceInvoiceNumber, Ngày_hóa_đơn: row.sourceInvoiceDate?.toISOString() ?? null,
       Mã_phiếu_gốc: row.reversalOfId
-    })));
+    }));
+    // Quoting alone does not stop spreadsheet formulas in CSV. XLSX retains text cells.
+    const safeRows = format === 'csv' ? exportRows.map(row => Object.fromEntries(Object.entries(row).map(([key, value]) =>
+      [key, typeof value === 'string' && /^(?:\s*[=+@\-＝＋－＠]|[\t\r\n])/.test(value) ? `'${value}` : value]))) : exportRows;
+    const sheet = utils.json_to_sheet(safeRows);
     if (format === 'csv') return { contentType: 'text/csv; charset=utf-8', filename: 'so-quy.csv', body: `\uFEFF${utils.sheet_to_csv(sheet)}` };
     const book = utils.book_new();
     utils.book_append_sheet(book, sheet, 'So quy');

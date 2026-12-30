@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { getCashbookSummaryCards, getVoucherRelationshipLabel } from './cashbookViewModel';
+import { cashbookDateBoundary, cashbookOccurrenceTime, getCashbookSummaryCards, getVoucherRelationshipLabel } from './cashbookViewModel';
 
 describe('cashbook view model', () => {
+  it('uses full Vietnam business days including the final millisecond independently of device timezone',()=>{
+    expect(cashbookDateBoundary('2026-12-30')).toBe('2026-12-29T17:00:00.000Z');
+    expect(cashbookDateBoundary('2026-12-30',true)).toBe('2026-12-30T16:59:59.999Z');
+    expect(cashbookDateBoundary('2026-02-29')).toBeUndefined();expect(cashbookDateBoundary('')).toBeUndefined();
+    expect(cashbookOccurrenceTime('2026-12-30T15:30')).toBe('2026-12-30T08:30:00.000Z');
+    expect(cashbookOccurrenceTime('2026-02-30T15:30')).toBeUndefined();expect(cashbookOccurrenceTime('2026-12-30T24:00')).toBeUndefined();
+  });
   it('keeps actual account balance separate from filtered movement totals', () => {
     expect(getCashbookSummaryCards({ openingBalance: 500_000, closingBalance: 700_000, accountCount: 2, from: null, to: null }, {
       rowCount: 3, totalReceipts: 400_000, totalPayments: 200_000, netMovement: 200_000
