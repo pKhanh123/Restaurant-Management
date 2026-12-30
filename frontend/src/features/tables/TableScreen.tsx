@@ -44,7 +44,7 @@ import { elevation, radii, spacing, statusColors, typography } from '../../theme
 import { AppIcon, Button, EmptyState, InlineAlert, ScreenHeader, StatusBadge, Surface } from '../../ui';
 import type { StatusTone } from '../../ui';
 import { TableManagementScreen } from './TableManagementScreen';
-import { canCollectOrderPayment, isOrderClosed, orderWorkflowLabel } from '../../lib/orderWorkflow';
+import { canCollectSavedOrder, isOrderClosed, orderWorkflowLabel } from '../../lib/orderWorkflow';
 import { PartialCancellationForm } from './PartialCancellationForm';
 import { TableVisitSummary } from './TableVisitSummary';
 
@@ -191,8 +191,7 @@ export const TableScreen: React.FC = () => {
     void fetchTables();
   };
 
-  const canPay = activeOrder ? canCollectOrderPayment(user?.role, activeOrder.status, activeOrder.paymentStatus) &&
-    (!activeOrder.reservationId || activeOrder.createdByUserId != null || activeOrder.payLaterAuthorized === true) : false;
+  const canPay = activeOrder ? canCollectSavedOrder(user?.role, activeOrder) : false;
   const deposit = useStaffDepositQuote(token, activeOrder, isDetailModalOpen && canPay);
   const depositOnly = deposit.quote?.amountDue === 0;
   const isSelectedTableDirty =

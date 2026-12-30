@@ -1,5 +1,12 @@
 # Quy tắc vòng đời đơn và phân quyền
 
+## Thu tiền sau tạo đơn và nhãn gửi bếp (phản hồi tiếp theo)
+
+- Trạng thái: complete (local; CI theo commit). Tái hiện từ code: chi tiết đơn POS không có nút thu; Hóa đơn loại nhầm đơn tại bàn không có reservation; nút tạo đơn luôn ghi gửi bếp dù đơn chờ trả trước chưa vào bếp.
+- Nghiệm thu: chi tiết POS dẫn tới form thu đúng hóa đơn; đơn tại bàn thường thu được ở Hóa đơn và chuyển PAID theo API, tự xuất hiện KDS; vẫn chặn quyền Bếp và luồng khách cần đối soát; nhãn tạo/thu/gửi bếp thể hiện đúng thời điểm. Không cho sửa trạng thái tiền bằng tay.
+- Đã sửa: helper `canCollectSavedOrder` dùng chung POS/Bàn/Hóa đơn, giữ quyền và luồng xác nhận khách QR; POS dẫn Thu tiền tới form hiện có của đúng hóa đơn. Nhãn và hướng dẫn phân biệt lưu đơn, thu tiền và tự gửi bếp; đơn bổ sung/giao vẫn gửi ngay. Không có toggle ghi PAID trực tiếp, không đổi backend hoặc migration.
+- Kiểm chứng: frontend 117 tệp/465 ca; `npm run typecheck:frontend`, `npm run build:frontend`, lint frontend đạt (0 lỗi/12 cảnh báo cũ). Playwright `pos-saved-order-payment`, `staff-booking-checkout`, `table-addons` 8/8 trên desktop/mobile, MySQL test riêng 3321; đơn thường không reservation mở lại từ bàn POS thu thành công, API PAID, tổng còn thu 0 và KDS chỉ nhận sau thu. Ảnh giữ trong `.local-tools/consistency-test/saved-payment-screenshots/`, log `saved-payment-*.log` (Git ignore). Chưa biết URL/bundle đang mở của người dùng, chưa kiểm native vật lý; DB dev/vận hành giữ nguyên.
+
 ## Gọi thêm cùng lượt dùng bàn (30/12/2026)
 
 - Mục tiêu: Thu ngân/Admin tạo đơn bổ sung từ bàn đang phục vụ khi đơn gốc đã vào bếp hoặc đã thu tiền; giữ nguyên món, tiền và chứng từ đơn cũ.

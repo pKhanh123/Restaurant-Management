@@ -33,7 +33,7 @@ import { DiningTableDto, MenuItemDto, OrderDto, OrderType, VoucherValidationResu
 import { DeliveryPartnerDto, fetchSelectableDeliveryPartnersApi } from '../../api/deliveryPartners';
 import { fetchCommissionAssigneesApi, type CommissionAssigneeDto } from '../../api/employeeCommissions';
 import type { SelectableCustomerDto } from '../../api/customers';
-import { orderWorkflowLabel } from '../../lib/orderWorkflow';
+import { awaitsKitchenPayment, orderWorkflowLabel } from '../../lib/orderWorkflow';
 import { CashbookAccountChoice } from '../cashbook/CashbookAccountChoice';
 import { PayLaterApproval } from './PayLaterApproval';
 import type { PaymentMethod } from '../../api/contracts';
@@ -738,6 +738,7 @@ export const POSScreen: React.FC = () => {
                 <AppIcon icon={CheckCircle2} color={theme.success} size={40} />
                 <Text style={[styles.successTitle, { color: theme.textPrimary }]}>Đã tạo đơn {successOrderCode}</Text>
                 {createdOrder && <Text testID="pos-created-order-status" style={[styles.successDescription, { color: theme.textSecondary }]}>{orderWorkflowLabel(createdOrder.status, createdOrder.paymentStatus, createdOrder.payLaterAuthorized, createdOrder.orderType !== 'DELIVERY')}</Text>}
+                {createdOrder && awaitsKitchenPayment(createdOrder) && <InlineAlert tone="info" message="Đơn đã lưu, chưa gửi bếp. Xác nhận đã nhận đủ tiền bên dưới để tự gửi bếp. Nếu khách trả sau, cần Admin duyệt." />}
                 {submitError && <Text accessibilityRole="alert" style={{ color: theme.danger }}>{submitError}</Text>}
                 {fulfillmentStale && <InlineAlert tone="warning" message="Đơn đã đổi hình thức phục vụ. Mở chi tiết để xem thông tin mới nhất." />}
                 {createdOrder && !fulfillmentStale && <StaffOrderPricingSnapshot key={createdOrder.id} orderId={createdOrder.id} token={token} />}
@@ -752,7 +753,7 @@ export const POSScreen: React.FC = () => {
                   </View>
                   <CashbookAccountChoice token={token} paymentMethod={collectionMethod} value={collectionAccountId} onChange={setCollectionAccountId} />
                   </>}
-                  <Button testID="pos-collect-created-order" label={depositOnly ? 'Xác nhận áp cọc' : 'Xác nhận đã nhận tiền'} loading={isCollecting}
+                  <Button testID="pos-collect-created-order" label={awaitsKitchenPayment(createdOrder) ? depositOnly ? 'Áp cọc và gửi bếp' : 'Xác nhận thu tiền và gửi bếp' : depositOnly ? 'Xác nhận áp cọc' : 'Xác nhận đã nhận tiền'} loading={isCollecting}
                     disabled={deposit.required && !deposit.quote} onPress={() => void collectCreatedOrder()} />
                   <PayLaterApproval key={createdOrder.id} order={createdOrder} disabled={isCollecting} onApproved={() => setCreatedOrder(order => order ? { ...order, payLaterAuthorized: true } : order)} />
                 </View>}
@@ -882,7 +883,7 @@ export const POSScreen: React.FC = () => {
 
                 {voucherError && <InlineAlert title="Voucher không còn hợp lệ" message={voucherError} tone="warning" />}
                 {submitError && <InlineAlert title="Chưa thể gửi đơn" message={submitError} />}
-                <Button testID="btn-confirm-order" variant="primary" label="Gửi đơn xuống bếp" loading={isSubmitting} disabled={voucherPending || cart.length === 0} onPress={() => void handleConfirmOrder()} />
+                <Button testID="btn-confirm-order" variant="primary" label={addon || orderType === 'DELIVERY' ? 'Gửi đơn xuống bếp' : 'Tạo đơn và tiếp tục thanh toán'} loading={isSubmitting} disabled={voucherPending || cart.length === 0} onPress={() => void handleConfirmOrder()} />
               </ScrollView>
             )}
           </Surface>

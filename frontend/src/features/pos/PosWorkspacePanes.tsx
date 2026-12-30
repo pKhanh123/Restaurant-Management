@@ -6,7 +6,8 @@ import { fetchOrderInvoiceDetailApi, fetchOrderInvoicesApi } from '../../api/ord
 import { useAuth } from '../../contexts/AuthContext';
 import { useRestaurant } from '../../contexts/RestaurantContext';
 import { useTheme } from '../../contexts/ThemeContext';
-import { orderPaymentLabel } from '../../lib/orderWorkflow';
+import { awaitsKitchenPayment, canCollectSavedOrder, orderPaymentLabel } from '../../lib/orderWorkflow';
+import { useCashDocumentLinks } from '../../navigation/CashDocumentLinks';
 import { radii, spacing, typography } from '../../theme';
 import { AppIcon, Button, EmptyState, InlineAlert, ScreenHeader, StatusBadge, Surface } from '../../ui';
 import { formatInvoiceDate, formatInvoiceMoney, getOrderStatusPresentation } from '../orders/invoiceViewModel';
@@ -183,7 +184,8 @@ export function PosDeliveryPane({ selectedId, newOrderId, onSelect, onCreate }: 
 }
 
 export function PosOrderDetail({ id, width, onBack, onFulfillmentChanged, onAddon, onSelect }: { id: number; width?: number; onBack: () => void; onFulfillmentChanged: (type: OrderType) => void; onAddon?: (table: DiningTableDto, orderId: number) => void; onSelect?: (id: number) => void }) {
-  const { token } = useAuth();
+  const { token, user } = useAuth();
+  const { open } = useCashDocumentLinks();
   const { theme } = useTheme();
   const { tables, latestOrderStatusChanged, latestOrderPaymentChanged, latestOrderFulfillmentChange, latestReturnChange, documentReconnectRevision } = useRestaurant();
   const table = tables.find(value => value.orders?.some(order => order.id === id) || value.visitOrders?.some(order => order.id === id));
@@ -216,6 +218,7 @@ export function PosOrderDetail({ id, width, onBack, onFulfillmentChanged, onAddo
         <ScrollView contentContainerStyle={styles.pane}>
           <Text style={[styles.tableTitle, { color: theme.textPrimary }]}>{detail.code}</Text>
           <OrderBadges order={detail} />
+          {awaitsKitchenPayment(detail) && <InlineAlert tone="info" message="Đơn đã lưu, chưa gửi bếp. Xác nhận thu tiền để tự gửi đơn xuống bếp; nếu khách trả sau, cần Admin duyệt." />}
           {table && onAddon && <TableVisitSummary table={table} onAddon={order => onAddon(table, order.id)} onSelect={order => onSelect?.(order.id)} />}
           {detail.fulfillmentEdit && <Button testID="pos-edit-order-fulfillment" variant="secondary" label="Đổi hình thức phục vụ" onPress={() => setEditing(detail)} />}
           <Text style={{ color: theme.textSecondary }}>{detail.customerName || 'Khách lẻ'} · {formatInvoiceDate(detail.createdAt)}</Text>
@@ -245,6 +248,7 @@ export function PosOrderDetail({ id, width, onBack, onFulfillmentChanged, onAddo
           </View>}
         </ScrollView>
         <View style={[styles.pane, styles.detailFooter, { borderColor: theme.borderSubtle }]}>
+          {canCollectSavedOrder(user?.role, detail) && <Button testID="pos-collect-saved-order" label="Thu tiền" onPress={() => open('invoice', detail.id)} />}
           <View style={styles.headingRow}>
             <Text style={[styles.strong, { color: theme.textSecondary }]}>Tổng thanh toán</Text>
             <Text style={[styles.tableTitle, { color: theme.primary }]}>{formatInvoiceMoney(detail.finalAmount)}</Text>

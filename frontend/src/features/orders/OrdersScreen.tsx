@@ -8,7 +8,7 @@ import { Check, ChevronLeft, ChevronRight, Download, FileSpreadsheet, Printer, R
 import { StaffDepositQuote, useStaffDepositQuote } from '../pos/StaffDepositQuote';
 import { PayLaterApproval } from '../pos/PayLaterApproval';
 import { CashbookAccountChoice } from '../cashbook/CashbookAccountChoice';
-import { canCollectOrderPayment, orderWorkflowLabel } from '../../lib/orderWorkflow';
+import { awaitsKitchenPayment, canCollectSavedOrder, orderWorkflowLabel } from '../../lib/orderWorkflow';
 import type { PaymentMethod } from '../../api/contracts';
 import { useAuth } from '../../contexts/AuthContext';
 import { useRestaurant } from '../../contexts/RestaurantContext';
@@ -166,9 +166,7 @@ export const OrdersScreen: React.FC = () => {
     if (id === wantedDetail.current) await readDetail(id, false);
   };
   const exportFile = async (format: 'csv' | 'xlsx') => { setExporting(format); try { const blob = await downloadOrderInvoiceExportApi(token, query, format); if (!triggerDownload(blob, `Hoa_don_${new Date().toISOString().slice(0, 10)}.${format}`)) setError('File đã được tạo. Tải file hiện hỗ trợ trên giao diện Web.'); } catch (e: any) { setError(e.message || 'Không thể xuất hóa đơn'); } finally { setExporting(null); } };
-  const canCollectInvoice = !!detail && canCollectOrderPayment(user?.role, detail.status, detail.paymentStatus) &&
-    (detail.orderType === 'TAKE_AWAY' || detail.orderType === 'DELIVERY' || (detail.orderType === 'DINE_IN' && !!detail.reservationId &&
-      (detail.createdByUser != null || detail.payLaterAuthorized === true)));
+  const canCollectInvoice = !!detail && canCollectSavedOrder(user?.role, detail);
   const deposit = useStaffDepositQuote(token, detail, canCollectInvoice);
   const depositOnly = deposit.quote?.amountDue === 0;
   const collectInvoice = async () => {
@@ -267,8 +265,8 @@ export const OrdersScreen: React.FC = () => {
               </View>
               <CashbookAccountChoice token={token} paymentMethod={method} value={accountId} onChange={setAccountId} />
               </>}
-              <Button testID={detail.reservationId ? 'invoice-collect-booking' : detail.orderType === 'DELIVERY' ? 'invoice-collect-delivery' : 'invoice-collect-takeaway'}
-                label={depositOnly ? 'Xác nhận áp cọc' : 'Xác nhận đã nhận tiền'} loading={collecting}
+              <Button testID={detail.reservationId ? 'invoice-collect-booking' : detail.orderType === 'DELIVERY' ? 'invoice-collect-delivery' : detail.orderType === 'DINE_IN' ? 'invoice-collect-dinein' : 'invoice-collect-takeaway'}
+                label={awaitsKitchenPayment(detail) ? depositOnly ? 'Áp cọc và gửi bếp' : 'Xác nhận thu tiền và gửi bếp' : depositOnly ? 'Xác nhận áp cọc' : 'Xác nhận đã nhận tiền'} loading={collecting}
                 disabled={detailStale || detailLoading || voiding || showVoidConfirm || (deposit.required && !deposit.quote)} onPress={() => void collectInvoice()} />
               <PayLaterApproval key={detail.id} order={detail} disabled={collecting || detailStale || detailLoading} onApproved={() => {
                 const approvedId = detail.id;

@@ -21,6 +21,15 @@ export function canCollectOrderPayment(role: Role | undefined, status: OrderStat
   return (role === 'CASHIER' || role === 'ADMIN') && status !== 'CANCELLED' && paymentStatus === 'UNPAID';
 }
 
+export function canCollectSavedOrder(role: Role | undefined, order: Pick<OrderDto, 'status' | 'paymentStatus' | 'reservationId' | 'createdByUserId' | 'payLaterAuthorized'> & { createdByUser?: { id: number } | null }) {
+  return canCollectOrderPayment(role, order.status, order.paymentStatus) &&
+    (!order.reservationId || order.createdByUserId != null || order.createdByUser != null || order.payLaterAuthorized === true);
+}
+
+export function awaitsKitchenPayment(order: Pick<OrderDto, 'status' | 'paymentStatus' | 'orderType' | 'payLaterAuthorized'>) {
+  return order.orderType !== 'DELIVERY' && order.status === 'PENDING' && order.paymentStatus === 'UNPAID' && !order.payLaterAuthorized;
+}
+
 export function isOrderClosed(status: OrderStatus, paymentStatus: PaymentStatus) {
   return status === 'CANCELLED' || (status === 'COMPLETED' && paymentStatus === 'PAID');
 }
