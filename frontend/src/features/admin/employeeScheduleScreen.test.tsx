@@ -76,6 +76,19 @@ const weekData = (withOccurrence = false, withSecondEmployee = false, occurrence
 });
 
 describe('employee schedule screen', () => {
+  it('does not reset a newly selected page when the initial empty search debounce would expire',async()=>{
+    vi.useRealTimers();
+    vi.useFakeTimers({toFake:['Date','setTimeout','clearTimeout']});
+    vi.setSystemTime(new Date('2026-09-29T05:00:00Z'));
+    api.fetchEmployeeScheduleWeekApi.mockImplementation(async(_token,query)=>({...weekData(),pagination:{page:query.page,pageSize:50,totalRows:51,totalPages:2}}));
+    let screen:any;await act(async()=>{screen=create(<EmployeeScheduleScreen initialWeekStart="2026-09-28"/>);});
+    await act(async()=>screen.root.findByProps({testID:'schedule-page-next'}).props.onPress());
+    expect(screen.root.findByProps({testID:'schedule-page-previous'}).props.disabled).toBe(false);
+    await act(async()=>{await vi.advanceTimersByTimeAsync(300);});
+    expect(screen.root.findByProps({testID:'schedule-page-previous'}).props.disabled).toBe(false);
+    expect(api.fetchEmployeeScheduleWeekApi).toHaveBeenLastCalledWith('admin-token',expect.objectContaining({page:2}));
+    await act(async()=>screen.unmount());
+  });
   beforeEach(() => {
     vi.clearAllMocks();
     vi.useFakeTimers({ toFake: ['Date'] });

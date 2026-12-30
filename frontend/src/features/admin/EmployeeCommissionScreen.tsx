@@ -88,9 +88,10 @@ export const EmployeeCommissionScreen: React.FC = () => {
   const requestId = useRef(0);
 
   useEffect(() => {
+    if (queryText.trim() === search) return;
     const timeout = setTimeout(() => { setSearch(queryText.trim()); setPage(1); }, 250);
     return () => clearTimeout(timeout);
-  }, [queryText]);
+  }, [queryText, search]);
 
   const load = useCallback(async () => {
     const current = ++requestId.current;

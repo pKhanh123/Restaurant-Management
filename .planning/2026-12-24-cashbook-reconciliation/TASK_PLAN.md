@@ -14,7 +14,7 @@ User yêu cầu quét tiếp logic và giao diện, ưu tiên Sổ quỹ; tiếp
 - [x] Sửa tối thiểu các lỗi đã chứng minh; thêm test hành vi.
 - [x] Typecheck, lint, unit/integration liên quan, full backend khi DB test có sẵn, build và Playwright luồng chạm tới. Ghi giới hạn và kết quả thực tế.
 
-Trạng thái: complete (local), commit/push và kiểm CI tiếp sau mốc này. [Báo cáo 12 nhóm](AUDIT_2026-12-30.md): backend 1.361/1.361, frontend 455/455, Playwright 26/26 và audit lặp 8/8; typecheck/build đạt, lint 0 lỗi/14 cảnh báo cũ. Dùng code-review-expert và fixing-accessibility; ràng buộc Ponytail đã đọc vẫn áp dụng (tái sử dụng helper, không thêm dependency hoặc đoán dữ liệu). Không thay đổi DB local hoặc schema.
+Trạng thái: complete (local), commit/push và kiểm CI tiếp sau mốc này. [Báo cáo 12 nhóm Sổ quỹ và lỗi phân trang từ CI](AUDIT_2026-12-30.md): backend 1.361/1.361, frontend 458/458, Playwright 26/26, audit lặp 8/8 và bố cục/phân trang bổ sung 18/18; typecheck/build đạt, lint 0 lỗi/14 cảnh báo cũ. Dùng code-review-expert và fixing-accessibility; ràng buộc Ponytail đã đọc vẫn áp dụng (tái sử dụng helper, không thêm dependency hoặc đoán dữ liệu). Không thay đổi DB local hoặc schema.
 
 ## Các tiêu chí và bằng chứng của đợt trước
 

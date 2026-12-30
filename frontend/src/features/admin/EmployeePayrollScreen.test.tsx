@@ -49,6 +49,13 @@ const renderScreen = () => {
 };
 
 describe('EmployeePayrollScreen', () => {
+  it('keeps page two when an unchanged initial search finishes debouncing',async()=>{
+    vi.useFakeTimers({toFake:['setTimeout','clearTimeout']});
+    let screen:any;await act(async()=>{screen=renderScreen();});
+    await act(async()=>screen.root.findByProps({testID:'payroll-page-next'}).props.onPress());
+    await act(async()=>{await vi.advanceTimersByTimeAsync(300);});
+    expect(fetchEmployeePayrollsApi).toHaveBeenLastCalledWith('admin-token',expect.objectContaining({page:2}));
+  });
   afterEach(() => {
     for (const screen of renderedScreens.splice(0)) act(() => screen.unmount());
     vi.useRealTimers();

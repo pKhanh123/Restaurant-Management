@@ -52,6 +52,16 @@ async function renderScreen() {
 }
 
 describe('EmployeeCommissionScreen', () => {
+  it('keeps the selected page when the initial unchanged search debounce would expire',async()=>{
+    vi.useFakeTimers({toFake:['setTimeout','clearTimeout']});
+    api.workspace.mockResolvedValue({...itemWorkspace,pagination:{...itemWorkspace.pagination,total:26,totalPages:2}});
+    const screen=await renderScreen();
+    try {
+      const next=screen.root.findAllByType('Pressable').find((node:any)=>node.findAllByType('Text').some((text:any)=>text.children.includes('Sau')));
+      await act(async()=>next.props.onPress());await act(async()=>{await vi.advanceTimersByTimeAsync(300);});
+      expect(api.workspace).toHaveBeenLastCalledWith('token',expect.objectContaining({page:2}));
+    } finally { await act(async()=>screen.unmount());vi.useRealTimers(); }
+  });
   beforeEach(() => {
     vi.clearAllMocks(); screenState.width = 1280;
     api.workspace.mockImplementation((_token: string, query: any) => Promise.resolve(query.mode === 'EMPLOYEE' ? employeeWorkspace : itemWorkspace));

@@ -71,9 +71,10 @@ export const EmployeePayrollScreen: React.FC = () => {
   const revisionsRef = useRef({ employeePayrollRevision, employeesRevision, employeeAttendanceRevision, employeeSettingsRevision });
 
   useEffect(() => {
+    if (queryText.trim() === search) return;
     const timer = setTimeout(() => { setSearch(queryText.trim()); setPage(1); }, 250);
     return () => clearTimeout(timer);
-  }, [queryText]);
+  }, [queryText, search]);
 
   useEffect(() => { if (!compact) setFiltersOpen(true); }, [compact]);
 

@@ -124,9 +124,10 @@ export const EmployeeScheduleScreen: React.FC<EmployeeScheduleScreenProps> = ({ 
     return () => { cancelled = true; };
   }, [token]);
   useEffect(() => {
+    if (searchText.trim() === search) return;
     const timer = setTimeout(() => { setSearch(searchText.trim()); setPage(1); }, 250);
     return () => clearTimeout(timer);
-  }, [searchText]);
+  }, [searchText, search]);
 
   const openAdd = (cell: ScheduleCellSelection) => { setSelection(cell); setEditingOccurrence(undefined); setScheduleModalOpen(true); };
   const openEdit = (occurrence: ScheduleOccurrenceDto) => {
