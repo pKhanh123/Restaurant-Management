@@ -374,6 +374,10 @@ export const DashboardScreen: React.FC = () => {
               <View style={styles.vatBadgeRow}>
                 <StatusBadge tone="neutral" label="Đã gồm VAT 8%" />
               </View>
+              {report?.salesReturnValue !== undefined && <View testID="kpi-net-revenue" style={{ gap: spacing.xs }}>
+                <Text style={[styles.paymentMetaText, { color: theme.textSecondary }]}>Trả hàng trong ngày: {report.salesReturnValue.toLocaleString('vi-VN')} đ</Text>
+                <Text style={[styles.paymentMetaText, { color: theme.textPrimary }]}>Giá trị thuần: {(report.netRevenue ?? report.totalRevenue - report.salesReturnValue).toLocaleString('vi-VN')} đ</Text>
+              </View>}
             </Surface>
           </View>
 
@@ -690,7 +694,7 @@ export const DashboardScreen: React.FC = () => {
                     Chênh lệch ước tính & Giá vốn (BOM)
                   </Text>
                   <Text style={[styles.sectionSubtitle, { color: theme.textSecondary }]}>
-                    So sánh giá trị hóa đơn đã thanh toán với giá vốn ghi nhận trong ngày; đây không phải lợi nhuận kế toán.
+                    Giá trị hóa đơn thuần sau trả hàng trừ giá vốn ròng và hao hụt trong ngày; đây không phải lợi nhuận kế toán.
                   </Text>
                 </View>
                 <View style={[styles.rateBadge, { backgroundColor: '#10B98118' }]}>
@@ -760,7 +764,7 @@ export const DashboardScreen: React.FC = () => {
                   </Text>
                   <View style={styles.paymentMetaRow}>
                     <Text style={[styles.paymentMetaText, { color: theme.textSecondary }]}>
-                      Giá trị hóa đơn đã thanh toán trừ giá vốn trong ngày
+                      Đã trừ trả hàng, hoàn kho và hao hụt trong ngày
                     </Text>
                   </View>
                 </View>
@@ -837,7 +841,7 @@ export const DashboardScreen: React.FC = () => {
                     Top 5 món bán chạy
                   </Text>
                   <Text style={[styles.sectionSubtitle, { color: theme.textSecondary }]}>
-                    Xếp hạng theo số phần trên các hóa đơn đã thanh toán.
+                    Xếp hạng theo số phần gốc trên hóa đơn đã thanh toán, chưa trừ trả hàng.
                   </Text>
                 </View>
                 <AppIcon icon={Award} color={brandColors.primary} size={22} />
@@ -977,7 +981,7 @@ export const DashboardScreen: React.FC = () => {
                             </View>
 
                             <Text style={[styles.topSellerRevenue, { color: theme.textSecondary }]}>
-                              {item.revenue.toLocaleString('vi-VN')} đ doanh thu
+                              {item.revenue.toLocaleString('vi-VN')} đ tiền hàng gốc
                             </Text>
                           </View>
                         </Pressable>

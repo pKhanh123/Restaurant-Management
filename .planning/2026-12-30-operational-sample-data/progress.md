@@ -1,5 +1,25 @@
 # Nhật ký
 
+- Kết quả cuối local: backend toàn suite 181 tệp/1.379 ca đạt (450,14 giây); frontend 119 tệp/470 ca, kiểm lại 2 ca Dashboard/PDF đạt. Build backend/web, typecheck cả hai workspace và lint đạt, 0 lỗi/14 cảnh báo cũ. Sau sửa Thu chi, audit dev success đủ 90 ngày và UI thật chạy lại 42/42, gồm 10 XLSX, kiểm tổng bằng chi tiết. Bộ dữ liệu 890 đơn/143 trả/1.168 phiếu quỹ/1.957 biến động/90 ca, có Excel/CSV/manifest/ZIP/PNG. Không sửa schema/dependency; backup ngoài Git, nguyên bản cũ giữ nguyên; runtime local mới vẫn ở 4000. Chuẩn bị push, chỉ ghi nhận CI khi run theo SHA success.
+
+- Bản sửa Thu chi: 34/34 hồi quy gồm ca đổi ngày và nguồn hỗn hợp đạt; normalize ID giữ JSON hợp lệ. Typecheck/build/lint đang/đã kiểm cuối; lỗi TS enum fixture khai rộng được sửa bằng literal tuple, không đổi nghiệp vụ. Audit dev 90 ngày cuối success, gồm đối chiếu Thu chi 7 ngày mẫu; UI thật chạy lại 42/42 với thêm kiểm tổng bằng chi tiết đạt. Bộ Excel/CSV/manifest và ZIP chỉ chứa synthetic đã tạo, runtime mới chạy lại cổng 4000.
+
+- Hồi quy sau ổn định plan bắt được kiểu raw ID/facet được MySQL trả BigInt khi materialize UNION; đã normalize tất cả ID và facet số về Number trước DTO (không sửa expected test). Dừng đúng process full-suite mới đang chạy để tránh kết quả trộn trước/sau sửa; sẽ chạy lại full suite cuối. Regression nhiều ngày đã tái hiện với fixture đủ source và 1.000 giao dịch ngoài kỳ; bản tối giản nhỏ không tái hiện nên giữ fixture quy mô thực tế.
+
+- Điều tra thêm Thu chi: oracle đúng; lỗi truy vấn prepared lặp ngày tái hiện cả dev/clone. Fixture nhỏ không tái hiện, thêm đủ họ nguồn và khoảng 1.000 khoản ngoài kỳ đã cho test đỏ (chi 0 thay vì 20, mất đối soát). Thử scoped derived_merge=off cho kết quả ổn định; áp dụng chỉ ở các SELECT Cashflow. Công cụ probe lúc đầu dùng Prisma.Sql constructor không tồn tại và chưa xử lý tagged-template query, đã sửa wrapper chỉ đọc. Lưu log/manifest/ảnh trước sửa ngoài Git; đang chạy hồi quy/full suite và audit lại, không sửa DB để làm test qua.
+
+- Dev seed hoàn tất và replay không đổi hàng dữ liệu trên 11 bảng chứng từ; fingerprint 81 bảng gốc đạt. Backend full 1.378/1.378, frontend 470/470; Playwright báo cáo 14/14; UI local chỉ đọc 42 lượt đạt (3 ngày × 5 concern + Dashboard + export desktop/mobile). Audit Thu chi bổ sung báo lệch dù truy vấn trực tiếp cho tổng trùng; đang bổ sung expected/observed để phân biệt lỗi oracle/phạm vi và lỗi báo cáo, chưa coi audit cuối đã đạt.
+
+- Rehearsal 90 ngày hoàn tất: 890 đơn, 143 phiếu trả, 1.168 phiếu quỹ, 1.957 giao dịch kho, 90 ca. Audit source/ledger/ngày đạt, bảo toàn toàn bộ bản ghi cũ trên 81 bảng (chỉ metadata kích hoạt Sổ quỹ được lùi). Đã backup dev lần nữa và bắt đầu seed, tạm dừng đúng runtime local. Playwright lịch/net/drilldown 14/14 đạt desktop/mobile; typecheck hai phía đạt, lint 0 lỗi/14 cảnh báo cũ. Thêm audit Thu chi đối chiếu với voucher mẫu trước lượt audit dev cuối.
+
+- Integration lịch sử 3 ngày + replay + từ chối config khác đã đạt; giữ đơn/tài khoản gốc, các báo cáo khớp và ca két lệch 0. Unit PDF lần đầu vướng import Flow của react-native trong Vitest; dùng mock Platform giống test nativeReportHtml. Frontend toàn suite 470/470 đạt. Backend full đang chạy; rehearsal 90 ngày đang tạo trên clone từ backup riêng, chưa seed dev.
+
+- Kiểm ban đầu: 21 ca báo cáo/plan random đạt. Typecheck phát hiện kiểu mảng menus và enum fixture chưa cụ thể, đã sửa. Khởi động MySQL bằng Start-Process lỗi CreateProcess 267; dùng Node spawn với cwd ASCII, chỉ cổng 3321. Integration seed 3 ngày tạo chứng từ/đối chiếu báo cáo đạt, replay phát hiện so JSON bằng chuỗi sai vì MySQL đổi thứ tự key; đổi sang so từng trường cấu hình.
+
+- Đã sửa ba công thức báo cáo và hiển thị giá trị trả/thuần trong Dashboard/PDF; thêm test số tiền tự tính đối chiếu Cuối ngày. Hai lỗi tra cứu không đổi dữ liệu: rg glob Windows không hợp lệ và tên file table-state không tồn tại; chuyển sang --glob và đọc service thực tế.
+
+- Phiên tiếp: user yêu cầu rà báo cáo và chuẩn bị bộ lịch sử giả nhiều ngày cho đồ án. Git sạch trước sửa; giữ plan hiện hành, dự kiến 90 ngày có random seed cố định. Đã đọc kiến trúc, schema báo cáo, adapter SALES/GOODS/CASHFLOW và Dashboard. Patch log đầu dùng anchor không khớp findings nên thất bại; đã áp lại đúng anchor, không thay code ngoài ý muốn.
+
 - Đã hỏi và user xác nhận 100 mỗi nhóm.
 - Đã kiểm tra git sạch trước khi bắt đầu; phần xác nhận ngay sơ đồ POS đang dở, chưa sửa code, giữ trong plan.
 - Đã đọc schema, guard seed cũ và các dịch vụ tiền/kho/lương/hoa hồng; chuẩn bị generator bổ sung có prefix/idempotency.

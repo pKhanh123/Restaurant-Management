@@ -7,6 +7,8 @@
 
 ## Bổ sung khoảng 100 dữ liệu mẫu mỗi nhóm
 
+Bộ lịch sử báo cáo đồ án: xem [hướng dẫn và định nghĩa số liệu](.planning/2026-12-30-operational-sample-data/report-demo-guide.md). Có 90 ngày ngẫu nhiên tái lập, không phải dữ liệu thật.
+
 Sao lưu DB local trước, rồi chạy từ thư mục gốc bằng PowerShell:
 
 ```powershell

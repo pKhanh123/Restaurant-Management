@@ -32,7 +32,7 @@ describe('Daily cash reconciliation', () => {
       averagePrepTimeSec: 0, topSellers: [], paymentBreakdown: { cash: { count: 1, total: 500000 } }
     };
     fetchDailyReport.mockImplementationOnce(async date => ({
-      success: true, report: { ...invoice, date, cashDrawer: {
+      success: true, report: { ...invoice, date, salesReturnValue: 100000, netRevenue: 400000, cashDrawer: {
         orderReceipts: 300000, depositReceipts: 0, totalReceipts: 300000, totalPayments: 50000, netCashFlow: 250000
       } }
     })).mockImplementationOnce(async date => ({ success: true, report: { ...invoice, date } }));
@@ -45,6 +45,9 @@ describe('Daily cash reconciliation', () => {
     expect(drawerText()).toContain('250.000');
     expect(drawerText()).not.toContain('500.000');
     expect(text(screen.root.findByProps({ testID: 'kpi-revenue' }))).toContain('500.000');
+    const netText = text(screen.root.findByProps({ testID: 'kpi-net-revenue' }));
+    expect(netText).toContain('Trả hàng trong ngày: 100.000');
+    expect(netText).toContain('Giá trị thuần: 400.000');
     await act(async () => screen.root.findByProps({ accessibilityLabel: 'Ngày trước' }).props.onPress());
     expect(screen.root.findAllByProps({ testID: 'daily-cash-drawer' })).toHaveLength(0);
     expect(text(screen.root)).toContain('Chưa có dữ liệu thu chi tiền mặt');

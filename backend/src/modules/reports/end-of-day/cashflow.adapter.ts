@@ -32,6 +32,10 @@ type SqlBreakdown = Omit<CashflowBreakdown, 'totalReceipts' | 'totalPayments' | 
 
 // Historical migrations use different collations for money enums and document strings.
 const textValue = (expression: Prisma.Sql) => Prisma.sql`CAST(${expression} AS CHAR CHARACTER SET utf8mb4) COLLATE utf8mb4_unicode_ci`;
+// Keep shared identity CTEs materialized for this statement. With mixed money sources,
+// MySQL's merged prepared plan can lose vouchers on a later date execution (totals
+// and detail then disagree). Scope the setting to these reads, never the pooled session.
+const stableCashflowPlan = Prisma.sql`/*+ SET_VAR(optimizer_switch='derived_merge=off') */`;
 const keyMatch = Prisma.sql`v.sourceType COLLATE utf8mb4_unicode_ci = d.sourceType
   AND v.resolvedDomainId = d.sourceTransactionId`;
 
@@ -197,7 +201,7 @@ export class CashflowReportAdapter {
   static async readDailyCash(tx: Prisma.TransactionClient, window: BusinessWindow) {
     type DrawerRow = Record<'totalReceipts' | 'totalPayments' | 'orderReceipts' | 'depositReceipts', SqlNumber>;
     const [row] = await tx.$queryRaw<DrawerRow[]>(Prisma.sql`${canonicalSource()}
-      SELECT ${totalsProjection},
+      SELECT ${stableCashflowPlan} ${totalsProjection},
         COALESCE(SUM(CASE WHEN direction = 'RECEIPT' AND sourceType = 'ORDER_PAYMENT' THEN amount ELSE 0 END), 0) AS orderReceipts,
         COALESCE(SUM(CASE WHEN direction = 'RECEIPT' AND sourceType = 'RESERVATION_DEPOSIT' THEN amount ELSE 0 END), 0) AS depositReceipts
       FROM events ${filters(window)}
@@ -216,7 +220,7 @@ export class CashflowReportAdapter {
     const source = canonicalSource();
     const predicate = filters(query);
     const [totals] = await tx.$queryRaw<SqlTotals[]>(Prisma.sql`${source}
-      SELECT COUNT(*) AS totalRows, ${totalsProjection}, COALESCE(SUM(reconciled = 0), 0) AS unreconciledCount,
+      SELECT ${stableCashflowPlan} COUNT(*) AS totalRows, ${totalsProjection}, COALESCE(SUM(reconciled = 0), 0) AS unreconciledCount,
         COALESCE(SUM(direction = 'RECEIPT'), 0) AS receiptCount, COALESCE(SUM(direction = 'PAYMENT'), 0) AS paymentCount,
         (SELECT COALESCE(SUM(suppressedIssueCount), 0) FROM identityIssues events ${filters(query, undefined, true)}) AS suppressedNonCashReservationVoucherCount,
         (SELECT COALESCE(SUM(conflictingIssueCount), 0) FROM identityIssues events ${filters(query, undefined, true)}) AS conflictingVoucherIdentityCount
@@ -226,7 +230,7 @@ export class CashflowReportAdapter {
     if (!(sortBy in sortColumns)) throw new Error('Unsupported Cashflow sort field');
     const sortColumn = sortColumns[sortBy as keyof typeof sortColumns];
     const direction = query.sortOrder === 'asc' ? Prisma.sql`ASC` : Prisma.sql`DESC`;
-    const rows = await tx.$queryRaw<SqlEvent[]>(Prisma.sql`${source} SELECT * FROM events ${predicate}
+    const rows = await tx.$queryRaw<SqlEvent[]>(Prisma.sql`${source} SELECT ${stableCashflowPlan} * FROM events ${predicate}
       ORDER BY ${sortColumn} ${direction}, sourceType ASC, sourceTransactionId ASC, sourceKey ASC, cashVoucherId ASC
       LIMIT ${query.pageSize} OFFSET ${(query.page - 1) * query.pageSize}`);
     const breakdownDimensions = {
@@ -236,8 +240,8 @@ export class CashflowReportAdapter {
       bySource: [Prisma.sql`sourceType`, Prisma.sql`sourceType`]
     };
     const breakdowns = await tx.$queryRaw<SqlBreakdown[]>(Prisma.sql`${source} ${Prisma.join(
-      Object.entries(breakdownDimensions).map(([dimension, [value, label]]) => Prisma.sql`
-        SELECT ${dimension} AS dimension, ${value} AS value, ${label} AS label, ${totalsProjection}
+      Object.entries(breakdownDimensions).map(([dimension, [value, label]], index) => Prisma.sql`
+        SELECT ${index === 0 ? stableCashflowPlan : Prisma.empty} ${dimension} AS dimension, ${value} AS value, ${label} AS label, ${totalsProjection}
         FROM events ${predicate} GROUP BY ${value}, ${label}`), ' UNION ALL ')} ORDER BY dimension, value`);
     const totalReceipts = Number(totals.totalReceipts), totalPayments = Number(totals.totalPayments);
     const summary: CashflowSummary = { totalReceipts, totalPayments, netCashFlow: totalReceipts - totalPayments,
@@ -250,13 +254,20 @@ export class CashflowReportAdapter {
     const filterOptions: EndOfDayFilterOptions = {};
     for (const dimension of Object.keys(facetColumns) as (keyof typeof facetColumns)[]) {
       const { value, label } = facetColumns[dimension];
-      filterOptions[dimension] = await tx.$queryRaw(Prisma.sql`${source}
-        SELECT DISTINCT ${value} AS value, ${label} AS label FROM events ${filters(query, dimension)} ORDER BY value`);
+      const options = await tx.$queryRaw<Array<{ value: string | number | bigint | null; label: string }>>(Prisma.sql`${source}
+        SELECT ${stableCashflowPlan} DISTINCT ${value} AS value, ${label} AS label FROM events ${filters(query, dimension)} ORDER BY value`);
+      filterOptions[dimension] = options.map(option => ({ ...option, value: typeof option.value === 'bigint' ? Number(option.value) : option.value }));
     }
     const totalRows = Number(totals.totalRows);
     return { totalRows, summary, filterOptions,
       records: rows.map(row => toCashflowEvent({ ...row, occurredAt: row.occurredAt.toISOString(),
         sourceTransactionId: row.sourceTransactionId === null ? null : Number(row.sourceTransactionId),
+        customerId: row.customerId === null ? null : Number(row.customerId),
+        creatorUserId: row.creatorUserId === null ? null : Number(row.creatorUserId),
+        accountId: row.accountId === null ? null : Number(row.accountId),
+        categoryId: row.categoryId === null ? null : Number(row.categoryId),
+        cashVoucherId: row.cashVoucherId === null ? null : Number(row.cashVoucherId),
+        reversalOfId: row.reversalOfId === null ? null : Number(row.reversalOfId),
         refundCompletedAt: row.refundCompletedAt?.toISOString() ?? null, amount: Number(row.amount), status: 'POSTED' }, Boolean(Number(row.reconciled)))),
       invariantCounters: { totalRows, receiptCount: Number(totals.receiptCount), paymentCount: Number(totals.paymentCount),
         unreconciledCount: summary.unreconciledCount, suppressedNonCashReservationVoucherCount: Number(totals.suppressedNonCashReservationVoucherCount),

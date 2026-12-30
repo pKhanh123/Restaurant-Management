@@ -153,7 +153,7 @@ export class GoodsReportAdapter {
         saleItemCount, inventoryEventCount, soldMenuItemQuantity: Number(totals.soldMenuItemQuantity), saleItemAmount: Number(totals.saleItemAmount),
         inventoryQuantityByUnit: units.map(row => ({ unit: row.unit, quantity: Number(row.quantity) })),
         stockInCost: Number(totals.stockInCost), purchaseReturnCost: Number(totals.purchaseReturnCost), autoDeductCost, salesReturnCost,
-        netSalesCogs: autoDeductCost - salesReturnCost, kitchenWasteCost: Number(totals.kitchenWasteCost),
+        netSalesCogs: autoDeductCost - salesReturnCost - Number(totals.voidRestoreCost), kitchenWasteCost: Number(totals.kitchenWasteCost),
         manualAdjustmentCost: Number(totals.manualAdjustmentCost), voidRestoreCost: Number(totals.voidRestoreCost)
       },
       invariantCounters: { totalRows, saleItemCount, inventoryEventCount, quantitySignMismatchRows: Number(totals.quantitySignMismatchRows) }

@@ -16,6 +16,8 @@
     "prisma:migrate:test": "npm run build && node dist/scripts/migrate-test-db.js",
     "prisma:seed": "ts-node-dev prisma/seed.ts",
     "samples:seed": "npm run build && node dist/src/scripts/seed-operational-samples.js",
+    "samples:reports": "npm run build && node dist/src/scripts/seed-report-samples.js",
+    "samples:reports:audit": "npm run build && node dist/src/scripts/audit-report-samples.js",
     "forecast:audit": "npm run build && node dist/src/scripts/forecast-data-audit.js",
     "forecast:demo:seed": "npm run build && node dist/src/scripts/seed-forecast-demo.js",
     "forecast:external:baselines": "npm run build && node dist/src/scripts/evaluate-mendeley-baselines.js",

@@ -64,7 +64,8 @@ describe('End-of-day Goods adapter', () => {
     await event('STOCK_IN', 500, 500, { ingredientId: ml.id });
     const result = await read({ pageSize: 1 });
     expect(result.totalRows).toBe(10);
-    expect(result.summary).toMatchObject({ soldMenuItemQuantity: 2, saleItemAmount: 230, netSalesCogs: 160, salesReturnCost: 40, kitchenWasteCost: 30, manualAdjustmentCost: -10 });
+    // 200 issued - 40 returned - 50 restored on cancellation = 110, waste stays separate.
+    expect(result.summary).toMatchObject({ soldMenuItemQuantity: 2, saleItemAmount: 230, netSalesCogs: 110, salesReturnCost: 40, voidRestoreCost: 50, kitchenWasteCost: 30, manualAdjustmentCost: -10 });
     expect(result.summary.inventoryQuantityByUnit).toEqual([{ unit: 'gram', quantity: 75 }, { unit: 'ml', quantity: 500 }]);
     expect(result.summary).not.toHaveProperty('quantity');
     const rows = (await read({ recordTypes: 'INVENTORY_EVENT', sortBy: 'occurredAt', sortOrder: 'asc' })).records;

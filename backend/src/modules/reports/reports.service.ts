@@ -12,7 +12,7 @@ export class ReportsService {
     const dateRange = { gte: window.from, lt: window.to };
 
     // One snapshot: a payment confirmed mid-request must not split invoice and drawer totals.
-    const { orders, inventoryTx, cashDrawer } = await prisma.$transaction(async tx => ({
+    const { orders, inventoryTx, salesReturns, cashDrawer } = await prisma.$transaction(async tx => ({
       orders: await tx.order.findMany({
         where: {
           OR: [
@@ -23,7 +23,10 @@ export class ReportsService {
         include: { items: { include: { menuItem: true } }, returns: { where:{status:'COMPLETED'},select:{id:true} } }
       }),
       inventoryTx: await tx.inventoryTransaction.findMany({
-        where: { createdAt: dateRange, type: { in: ['AUTO_DEDUCT', 'KITCHEN_WASTE', 'VOID_RESTORE'] } }
+        where: { createdAt: dateRange, type: { in: ['AUTO_DEDUCT', 'KITCHEN_WASTE', 'VOID_RESTORE', 'SALES_RETURN'] } }
+      }),
+      salesReturns: await tx.orderReturn.aggregate({
+        where: { status: 'COMPLETED', returnedAt: dateRange }, _sum: { totalRefundDue: true }
       }),
       cashDrawer: await CashflowReportAdapter.readDailyCash(tx, window)
     }), { isolationLevel: 'RepeatableRead', timeout: 30_000 });
@@ -41,6 +44,9 @@ export class ReportsService {
 
     // Face value of paid invoices, not net cashflow or refunds.
     const totalRevenue = paidOrders.reduce((sum, o) => sum + o.finalAmount, 0);
+    // Same recognition dates as end-of-day Sales; the refund cash can move on another day.
+    const salesReturnValue = salesReturns._sum.totalRefundDue ?? 0;
+    const netRevenue = totalRevenue - salesReturnValue;
     const averageOrderValue = paidOrders.length > 0 ? Math.round(totalRevenue / paidOrders.length) : 0;
 
     // Tinh thoi gian chuan bi trung binh (Speed of Service - SOS) theo giay
@@ -115,7 +121,7 @@ export class ReportsService {
     for (const tx of inventoryTx) {
       if (tx.type === 'KITCHEN_WASTE') {
         kitchenWasteCost += Math.abs(tx.costAmount);
-      } else if (tx.type === 'VOID_RESTORE') {
+      } else if (tx.type === 'VOID_RESTORE' || tx.type === 'SALES_RETURN') {
         salesCogs -= Math.abs(tx.costAmount);
       } else {
         salesCogs += Math.abs(tx.costAmount);
@@ -123,11 +129,13 @@ export class ReportsService {
     }
 
     const totalCogs = salesCogs + kitchenWasteCost;
-    const grossProfit = totalRevenue - totalCogs;
-    const grossMargin = totalRevenue > 0 ? Math.round((grossProfit / totalRevenue) * 1000) / 10 : 0;
+    const grossProfit = netRevenue - totalCogs;
+    const grossMargin = netRevenue > 0 ? Math.round((grossProfit / netRevenue) * 1000) / 10 : 0;
 
     const profitSummary = {
       totalRevenue,
+      salesReturnValue,
+      netRevenue,
       salesCogs,
       kitchenWasteCost,
       totalCogs,
@@ -142,6 +150,8 @@ export class ReportsService {
         completedOrders,
         cancelledOrders,
         totalRevenue,
+        salesReturnValue,
+        netRevenue,
         averageOrderValue,
         averagePrepTimeSec,
         topSellers,

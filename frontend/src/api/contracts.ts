@@ -673,6 +673,8 @@ export interface PaymentBreakdownDto {
 
 export interface ProfitSummaryDto {
   totalRevenue: number;
+  salesReturnValue?: number;
+  netRevenue?: number;
   totalCogs: number;
   grossProfit: number;
   grossMargin: number;
@@ -684,6 +686,9 @@ export interface DailyReportDto {
   completedOrders: number;
   cancelledOrders: number;
   totalRevenue: number;
+  /** Completed returns recognized by returnedAt; absent on older APIs. */
+  salesReturnValue?: number;
+  netRevenue?: number;
   averageOrderValue: number;
   averagePrepTimeSec: number;
   topSellers: TopSellerItemDto[];
