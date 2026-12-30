@@ -6,6 +6,7 @@ import { randomUUID } from 'crypto';
 import { Prisma } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
 import { CreateTableInput, TableManageQuery, UpdateTableInput } from './tables.schemas';
+import { withTableVisits } from './table-visit';
 
 function managementDto(table: any) {
   return { ...table, displayName: table.displayName || `Bàn ${table.tableNumber}`, seatCount: table.capacity, area: table.area ?? null };
@@ -94,44 +95,48 @@ export class TablesService {
   static notify(ids: number[]) { emitToAll('tables:changed', { ids, updatedAt: new Date().toISOString() }); }
 
   static async getAllTables(withBookings = false) {
-    const tables = await prisma.diningTable.findMany({
-      where: { isActive: true },
-      orderBy: { tableNumber: 'asc' },
-      include: {
-        ...(withBookings ? { reservations: { where: { status: 'CHECKED_IN' as const }, orderBy: { id: 'asc' as const }, select: { id: true, code: true, contactName: true } } } : {}),
-        orders: {
-          where: activeTableOrders,
-          orderBy: { createdAt: 'desc' },
-          include: {
-            items: { include: { menuItem: { select: { name: true } } } }
+    return prisma.$transaction(async tx => {
+      const tables = await tx.diningTable.findMany({
+        where: { isActive: true },
+        orderBy: { tableNumber: 'asc' },
+        include: {
+          ...(withBookings ? { reservations: { where: { status: 'CHECKED_IN' as const }, orderBy: { id: 'asc' as const }, select: { id: true, code: true, contactName: true } } } : {}),
+          orders: {
+            where: activeTableOrders,
+            orderBy: { createdAt: 'desc' },
+            include: {
+              items: { include: { menuItem: { select: { name: true } } } }
+            }
           }
         }
-      }
-    });
+      });
 
-    return { tables: tables.map(deriveTableState) };
+      return { tables: (await withTableVisits(tx, tables)).map(deriveTableState) };
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
   }
 
   static async getTableById(id: number, withBookings = false) {
-    const table = await prisma.diningTable.findUnique({
-      where: { id },
-      include: {
-        ...(withBookings ? { reservations: { where: { status: 'CHECKED_IN' as const }, orderBy: { id: 'asc' as const }, select: { id: true, code: true, contactName: true } } } : {}),
-        orders: {
-          where: activeTableOrders,
-          orderBy: { createdAt: 'desc' },
-          include: {
-            items: { include: { menuItem: { select: { name: true } } } }
+    return prisma.$transaction(async tx => {
+      const table = await tx.diningTable.findUnique({
+        where: { id },
+        include: {
+          ...(withBookings ? { reservations: { where: { status: 'CHECKED_IN' as const }, orderBy: { id: 'asc' as const }, select: { id: true, code: true, contactName: true } } } : {}),
+          orders: {
+            where: activeTableOrders,
+            orderBy: { createdAt: 'desc' },
+            include: {
+              items: { include: { menuItem: { select: { name: true } } } }
+            }
           }
         }
+      });
+
+      if (!table) {
+        throw ApiError.notFound(`Bàn ăn ID ${id} không tồn tại`);
       }
-    });
 
-    if (!table) {
-      throw ApiError.notFound(`Bàn ăn ID ${id} không tồn tại`);
-    }
-
-    return { table: deriveTableState(table) };
+      return { table: deriveTableState((await withTableVisits(tx, [table]))[0]) };
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
   }
 
   static async getTableByQrToken(qrCodeToken: string, reservationToken?: string) {
@@ -252,7 +257,7 @@ export class TablesService {
       }
       const updated = await tx.diningTable.update({
         where: { id },
-        data: { status: nextStatus, currentOrderId: null },
+        data: { status: nextStatus, currentOrderId: null, currentSessionId: null },
         include: { orders: { where: activeTableOrders, include: { items: { include: { menuItem: { select: { name: true } } } } } } },
       });
       return { updatedTable: updated, releasedReservationIds };
@@ -285,7 +290,7 @@ export class TablesService {
 
     const result = await prisma.$transaction(async (tx) => {
       // Khoa ca 2 ban bang SELECT ... FOR UPDATE de tranh race condition
-      await tx.$queryRaw`SELECT id FROM DiningTable WHERE id IN (${fromTableId}, ${toTableId}) FOR UPDATE`;
+      await tx.$queryRaw`SELECT id FROM DiningTable WHERE id IN (${fromTableId}, ${toTableId}) ORDER BY id FOR UPDATE`;
 
       const fromTable = await tx.diningTable.findUnique({
         where: { id: fromTableId },
@@ -338,7 +343,11 @@ export class TablesService {
         throw ApiError.conflict('Không chuyển đơn đang gắn với lượt đặt bàn');
       }
 
-      const activeOrderIds = fromTable.orders.map((o) => o.id);
+      const movingOrders = fromTable.currentSessionId ? await tx.order.findMany({
+        where: { OR: [{ id: { in: fromTable.orders.map(order => order.id) } }, { tableId: fromTableId, tableSessionId: fromTable.currentSessionId }] },
+        select: { id: true, code: true }
+      }) : fromTable.orders;
+      const activeOrderIds = movingOrders.map((o) => o.id);
       const primaryOrderId = fromTable.orders[0]?.id ?? null;
 
       // Chuyển toàn bộ đơn hàng sang bàn đích
@@ -352,6 +361,7 @@ export class TablesService {
         where: { id: fromTableId },
         data: {
           status: 'AVAILABLE',
+          currentSessionId: null,
           currentOrderId: null
         },
         include: {
@@ -367,6 +377,7 @@ export class TablesService {
         where: { id: toTableId },
         data: {
           status: 'OCCUPIED',
+          currentSessionId: fromTable.currentSessionId,
           currentOrderId: primaryOrderId
         },
         include: {
@@ -382,7 +393,7 @@ export class TablesService {
         fromTable: updatedFromTable,
         toTable: updatedToTable,
         transferredOrdersCount: activeOrderIds.length,
-        transferredOrderCodes: fromTable.orders.map((o) => o.code),
+        transferredOrderCodes: movingOrders.map((o) => o.code),
         fromTableNumber: fromTable.tableNumber,
         toTableNumber: toTable.tableNumber,
         activeOrderIds

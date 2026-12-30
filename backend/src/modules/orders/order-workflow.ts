@@ -18,12 +18,13 @@ export function isKitchenReady(order: WorkflowOrder) {
       order.paymentStatus === 'PAID' || order.payLaterAuthorized);
 }
 
-export function orderFulfillmentCapabilities(order: WorkflowOrder & Pick<Order, 'createdByUserId' | 'reservationId' | 'deliveryFeePaid'>) {
+export function orderFulfillmentCapabilities(order: WorkflowOrder & Pick<Order, 'createdByUserId' | 'reservationId' | 'deliveryFeePaid'> & { parentOrderId?: number | null; _count?: { addonOrders: number } }) {
   const openPosOrder = order.createdByUserId !== null && order.reservationId === null &&
     ['PENDING', 'PREPARING', 'READY'].includes(order.status) && ['UNPAID', 'PAID'].includes(order.paymentStatus);
+  const linked = !!order.parentOrderId || !!order._count?.addonOrders;
   return {
-    canMoveTable: openPosOrder && order.orderType === 'DINE_IN',
-    canChangeType: openPosOrder && order.status === 'PENDING' && order.paymentStatus === 'UNPAID' &&
+    canMoveTable: openPosOrder && !linked && order.orderType === 'DINE_IN',
+    canChangeType: openPosOrder && !linked && order.status === 'PENDING' && order.paymentStatus === 'UNPAID' &&
       !order.payLaterAuthorized && order.deliveryFeePaid === 0
   };
 }
@@ -48,6 +49,6 @@ export async function syncOrderTable(tx: Prisma.TransactionClient, tableId: numb
   });
   const status = active ? 'OCCUPIED' as const : canRelease ? 'AVAILABLE' as const : table.status;
   const currentOrderId = active?.id ?? null;
-  await tx.diningTable.update({ where: { id: tableId }, data: { status, currentOrderId } });
+  await tx.diningTable.update({ where: { id: tableId }, data: { status, currentOrderId, ...(canRelease ? { currentSessionId: null } : {}) } });
   return { tableId, tableNumber: table.tableNumber, status, currentOrderId };
 }

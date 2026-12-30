@@ -352,6 +352,9 @@ export interface DiningTableDto {
   currentOrderId?: number | null;
   reservations?: { id: number; code: string; contactName?: string }[]; // Staff-only checked-in visits at this table.
   orders?: OrderDto[];
+  currentSessionId?: string | null;
+  visitOrders?: OrderDto[];
+  visitSummary?: { settledAmount: number; refundedAmount: number; outstandingAmount: number; pendingConfirmationAmount: number; unverifiedPaidAmount?: number; availableDepositCredit?: number; collectionEstimate?: number } | null;
 }
 
 // ==========================================
@@ -374,6 +377,8 @@ export interface OrderItemCreateDto {
 }
 
 export interface OrderCreateDto {
+  parentOrderId?: number;
+  tableSessionId?: string;
   orderType: OrderType;
   tableId?: number;
   qrCodeToken?: string;
@@ -401,6 +406,8 @@ export interface OrderItemDto {
 }
 
 export interface OrderDto {
+  parentOrderId?: number | null;
+  tableSessionId?: string | null;
   // Enriched by the POS after the server successfully settles the same displayed quote.
   receiptPayment?: { depositApplied: number; directReceived: number };
   createdByUserId?: number | null;

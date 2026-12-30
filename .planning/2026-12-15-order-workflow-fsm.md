@@ -1,5 +1,17 @@
 # Quy tắc vòng đời đơn và phân quyền
 
+## Gọi thêm cùng lượt dùng bàn (30/12/2026)
+
+- Mục tiêu: Thu ngân/Admin tạo đơn bổ sung từ bàn đang phục vụ khi đơn gốc đã vào bếp hoặc đã thu tiền; giữ nguyên món, tiền và chứng từ đơn cũ.
+- Nghiệm thu: liên kết đơn gốc và lượt dùng bàn; bếp chỉ nhận món mới; tổng hợp đã thanh toán/còn phải thu; thu từng đơn; không trả bàn khi còn đơn; không dùng liên kết từ lượt khách cũ; retry không tạo trùng; chuyển cả bàn giữ liên kết.
+- Trạng thái: complete (local); CI theo commit được push trên nhánh `codex/portable-operational-ui-20261215`.
+- Đã triển khai: `parentOrderId` + session hiện hữu; kiểm tra quyền, bàn/lượt/đơn gốc dưới khóa bàn rồi khóa đơn; kế thừa khách/lượt đặt; đơn bổ sung UNPAID được vào bếp riêng. Retry cùng nội dung trả cùng hóa đơn cả khi bàn đã trả/ngừng hoạt động hoặc món ngừng bán; không gửi bếp/giữ kho lần hai. Không mở rộng quyền duyệt trả sau cho các đơn gốc thông thường.
+- Sơ đồ Bàn và POS có tổng lượt, chọn từng hóa đơn, Gọi thêm và xác nhận dùng giỏ nháp. Hóa đơn đã thu/đã phục vụ còn xem được đến lúc trả bàn. Tổng tiền đọc snapshot, dùng giao dịch thu/cọc đã áp/hoàn; cảnh báo hóa đơn PAID thiếu chứng từ; cọc còn có thể áp được tính một lần theo lượt đặt và hiển thị ước tính riêng. Chuyển cả bàn mang theo hóa đơn đã phục vụ; chặn chuyển riêng đơn liên kết. Đã sửa nhãn tiến độ tràn màn di động.
+- Migration `20261230120000_linked_table_addons`: thêm FK/index parent, tái sử dụng ba cột session lịch sử. Do ứng dụng cũ không duy trì session khi trả bàn, migration đổi token của lượt đang phục vụ và chỉ gắn đơn còn hoạt động. Không đoán lượt của hóa đơn COMPLETED+PAID cũ; chúng vẫn ở Hóa đơn, không tự ghép vào lượt mới. Cần ngừng backend cũ khi migrate/chuyển sang backend mới; chưa áp migration này vào DB dev/vận hành trong đợt này.
+- Kiểm chứng local: toàn backend 175 tệp/1.369 ca đạt trước bổ sung ca cọc; hồi quy cuối 6 tệp/34 ca (gọi thêm, bàn, chuyển hình thức, hóa đơn, cọc) đạt; gọi thêm cuối 9/9 gồm retry sau ngừng bán. Frontend 117 tệp/463 ca đạt. `npm run typecheck`, `npm run build`, `npm run lint` đạt (0 lỗi, 14 cảnh báo đã có). Playwright `table-addons`, `pos-workspace`, `order-fulfillment-edit` desktop/mobile 10/10; thêm xác nhận/hủy dùng giỏ nháp 2/2.
+- Migration rehearsal: DB MySQL 8.4 test riêng cổng 3321, deploy 44 migration nền, tạo fixture chứa token cũ cùng hóa đơn đã thu và đơn đang mở, deploy migration thứ 45; xác nhận chỉ đơn đang mở vào token mới, hóa đơn/tiền cũ giữ nguyên, bàn trống xóa token. Không đọc/sửa doanh số vận hành; không thêm dependency. Chưa thử thiết bị native thật hoặc tải lớn.
+- Bằng chứng local (Git ignore): `.local-tools/consistency-test/addon-*.log`, rehearsal `.local-tools/consistency-test/addon-migration-rehearsal.cjs`, ảnh trước/sau và trace trong `test-results/table-addons-*`. CI phải xanh trên chính commit bàn giao mới coi là xác minh từ xa.
+
 Phạm vi: chỉnh hành vi trên nhánh local, không đổi enum, không sửa dữ liệu lịch sử. Các API vẫn trả hai trường độc lập: trạng thái phục vụ và trạng thái thanh toán.
 
 ## Hai trục, hai mốc

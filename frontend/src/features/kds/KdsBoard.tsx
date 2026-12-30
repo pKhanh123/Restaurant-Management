@@ -58,6 +58,7 @@ function OrderTicket({ order, status, now, updating, onTransition, token }: Tick
               <Text style={[styles.itemMeta, { color: theme.textSecondary }]}>Số nhận món {order.buzzerNumber ?? 'chưa gán'}</Text>
             )}
             <Text style={[styles.orderCode, { color: theme.textSecondary }]}>{order.code}</Text>
+            {order.parentOrderId && <Text style={{ color: theme.textSecondary }}>Gọi thêm · chỉ món mới</Text>}
             <Text testID="kds-order-payment-status" style={[styles.paymentStatus, { color: theme.textSecondary }]}>
               {orderPaymentLabel(order.paymentStatus)}
             </Text>

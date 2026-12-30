@@ -2,7 +2,7 @@ import { depositBalance } from './reservation-deposit-balance';
 import { invoiceOutstanding, voucherSourceId } from '../cashbook/sales-reconciliation.domain';
 import { collectInvoiceCredits } from '../cashbook/sales-reconciliation.service';
 import { Prisma } from '@prisma/client';
-import { randomBytes } from 'crypto';
+import { randomBytes, randomUUID } from 'crypto';
 import { prisma } from '../../config/prisma';
 import { ApiError } from '../../lib/api-error';
 import { emitToAll } from '../../lib/socket';
@@ -408,10 +408,11 @@ export class ReservationsService {
       if (occupiedReservation) throw ApiError.conflict('Bàn đang được sử dụng bởi lượt đặt chỗ khác');
 
       const checkedInAt = new Date();
+      const tableSessionId = randomUUID();
       const updated = await tx.reservation.update({ where: { id: reservationId }, data: {
-        status: 'CHECKED_IN', tableId: table.id, checkedInAt, checkedInByUserId: actorId
+        status: 'CHECKED_IN', tableId: table.id, tableSessionId, checkedInAt, checkedInByUserId: actorId
       } });
-      await tx.diningTable.update({ where: { id: table.id }, data: { status: 'OCCUPIED' } });
+      await tx.diningTable.update({ where: { id: table.id }, data: { status: 'OCCUPIED', currentSessionId: tableSessionId } });
       await AuditService.logInTransaction(tx, {
         action: 'RESERVATION_CHECKED_IN', targetType: 'Reservation', targetId: reservationId,
         actorId, actorName, metadata: { tableId: table.id, tableNumber: table.tableNumber, checkedInAt: checkedInAt.toISOString() }

@@ -18,7 +18,7 @@ import type { OrderPricingSnapshot } from './order-pricing-snapshot';
 import { VouchersService } from '../vouchers/vouchers.service';
 import { emitInventoryChanged } from '../inventory/inventory.events';
 import { PriceListService } from '../price-lists/price-list.service';
-import { createHash } from 'crypto';
+import { createHash, randomUUID } from 'crypto';
 import { ReservationsService } from '../reservations/reservations.service';
 import { getVietQrInstructions } from '../../lib/vietqr';
 import { CashbookPostingService, normalizeCashbookPersistenceError, resolveCashbookAccountForPayment } from '../cashbook/cashbook-posting.service';
@@ -195,6 +195,13 @@ export class OrdersService {
    * Tao don hang moi (Dat tai ban qua QR hoac POS)
    */
   static async createOrder(input: CreateOrderInput, createdByUserId?: number) {
+    if (input.parentOrderId || input.tableSessionId) {
+      if (createdByUserId === undefined) throw ApiError.forbidden('Chỉ thu ngân hoặc quản trị viên được gọi thêm');
+      if (!input.parentOrderId || !input.tableSessionId || input.orderType !== 'DINE_IN' || !input.tableId ||
+          input.reservationId || input.reservationAccessToken || input.qrCodeToken || input.payLaterOverride || input.customerId) {
+        throw ApiError.badRequest('Gọi thêm cần đơn gốc và đúng lượt dùng bàn; khách và lượt đặt được kế thừa từ đơn gốc');
+      }
+    }
     const isGuestPrepayment = createdByUserId === undefined;
     if (input.reservationId !== undefined) {
       if (isGuestPrepayment) throw ApiError.forbidden('Khách đặt món phải dùng mã đặt bàn QR.');
@@ -220,6 +227,13 @@ export class OrdersService {
       },
       include: { items: { include: { menuItem: { select: { name: true } } } } }
     });
+    if (input.parentOrderId && input.idempotencyKey) {
+      const existing = await findExisting(prisma);
+      if (existing) {
+        assertMatchingRequest(existing.requestHash);
+        return { order: withMenuItemNames(existing), isDuplicate: true };
+      }
+    }
 
     // 2. Kiem tra tinh hop le cua ban an neu la DINE_IN
     let targetTable: { id: number; tableNumber: number } | null = null;
@@ -377,21 +391,34 @@ export class OrdersService {
         }
         let reservationContext: { id: number; customerId: number } | null = null;
         let lockedTableStatus: TableStatus | undefined;
+        let tableSessionId: string | null = null;
         if (input.orderType === 'DINE_IN' && resolvedTableId) {
-          const [lockedTable] = await tx.$queryRaw<Array<{ id: number; isActive: boolean; status: TableStatus }>>`
-            SELECT id, isActive, status FROM DiningTable WHERE id = ${resolvedTableId} FOR UPDATE`;
+          const [lockedTable] = await tx.$queryRaw<Array<{ id: number; isActive: boolean; status: TableStatus; currentSessionId: string | null }>>`
+            SELECT id, isActive, status, currentSessionId FROM DiningTable WHERE id = ${resolvedTableId} FOR UPDATE`;
           if (!lockedTable) throw ApiError.badRequest(`Bàn ăn ID ${resolvedTableId} không tồn tại`);
           if (!lockedTable.isActive) throw createdByUserId === undefined ? ApiError.notFound('Mã QR bàn không hợp lệ hoặc đã hết hạn') : ApiError.badRequest('Phòng/bàn đã ngừng hoạt động');
           lockedTableStatus = lockedTable.status;
+          tableSessionId = lockedTable.currentSessionId ?? null;
         }
 
         // Recover a replay of the original booking before checking if it is still active.
-        if (input.reservationId && input.idempotencyKey) {
+        if ((input.reservationId || input.parentOrderId) && input.idempotencyKey) {
           const existing = await findExisting(tx);
           if (existing) {
             assertMatchingRequest(existing.requestHash);
             return { order: existing, isDuplicate: true, stockChanges: [] };
           }
+        }
+        let addonParent: Awaited<ReturnType<typeof tx.order.findUnique>> = null;
+        if (input.parentOrderId) {
+          await tx.$queryRaw`SELECT id FROM \`Order\` WHERE id = ${input.parentOrderId} FOR UPDATE`;
+          addonParent = await tx.order.findUnique({ where: { id: input.parentOrderId } });
+          if (lockedTableStatus !== 'OCCUPIED' || !tableSessionId || tableSessionId !== input.tableSessionId ||
+              !addonParent || addonParent.orderType !== 'DINE_IN' || addonParent.tableId !== resolvedTableId ||
+              addonParent.tableSessionId !== tableSessionId || !isKitchenReady(addonParent)) {
+            throw ApiError.conflict('Đơn gốc hoặc lượt dùng bàn đã thay đổi. Tải lại bàn trước khi gọi thêm.');
+          }
+          if (addonParent.reservationId) reservationContext = await this.lockCheckedInReservation(tx, addonParent.reservationId, resolvedTableId ?? null, addonParent.customerId);
         }
         if (input.reservationId) {
           if (lockedTableStatus !== 'OCCUPIED') throw ApiError.conflict('Lượt đặt này không còn phục vụ tại bàn đã chọn.');
@@ -403,7 +430,7 @@ export class OrdersService {
           reservationContext = await ReservationsService.requireCheckedInToken(tx, input.reservationAccessToken, resolvedTableId);
         }
 
-        const customerId = reservationContext?.customerId ?? input.customerId ?? null;
+        const customerId = reservationContext?.customerId ?? addonParent?.customerId ?? input.customerId ?? null;
         const pricingCustomer = customerId ? await tx.customer.findUnique({ where: { id: customerId }, select: { id: true, groupId: true, isActive: true } }) : null;
         if ((input.customerId || input.reservationId) && (!pricingCustomer || !pricingCustomer.isActive)) throw ApiError.badRequest('Khách hàng không tồn tại hoặc đã ngừng hoạt động');
         if (input.payLaterOverride && (!pricingCustomer || !pricingCustomer.isActive)) throw ApiError.badRequest('Cho phép trả sau cần khách hàng đang hoạt động');
@@ -513,6 +540,8 @@ export class OrdersService {
             orderType: input.orderType,
             status: 'PENDING',
             tableId: resolvedTableId,
+            tableSessionId: input.orderType === 'DINE_IN' ? (tableSessionId ??= randomUUID()) : null,
+            parentOrderId: addonParent?.id ?? null,
             customerId,
             reservationId: reservationContext?.id ?? null,
             deliveryPartnerId: isDelivery ? input.deliveryPartnerId : null,
@@ -532,7 +561,7 @@ export class OrdersService {
               promotion:voucher?.terms ?? null, lines:pricingLines
             } satisfies OrderPricingSnapshot } },
             paymentStatus: 'UNPAID', // Mac dinh chua thanh toan (Post-Paid)
-            payLaterAuthorized: input.payLaterOverride === true,
+            payLaterAuthorized: input.payLaterOverride === true || addonParent !== null,
             notes: input.notes,
             idempotencyKey: input.idempotencyKey,
             idempotencyScope,
@@ -553,6 +582,11 @@ export class OrdersService {
           }
         });
 
+        if (addonParent) await AuditService.logInTransaction(tx, {
+          action: 'ORDER_ADDON_CREATED', targetType: 'Order', targetId: order.id, actorId: createdByUserId,
+          metadata: { parentOrderId: addonParent.id, tableSessionId, amount: finalAmount, paymentStatus: 'UNPAID' }
+        });
+
         if (input.payLaterOverride) await AuditService.logInTransaction(tx, {
           action: 'ORDER_PAY_LATER_AUTHORIZED', targetType: 'Order', targetId: order.id,
           actorId: createdByUserId, metadata: { customerId, reason: input.payLaterReason, amount: finalAmount }
@@ -564,10 +598,14 @@ export class OrdersService {
             where: { id: resolvedTableId },
             data: {
               status: 'OCCUPIED',
+              currentSessionId: tableSessionId,
               currentOrderId: order.id
             }
           });
         }
+        if (isGuestPrepayment && resolvedTableId && tableSessionId) await tx.diningTable.update({
+          where: { id: resolvedTableId }, data: { currentSessionId: tableSessionId }
+        });
 
         return { order, isDuplicate: false, stockChanges, awaitingPayment: requiresReservationPrepayment };
     });
@@ -1596,6 +1634,8 @@ function formatOrderDto(order: any) {
   return {
     id: order.id,
     code: order.code,
+    parentOrderId: order.parentOrderId ?? null,
+    tableSessionId: order.tableSessionId ?? null,
     orderType: order.orderType,
     status: order.status,
     receivedByEmployeeId: order.receivedByEmployeeId ?? null,

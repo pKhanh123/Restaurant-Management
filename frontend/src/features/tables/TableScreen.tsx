@@ -46,6 +46,7 @@ import type { StatusTone } from '../../ui';
 import { TableManagementScreen } from './TableManagementScreen';
 import { canCollectOrderPayment, isOrderClosed, orderWorkflowLabel } from '../../lib/orderWorkflow';
 import { PartialCancellationForm } from './PartialCancellationForm';
+import { TableVisitSummary } from './TableVisitSummary';
 
 type TableFilter = 'ALL' | 'AVAILABLE' | 'OCCUPIED' | 'CLEANING';
 
@@ -235,12 +236,8 @@ export const TableScreen: React.FC = () => {
       ? selectedTable.orders.filter(order => order.id !== paidOrder.id)
       : selectedTable.orders.map(order => order.id === paidOrder.id ? paidOrder : order);
     const nextOrder = closed ? remainingOrders[0] : paidOrder;
-    setSelectedTable({
-      ...selectedTable,
-      orders: remainingOrders,
-      status: 'OCCUPIED',
-      currentOrderId: nextOrder?.id ?? null
-    });
+    // payOrder refreshes the table snapshot, including verified visit totals.
+    // Do not replace it with the pre-payment modal snapshot after the await.
     setSelectedOrderId(nextOrder?.id ?? null);
     const successText = !closed
       ? orderWorkflowLabel(paidOrder.status, paidOrder.paymentStatus) + '. Bàn vẫn đang phục vụ.'
@@ -601,6 +598,12 @@ export const TableScreen: React.FC = () => {
             </View>
 
             <ScrollView style={styles.modalBody} contentContainerStyle={styles.modalBodyContent}>
+              {selectedTable && (user?.role === 'CASHIER' || user?.role === 'ADMIN') && <TableVisitSummary table={selectedTable}
+                onAddon={order => { closeDetailModal(); open('tableAddon', order.id); }}
+                onSelect={order => {
+                  if (selectedTable.orders?.some(active => active.id === order.id)) setSelectedOrderId(order.id);
+                  else { closeDetailModal(); open('invoice', order.id); }
+                }} />}
               {selectedTable?.reservations?.map(visit => <Button key={visit.id} variant="secondary" label={`Xem đặt bàn ${visit.code}`}
                 onPress={() => { closeDetailModal(); open('reservation', visit.id); }} />)}
               {paySuccessMsg && <InlineAlert tone="success" title="Đã cập nhật" message={paySuccessMsg} />}
@@ -1210,9 +1213,9 @@ const styles = StyleSheet.create({
     fontSize: typography.sizes.sm,
     fontVariant: [...typography.numeric.fontVariant]
   },
-  orderIdentity: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', padding: spacing.md },
-  orderIdentityCopy: { gap: spacing.xs },
-  orderIdentityStatus: { alignItems: 'flex-end', gap: spacing.xs },
+  orderIdentity: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, justifyContent: 'space-between', padding: spacing.md },
+  orderIdentityCopy: { gap: spacing.xs, maxWidth: '100%' },
+  orderIdentityStatus: { alignItems: 'flex-end', gap: spacing.xs, maxWidth: '100%' },
   metaLabel: { fontFamily: typography.families.bodyMedium, fontSize: typography.sizes.xs },
   orderCode: {
     fontFamily: typography.families.operationalBold,

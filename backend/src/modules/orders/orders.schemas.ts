@@ -16,6 +16,8 @@ export const orderItemCreateSchema = z.object({
 export const createOrderSchema = z.object({
   orderType: z.enum(['DINE_IN', 'TAKE_AWAY', 'DELIVERY']).default('DINE_IN'),
   tableId: z.number().optional(),
+  parentOrderId: z.number().int().positive().max(2147483647).optional(),
+  tableSessionId: z.string().uuid().optional(),
   customerId: z.number().int().positive().optional(),
   reservationId: z.number().int().positive().max(2147483647).optional(),
   payLaterOverride: z.boolean().optional(),

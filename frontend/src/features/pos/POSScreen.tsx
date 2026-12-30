@@ -1,5 +1,5 @@
 import { StaffOrderPricingSnapshot } from '../orders/OrderPricingSnapshotPanel';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { OrderQuantityInput } from '../../ui/OrderQuantityInput';
 import { MAX_ORDER_LINE_QUANTITY } from '../../lib/orderQuantity';
 import {
@@ -55,11 +55,16 @@ import { useCartVoucher } from './useCartVoucher';
 import { posCheckoutTotal } from './posTotals';
 import { PosCustomerField } from './PosCustomerField';
 import { PosDeliveryPane, PosOrderDetail, PosTablesPane, posTableName } from './PosWorkspacePanes';
+import { useCashDocumentLinks } from '../../navigation/CashDocumentLinks';
+import { canAddToVisit } from '../tables/TableVisitSummary';
+
+type AddonDraft = { parentOrderId: number; tableSessionId: string; code: string };
 
 const formatVND = (amount: number) =>
   new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(amount);
 
 interface CartPanelProps {
+  addon?: boolean;
   cart: CartItem[];
   cartItemCount: number;
   cartSubtotal: number;
@@ -84,6 +89,7 @@ interface CartPanelProps {
 }
 
 const CartPanel: React.FC<CartPanelProps> = ({
+  addon,
   cart,
   cartItemCount,
   cartSubtotal,
@@ -118,7 +124,7 @@ const CartPanel: React.FC<CartPanelProps> = ({
   const checkoutButton = (
     <Button testID="btn-open-checkout" variant="primary" label="Xác nhận đơn" disabled={cart.length === 0 || voucherPending} onPress={onCheckout} />
   );
-  const customerField = <PosCustomerField customer={customer} onSelect={onCustomer} />;
+  const customerField = addon ? <Text style={{ color: theme.textSecondary }}>Khách và lượt đặt theo đơn gốc</Text> : <PosCustomerField customer={customer} onSelect={onCustomer} />;
   return (
     <Surface level="base" style={[styles.cartPanel, width ? { width, borderLeftColor: theme.borderSubtle, backgroundColor: theme.surfaceCanvas } : styles.cartPanelMobile]}>
       {backToCatalog && <View style={styles.cartBack}><Button testID="pos-return-to-menu" variant="quiet" label="Về thực đơn" onPress={backToCatalog} /></View>}
@@ -301,7 +307,10 @@ export const POSScreen: React.FC = () => {
   const [floorArea, setFloorArea] = useState('all');
   const [floorStatus, setFloorStatus] = useState<'all' | 'AVAILABLE' | 'OCCUPIED' | 'cleaning'>('all');
   const [viewedOrder, setViewedOrder] = useState<{ id: number; type: OrderType } | null>(null);
-  const [draftChange, setDraftChange] = useState<{ type: OrderType; table?: DiningTableDto } | null>(null);
+  const [draftChange, setDraftChange] = useState<{ type: OrderType; table?: DiningTableDto; addon?: AddonDraft } | null>(null);
+  const [addon, setAddon] = useState<AddonDraft | null>(null);
+  const { target } = useCashDocumentLinks();
+  const handledAddonTarget = useRef<number | null>(null);
   const {
     categories,
     allMenuItems,
@@ -408,7 +417,7 @@ export const POSScreen: React.FC = () => {
   const selectedTable = selectableTables.find(table => table.id === selectedTableId);
   const selectableVisits = selectedTable?.reservations ?? [];
   const orderContext = orderType === 'DINE_IN'
-    ? selectedTable ? `Tại bàn · ${posTableName(selectedTable)}` : 'Tại bàn · Chưa chọn bàn'
+    ? selectedTable ? `${addon ? 'Gọi thêm · ' : 'Tại bàn · '}${posTableName(selectedTable)}${addon ? ' · ' + addon.code : ''}` : 'Tại bàn · Chưa chọn bàn'
     : orderTypeNames[orderType];
   const deliveryFee = Number(deliveryFeeText || 0);
   const checkoutTotal = posCheckoutTotal(cartTotal, appliedVoucher, orderType, deliveryFee);
@@ -423,7 +432,9 @@ export const POSScreen: React.FC = () => {
     setSelectedCustomer(customer);
   };
 
-  const changeDraftContext = (type: OrderType, table?: DiningTableDto) => {
+  const changeDraftContext = (type: OrderType, table?: DiningTableDto, nextAddon?: AddonDraft) => {
+    setAddon(nextAddon ?? null);
+    if (nextAddon) { setSelectedCustomer(null); clearVoucher(); }
     setOrderType(type);
     setSelectedTableId(table?.id ?? null);
     setSelectedReservationId(null);
@@ -434,7 +445,7 @@ export const POSScreen: React.FC = () => {
   };
 
   const openDraftContext = (type: OrderType, table?: DiningTableDto) => {
-    if (type === orderType && (table?.id ?? null) === selectedTableId) {
+    if (!addon && type === orderType && (table?.id ?? null) === selectedTableId) {
       setViewedOrder(null);
       setWorkspaceTab('menu');
       return;
@@ -447,8 +458,34 @@ export const POSScreen: React.FC = () => {
     changeDraftContext(type, table);
   };
 
+  const openAddon = (table: DiningTableDto, orderId: number) => {
+    const parent = table.visitOrders?.find(order => order.id === orderId);
+    if (!parent || !canAddToVisit(table, parent)) {
+      showToast({ type: 'error', message: 'Lượt dùng bàn đã thay đổi. Tải lại bàn trước khi gọi thêm.' });
+      return;
+    }
+    const nextAddon = { parentOrderId: parent.id, tableSessionId: table.currentSessionId!, code: parent.code };
+    if (cart.length || selectedCustomer || appliedVoucher) setDraftChange({ type: 'DINE_IN', table, addon: nextAddon });
+    else changeDraftContext('DINE_IN', table, nextAddon);
+    setShowMobileCart(false);
+  };
+
+  useEffect(() => {
+    if (target?.kind !== 'tableAddon' || handledAddonTarget.current === target.serial || isLoadingTables) return;
+    const table = tables.find(value => value.visitOrders?.some(order => order.id === target.id));
+    if (!table) {
+      handledAddonTarget.current = target.serial;
+      showToast({ type: 'error', message: 'Không tìm thấy đơn trong lượt dùng bàn hiện tại. Mở lại sơ đồ bàn.' });
+      return;
+    }
+    handledAddonTarget.current = target.serial;
+    openAddon(table, target.id);
+    // A navigation intent is consumed once; edits to the draft must not replay it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [target, tables, isLoadingTables]);
+
   const openTable = (table: DiningTableDto) => {
-    const orderId = table.currentOrderId ?? table.orders?.[0]?.id;
+    const orderId = table.currentOrderId ?? table.orders?.[0]?.id ?? table.visitOrders?.at(-1)?.id;
     if (table.status === 'OCCUPIED' && orderId) setViewedOrder({ id: orderId, type: 'DINE_IN' });
     else if (table.status === 'AVAILABLE') openDraftContext('DINE_IN', table);
   };
@@ -484,10 +521,12 @@ export const POSScreen: React.FC = () => {
     setIsSubmitting(true);
     setSubmitError(null);
     const result = await createOrder({
+      parentOrderId: addon?.parentOrderId,
+      tableSessionId: addon?.tableSessionId,
       orderType,
       tableId: orderType === 'DINE_IN' ? selectedTableId : undefined,
       reservationId: orderType === 'DINE_IN' ? selectedReservationId ?? undefined : undefined,
-      customerId: selectedCustomer?.id,
+      customerId: addon ? undefined : selectedCustomer?.id,
       voucherCode: appliedVoucher?.code,
       deliveryPartnerId: orderType === 'DELIVERY' ? selectedDeliveryPartnerId ?? undefined : undefined,
       deliveryAddress: orderType === 'DELIVERY' ? deliveryAddress.trim() : undefined,
@@ -524,6 +563,7 @@ export const POSScreen: React.FC = () => {
     setSuccessOrderCode(null);
     setSubmitError(null);
     if (successOrderCode) {
+      setAddon(null);
       setOrderType('DINE_IN');
       setSelectedTableId(null);
       setSelectedReservationId(null);
@@ -614,10 +654,12 @@ export const POSScreen: React.FC = () => {
         </View>
 
         {viewedOrder && <PosOrderDetail key={viewedOrder.id} id={viewedOrder.id} width={isSplitLayout ? cartWidth : undefined}
+          onAddon={openAddon} onSelect={id => setViewedOrder({ id, type: 'DINE_IN' })}
           onBack={() => { setViewedOrder(null); if (!isSplitLayout) setShowMobileCart(true); }}
           onFulfillmentChanged={type => setViewedOrder(current => current?.id === viewedOrder.id ? { ...current, type } : current)} />}
         {!viewedOrder && (isSplitLayout || isMobileBasket) && (
           <CartPanel
+            addon={!!addon}
             width={isSplitLayout ? cartWidth : undefined}
             backToCatalog={isMobileBasket ? () => setShowMobileCart(false) : undefined}
             cart={cart}
@@ -664,10 +706,10 @@ export const POSScreen: React.FC = () => {
           <Surface level="raised" style={[styles.checkoutModal, styles.checkoutModalWide]}>
             <View style={styles.checkoutBody}>
               <Text accessibilityRole="header" style={[styles.modalTitle, { color: theme.textPrimary }]}>Đổi thông tin đơn nháp?</Text>
-              <Text style={{ color: theme.textSecondary }}>Giữ các món và khách đã chọn, rồi đổi đơn sang {draftChange.table ? posTableName(draftChange.table) : orderTypeNames[draftChange.type].toLocaleLowerCase('vi-VN')}.</Text>
+              <Text style={{ color: theme.textSecondary }}>{draftChange.addon ? `Dùng các món trong giỏ cho đơn bổ sung của ${draftChange.addon.code}. Khách và lượt đặt theo đơn gốc; gỡ voucher để tính lại.` : `Giữ các món và khách đã chọn, rồi đổi đơn sang ${draftChange.table ? posTableName(draftChange.table) : orderTypeNames[draftChange.type].toLocaleLowerCase('vi-VN')}.`}</Text>
               <View style={styles.successActionsRow}>
                 <Button label="Bỏ qua" variant="secondary" onPress={() => setDraftChange(null)} />
-                <Button label="Đổi đơn nháp" onPress={() => changeDraftContext(draftChange.type, draftChange.table)} />
+                <Button label="Đổi đơn nháp" onPress={() => changeDraftContext(draftChange.type, draftChange.table, draftChange.addon)} />
               </View>
             </View>
           </Surface>
@@ -728,9 +770,11 @@ export const POSScreen: React.FC = () => {
               <ScrollView contentContainerStyle={styles.checkoutBody} keyboardShouldPersistTaps="handled">
                 <View style={styles.checkoutSection}>
                   <Text style={[styles.sectionTitle, { color: theme.textPrimary }]}>Hình thức phục vụ</Text>
+                  {addon && <InlineAlert tone="info" message={`Đơn bổ sung của ${addon.code}. Chỉ món trong giỏ được gửi bếp. Đơn mới chưa thanh toán, thu riêng sau khi tạo.`} />}
                   <View style={styles.orderTypeRow}>
                     <Pressable
                       testID="btn-dinein"
+                      disabled={!!addon}
                       accessibilityRole="radio"
                       accessibilityState={{ selected: orderType === 'DINE_IN' }}
                       onPress={() => { setSelectedReservationId(null); setOrderType('DINE_IN'); setSubmitError(null); }}
@@ -745,6 +789,7 @@ export const POSScreen: React.FC = () => {
                     </Pressable>
                     <Pressable
                       testID="btn-delivery"
+                      disabled={!!addon}
                       accessibilityRole="radio"
                       accessibilityState={{ selected: orderType === 'DELIVERY' }}
                       onPress={() => { setSelectedReservationId(null); setOrderType('DELIVERY'); setSubmitError(null); }}
@@ -759,6 +804,7 @@ export const POSScreen: React.FC = () => {
                     </Pressable>
                     <Pressable
                       testID="btn-takeaway"
+                      disabled={!!addon}
                       accessibilityRole="radio"
                       accessibilityState={{ selected: orderType === 'TAKE_AWAY' }}
                       onPress={() => { setSelectedReservationId(null); setOrderType('TAKE_AWAY'); setSubmitError(null); }}
@@ -774,14 +820,14 @@ export const POSScreen: React.FC = () => {
                   </View>
                 </View>
 
-                <Text style={[styles.sectionTitle, { color: theme.textPrimary }]}>Khách hàng · {selectedCustomer?.name ?? 'Khách lẻ'}</Text>
+                <Text style={[styles.sectionTitle, { color: theme.textPrimary }]}>Khách hàng · {addon ? 'Theo đơn gốc' : selectedCustomer?.name ?? 'Khách lẻ'}</Text>
 
                 {orderType === 'DINE_IN' && (
                   <View style={styles.checkoutSection}>
                     <Text style={[styles.sectionTitle, { color: theme.textPrimary }]}>Chọn bàn ({selectableTables.length} bàn)</Text>
                     <ScrollView style={{ maxHeight: 200 }} nestedScrollEnabled showsVerticalScrollIndicator={true}>
                       <View style={styles.tableGrid}>
-                        {selectableTables.map((table) => {
+                        {selectableTables.filter(table => !addon || table.id === selectedTableId).map((table) => {
                           const isSelected = selectedTableId === table.id;
                           return (
                             <Pressable
@@ -803,7 +849,7 @@ export const POSScreen: React.FC = () => {
                         })}
                       </View>
                     </ScrollView>
-                    {selectableVisits.length > 0 && <View accessibilityRole="radiogroup" style={{ gap: 8 }}>
+                    {!addon && selectableVisits.length > 0 && <View accessibilityRole="radiogroup" style={{ gap: 8 }}>
                       <Text style={{ color: theme.textSecondary }}>Chỉ chọn lượt đặt nếu đơn này thuộc đúng khách tại bàn.</Text>
                       <Pressable testID="pos-booking-none" accessibilityRole="radio" aria-checked={selectedReservationId === null} accessibilityState={{ checked: selectedReservationId === null }}
                         onPress={() => setSelectedReservationId(null)}><Text style={{ color: selectedReservationId === null ? theme.primary : theme.textSecondary }}>Không gắn lượt đặt</Text></Pressable>

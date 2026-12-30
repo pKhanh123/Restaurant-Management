@@ -37,6 +37,8 @@ Luồng bán hàng chính đi qua `orders`, `tables`, `menu`, `inventory`; trạ
 
 ## Ranh giới nghiệp vụ đã thống nhất
 
+- Gọi thêm tại bàn tạo `Order` mới, liên kết `parentOrderId` và `tableSessionId`; chỉ Thu ngân/Admin, đơn gốc đã đủ điều kiện vào bếp và còn thuộc lượt đang phục vụ. Đơn bổ sung chưa thanh toán, được gửi bếp riêng; không sửa món hoặc chứng từ đơn cũ. `DiningTable.currentSessionId` giữ cả hóa đơn đã thu trong lượt hiện tại và bị xóa khi trả bàn. Tổng bàn đọc snapshot, lấy tiền thu/cọc đã áp/hoàn từ chứng từ; cọc chưa áp hiển thị riêng như dự kiến. Chuyển cả bàn mang theo toàn bộ lượt, không tách đơn đã liên kết. Migration `20261230120000_linked_table_addons` cần chạy trước backend mới; chỉ nối đơn lịch sử còn hoạt động, không đoán lượt của hóa đơn đã hoàn tất và đã thu trước triển khai.
+
 - Kho nguyên liệu xuất đúng một lần tại lần thu trước hoặc trước khi chuyển đơn sang `PREPARING`. `Order.ingredientsDeductedAt` bảo vệ lần thu sau; chứng từ xuất mới có `orderItemId` để không dùng BOM hiện tại đoán lại lịch sử.
 - Hủy đơn chưa thanh toán qua `void`; đơn đã thu tiền nhưng chưa phục vụ xong dùng phiếu trả với `cancelUnserved`, chỉ Admin, hoàn toàn bộ cả phí giao và có chứng từ thu/chi đối ứng. Giữ khoản thu gốc và `PAID` để đối soát; tiến độ phục vụ chuyển `CANCELLED`. Không giả chuyển sang đã phục vụ.
 - Món đang làm/sẵn sàng cần quyết định nhập lại hoặc hao hụt theo dòng. Hao hụt liên kết lượng đã xuất, không trừ kho lần hai; nhập lại đảo từ lượng/cost đã xuất, không lấy công thức hôm nay. Lịch sử không đủ nguồn cho xử lý hỗn hợp bị chặn để đối soát.

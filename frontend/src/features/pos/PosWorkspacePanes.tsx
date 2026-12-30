@@ -11,6 +11,7 @@ import { radii, spacing, typography } from '../../theme';
 import { AppIcon, Button, EmptyState, InlineAlert, ScreenHeader, StatusBadge, Surface } from '../../ui';
 import { formatInvoiceDate, formatInvoiceMoney, getOrderStatusPresentation } from '../orders/invoiceViewModel';
 import { OrderFulfillmentEditor } from '../orders/OrderFulfillmentEditor';
+import { TableVisitSummary } from '../tables/TableVisitSummary';
 
 export const posTableName = (table: DiningTableDto) => table.displayName || `Bàn ${String(table.tableNumber).padStart(2, '0')}`;
 
@@ -69,7 +70,7 @@ export function PosTablesPane({ tables, loading, area, status, selectedId, onAre
       {visible.map(table => {
         const needsCleaning = table.status === 'DIRTY' || table.status === 'NEED_CLEANING';
         const occupied = table.status === 'OCCUPIED';
-        const selectable = !needsCleaning && (!occupied || !!(table.currentOrderId || table.orders?.length));
+        const selectable = !needsCleaning && (!occupied || !!(table.currentOrderId || table.orders?.length || table.visitOrders?.length));
         const selected = table.id === selectedId;
         const label = needsCleaning ? 'Cần dọn' : occupied ? 'Đang phục vụ' : 'Trống';
         return <Pressable key={table.id} testID={`pos-floor-table-${table.id}`} accessibilityRole="button" disabled={!selectable}
@@ -181,10 +182,11 @@ export function PosDeliveryPane({ selectedId, newOrderId, onSelect, onCreate }: 
   </View>;
 }
 
-export function PosOrderDetail({ id, width, onBack, onFulfillmentChanged }: { id: number; width?: number; onBack: () => void; onFulfillmentChanged: (type: OrderType) => void }) {
+export function PosOrderDetail({ id, width, onBack, onFulfillmentChanged, onAddon, onSelect }: { id: number; width?: number; onBack: () => void; onFulfillmentChanged: (type: OrderType) => void; onAddon?: (table: DiningTableDto, orderId: number) => void; onSelect?: (id: number) => void }) {
   const { token } = useAuth();
   const { theme } = useTheme();
-  const { latestOrderStatusChanged, latestOrderPaymentChanged, latestOrderFulfillmentChange, latestReturnChange, documentReconnectRevision } = useRestaurant();
+  const { tables, latestOrderStatusChanged, latestOrderPaymentChanged, latestOrderFulfillmentChange, latestReturnChange, documentReconnectRevision } = useRestaurant();
+  const table = tables.find(value => value.orders?.some(order => order.id === id) || value.visitOrders?.some(order => order.id === id));
   const [detail, setDetail] = useState<OrderInvoiceDetailDto | null>(null);
   const [editing, setEditing] = useState<OrderInvoiceDetailDto | null>(null);
   const [error, setError] = useState('');
@@ -214,6 +216,7 @@ export function PosOrderDetail({ id, width, onBack, onFulfillmentChanged }: { id
         <ScrollView contentContainerStyle={styles.pane}>
           <Text style={[styles.tableTitle, { color: theme.textPrimary }]}>{detail.code}</Text>
           <OrderBadges order={detail} />
+          {table && onAddon && <TableVisitSummary table={table} onAddon={order => onAddon(table, order.id)} onSelect={order => onSelect?.(order.id)} />}
           {detail.fulfillmentEdit && <Button testID="pos-edit-order-fulfillment" variant="secondary" label="Đổi hình thức phục vụ" onPress={() => setEditing(detail)} />}
           <Text style={{ color: theme.textSecondary }}>{detail.customerName || 'Khách lẻ'} · {formatInvoiceDate(detail.createdAt)}</Text>
           {detail.orderType === 'DELIVERY' && <Text style={{ color: theme.textPrimary }}>

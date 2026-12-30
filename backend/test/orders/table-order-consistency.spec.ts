@@ -51,7 +51,10 @@ const mockRawQueries = (transactionEvents?: string[], menuToLock?: MenuLockFixtu
 });
 
 describe('multiple unpaid orders on one table', () => {
-  beforeEach(() => vi.resetAllMocks());
+  beforeEach(() => {
+    vi.resetAllMocks();
+    (prisma.$transaction as any).mockImplementation((callback: (tx: any) => unknown) => callback(prisma));
+  });
 
   it('returns every unpaid order and derives occupied state from them', async () => {
     (prisma.diningTable.findMany as any).mockImplementation(async (query: any) => {

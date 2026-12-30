@@ -8,6 +8,7 @@ import { OrderInvoiceExportRow } from './order-invoice.export';
 import { orderFulfillmentCapabilities } from './order-workflow';
 
 const invoiceInclude = Prisma.validator<Prisma.OrderInclude>()({
+  _count: { select: { addonOrders: true } },
   items: { include: { menuItem: { select: { sku: true, name: true } } }, orderBy: { id: 'asc' } },
   table: { select: { tableNumber: true } },
   customer: { select: { name: true } },

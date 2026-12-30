@@ -6,6 +6,7 @@ import { AuditService } from '../audit/audit.service';
 import { checkOrderIngredientStock } from '../inventory/order-ingredient-stock';
 import { isKitchenReady, orderFulfillmentCapabilities, syncOrderTable, tableBlockingOrders } from './order-workflow';
 import type { UpdateOrderFulfillmentInput } from './orders.schemas';
+import { randomUUID } from 'crypto';
 
 export class OrderFulfillmentService {
   static async update(id: number, input: UpdateOrderFulfillmentInput, actor: { id: number; name?: string | null }) {
@@ -40,6 +41,9 @@ export class OrderFulfillmentService {
         throw ApiError.orderStateInvalid('Đơn này không đủ điều kiện chuyển bàn.');
       }
       if (!movingTable && !changingType && !changingDelivery) return { changed: false, tables: [] };
+      if ((movingTable || changingType) && (order.parentOrderId || (order.tableSessionId && await tx.order.findFirst({ where: { parentOrderId: id }, select: { id: true } })))) {
+        throw ApiError.conflict('Đơn đã có liên kết gọi thêm. Dùng Chuyển bàn cho toàn bộ lượt dùng bàn.');
+      }
 
       if ((changingType || changingDelivery) && await tx.orderPaymentTransaction.findFirst({
         where: { orderId: id, status: { in: ['PENDING', 'SUCCESS'] } }, select: { id: true }
@@ -71,11 +75,16 @@ export class OrderFulfillmentService {
         await checkOrderIngredientStock(tx, items);
       }
 
+      const nextSessionId = movingTable ? (tableId === null ? null : randomUUID()) : order.tableSessionId;
       await tx.order.update({ where: { id }, data: {
+        ...(movingTable ? { tableSessionId: nextSessionId } : {}),
         tableId, orderType: input.orderType, deliveryPartnerId, deliveryAddress, deliveryFee, finalAmount,
         ...(changingType ? { buzzerNumber: null } : {}),
         updatedAt: new Date(Math.max(Date.now(), order.updatedAt.getTime() + 1))
       } });
+      if (movingTable && tableId !== null) {
+        await tx.diningTable.update({ where: { id: tableId }, data: { currentSessionId: nextSessionId } });
+      }
       const tables = [];
       if (movingTable && order.tableId !== null) tables.push(await syncOrderTable(tx, order.tableId, true));
       if (movingTable && tableId !== null) tables.push(await syncOrderTable(tx, tableId));

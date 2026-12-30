@@ -108,6 +108,8 @@ interface RestaurantContextType {
   fetchTables: (background?: boolean) => Promise<void>;
   selectActiveTable: (tableId: number | null) => void;
   createOrder: (payload: {
+    parentOrderId?: number;
+    tableSessionId?: string;
     orderType: OrderType;
     tableId?: number | null;
     customerId?: number | null;
@@ -951,6 +953,8 @@ export const RestaurantProvider: React.FC<{ children: ReactNode }> = ({ children
   };
 
   const createOrder = async ({
+    parentOrderId,
+    tableSessionId,
     orderType,
     tableId,
     customerId,
@@ -963,6 +967,8 @@ export const RestaurantProvider: React.FC<{ children: ReactNode }> = ({ children
     deliveryFee,
     notes
   }: {
+    parentOrderId?: number;
+    tableSessionId?: string;
     orderType: OrderType;
     tableId?: number | null;
     customerId?: number | null;
@@ -986,6 +992,7 @@ export const RestaurantProvider: React.FC<{ children: ReactNode }> = ({ children
     const itemsPayload: OrderItemCreateDto[] = cartToOrderItems(cart, Boolean(qrCodeToken));
 
     const orderPayload = {
+      ...(parentOrderId ? { parentOrderId, tableSessionId } : {}),
       ...(orderType === 'DINE_IN' && tableId ? { tableId } : {}),
       ...(customerId ? { customerId } : {}),
       ...(orderType === 'DINE_IN' && reservationId ? { reservationId } : {}),

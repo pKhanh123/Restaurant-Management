@@ -995,6 +995,7 @@ model ReservationPolicy {
 }
 
 model Reservation {
+  tableSessionId String? @db.Char(36)
   id                              Int               @id @default(autoincrement())
   code                            String            @unique @db.VarChar(40)
   accessToken                     String            @unique @db.VarChar(96)
@@ -1173,6 +1174,7 @@ model ModifierOption {
 }
 
 model DiningTable {
+  currentSessionId String? @unique @db.Char(36)
   id             Int         @id @default(autoincrement())
   tableNumber    Int         @unique
   displayName    String?     @db.VarChar(100)
@@ -1208,6 +1210,10 @@ model TableArea {
 }
 
 model Order {
+  tableSessionId String? @db.Char(36)
+  parentOrderId Int?
+  parentOrder Order? @relation("OrderAddons", fields: [parentOrderId], references: [id], onDelete: Restrict)
+  addonOrders Order[] @relation("OrderAddons")
   id                 Int            @id @default(autoincrement())
   code               String         @unique // Ma don CRISPY-YYYYMMDD-XXXX
   orderType          OrderType      @default(DINE_IN)
@@ -1274,6 +1280,8 @@ model Order {
   itemCancellations     OrderItemCancellation[]
 
   @@unique([idempotencyScope, idempotencyKey])
+  @@index([parentOrderId])
+  @@index([tableId, tableSessionId, status])
   @@index([voucherId])
   @@index([deliveryPartnerId, status])
   @@index([customerId, createdAt])
